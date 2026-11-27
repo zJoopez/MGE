@@ -119,7 +119,11 @@ end
 ---@return boolean
 function ModData.isStatic(obj, loaded)
     local flag = tonumber(obj.props.flag)
-    if flag == nil and loaded then flag = get_obj_flag(obj.id - 1) end
+    -- the game throws for an object it doesn't have (a mod it refused to load)
+    if flag == nil and loaded and obj.id >= 1 then
+        local ok, live = pcall(get_obj_flag, obj.id - 1)
+        if ok then flag = tonumber(live) end
+    end
     if flag == nil then return true end -- unknown: the safer pool
     return bit.band(flag, FLAGS.STATIC) ~= 0
 end

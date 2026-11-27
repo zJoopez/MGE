@@ -15,8 +15,8 @@ MGE.BodyParts = BodyParts
 ---@field value string
 ---@field raw string? the line as written, until changed
 
----@class BodyPart a body or joint block of a player section
----@field kind "body"|"joint"
+---@class BodyPart a body or joint block of a player section, or a limb marker with its lines
+---@field kind "body"|"joint"|"marker"
 ---@field name string lower case, as the BODYPARTS / JOINTS keys
 ---@field header string? the block's first line as written
 ---@field props BodyPartProp[]
@@ -186,14 +186,18 @@ local INDENT, PROP_INDENT = "   ", "      "
 
 ---------------------------------------------------------------------------------------------------- sections
 
----Parts of a player section, lines before the first part kept as they are
+---Parts of a player section, lines before the first part kept as they are. A limb marker (`env_obj 0`) is a
+---"marker" part: its lines (the ground's values after a closing one) never belong to a limb
 ---@param lines string[]
 ---@return BodySection
 function BodyParts.parseSection(lines)
     local out, current = { preamble = {}, parts = {} }, nil
     for _, line in ipairs(lines) do
         local kind, name = line:match("^%s*(%a+)%s+(%S+)%s*$")
-        if kind == "body" or kind == "joint" then
+        if MGE.FileHandler.isLimbMarker(line) then
+            current = { kind = "marker", name = "", header = line, props = {} }
+            table.insert(out.parts, current)
+        elseif kind == "body" or kind == "joint" then
             current = { kind = kind, name = name:lower(), header = line, props = {} }
             table.insert(out.parts, current)
         elseif current and line:match("%S") then
@@ -261,8 +265,19 @@ function BodyParts.part(section, kind, name, create)
         if part.kind == kind and part.name == name then return part end
     end
     if not create then return nil end
-    local part = { kind = kind, name = name, props = {} }
-    table.insert(section.parts, part)
+    return BodyParts.addPart(section, { kind = kind, name = name, props = {} })
+end
+
+---Adds a part before the first limb marker: after it, 5.76 and older would read the block as the ground's
+---@param section BodySection
+---@param part BodyPart
+---@return BodyPart part
+function BodyParts.addPart(section, part)
+    local at = #section.parts + 1
+    for i, p in ipairs(section.parts) do
+        if p.kind == "marker" then at = i break end
+    end
+    table.insert(section.parts, at, part)
     return part
 end
 

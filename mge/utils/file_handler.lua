@@ -85,11 +85,21 @@ local function firstWord(line)
     return line:match("^%s*(%S+)")
 end
 
+---Extra limbs marker (Toribash 5.78+, docs/extra-limbs-plan.md): `env_obj 0`, any indent, in or between
+---player sections. Not an object (ids start at 1): it and the lines after it stay where they are
+---@param line string
+---@return boolean
+function FileHandler.isLimbMarker(line)
+    local word, id = line:match("^%s*(%S+)%s+(%d+)")
+    return (word == "env_obj" or word == "env_obj_joint") and tonumber(id) == 0
+end
+
 ---@param line string
 ---@return "env_obj"|"env_obj_joint"|nil
 local function getBlockKind(line)
     local word = firstWord(line)
-    if (word == "env_obj" or word == "env_obj_joint") and line:match("^%s*%S+%s+%d") then
+    if (word == "env_obj" or word == "env_obj_joint") and line:match("^%s*%S+%s+%d")
+        and not FileHandler.isLimbMarker(line) then
         return word
     end
 end
@@ -291,6 +301,15 @@ end
 -- section words that belong inside a player section
 local PLAYER_PART_WORDS = { body = true, joint = true }
 
+---An indented line that ends a player section: a section header other than body / joint / a limb marker
+---@param line string
+---@return boolean
+local function endsSection(line)
+    local word = firstWord(line) or ""
+    return not line:match("^%s") or (SECTION_WORDS[word] and not PLAYER_PART_WORDS[word]
+        and not FileHandler.isLimbMarker(line)) == true
+end
+
 ---Last line of the player section starting at lines[first]
 ---@param lines string[]
 ---@param first integer
@@ -300,8 +319,7 @@ local function sectionLast(lines, first)
     for j = first + 1, #lines do
         local l = lines[j]
         if not l:match("^%s*$") then
-            local word = firstWord(l) or ""
-            if not l:match("^%s") or (SECTION_WORDS[word] and not PLAYER_PART_WORDS[word]) then break end
+            if endsSection(l) then break end
             last = j
         end
     end
@@ -361,8 +379,8 @@ local function scanSharedParts(list, visit)
         local word = firstWord(line)
         local part = nil
         if word then
-            -- same end rule as sectionLast
-            if inPlayer and (not line:match("^%s") or (SECTION_WORDS[word] and not PLAYER_PART_WORDS[word])) then
+            -- same end rule as sectionLast. Limb markers outside sections stay in place (not shared parts)
+            if inPlayer and endsSection(line) then
                 inPlayer = false
             end
             if word == "player" then
@@ -460,14 +478,17 @@ local function withoutSharedParts(list)
     return out
 end
 
----A player section's lines grouped by body / joint header
+---A player section's lines grouped by body / joint header; a limb marker and its lines are a group of their
+---own (a key no shared part has)
 ---@param lines string[]
 ---@return { key: string, lines: string[] }[]
 local function partsOf(lines)
     local parts = {}
     for _, line in ipairs(lines) do
         local word = firstWord(line)
-        if word and PLAYER_PART_WORDS[word] then
+        if FileHandler.isLimbMarker(line) then
+            parts[#parts + 1] = { key = "marker " .. #parts, lines = { line } }
+        elseif word and PLAYER_PART_WORDS[word] then
             parts[#parts + 1] = { key = line:gsub("^%s+", ""):gsub("%s+$", ""), lines = { line } }
         elseif parts[#parts] then
             table.insert(parts[#parts].lines, line)

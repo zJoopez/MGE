@@ -198,3 +198,155 @@ T.test("model_name: one ../ from mod_assets/<mod name>/, whatever the mod's fold
     T.eq(ModData.fromModelName("env_obj1"), nil, "the mod's own folder: unknown")
     T.eq(ModData.fromModelName(""), nil, "empty")
 end)
+
+-- extra limbs (Toribash 5.78+, docs/extra-limbs-plan.md): `env_obj 0` marks them, it's never an object.
+-- One fixture per layout seen in accepted uploads (data/mod/new/)
+local LIMBS_GAME = table.concat({ -- the game's Mod Maker (magg-multiaxisv4, Run-The-Route v4)
+    "#!/usr/bin/toribash",
+    "version 15",
+    "gamerule",
+    "   matchframes 500",
+    "env_obj 1",
+    "   shape box",
+    "   flag 8",
+    "",
+    "player 0",
+    "   body head",
+    "      sides 0.2 0 0",
+    "   joint neck",
+    "      connect neck_base head",
+    "   # extra limbs (Toribash 5.78+); env_obj 0 makes older versions skip them",
+    "   env_obj 0",
+    "   body neck_base",
+    "      sides 0.05 0.05 0.05",
+    "   joint neck_turn",
+    "      connect neck_base chest",
+    "      radius 0.1",
+    "   env_obj 0",
+    "   friction 10000.000000",
+    "   hardness 0.000000",
+    "player 1",
+    "   body head",
+    "      sides 0.2 0 0",
+    "   env_obj 0",
+    "   body tail",
+    "      sides 0.1 0.1 0.1",
+    "   env_obj 0",
+    "   friction 10000.000000",
+    "   hardness 0.000000",
+}, "\n")
+
+local LIMBS_EACH = table.concat({ -- a marker before every part, closing one after the sections (jointupdate)
+    "version 15",
+    "player 0",
+    "   env_obj 0",
+    "   body jaw",
+    "      shape cylinder",
+    "   env_obj 0",
+    "   joint jaw_joint",
+    "      connect head jaw",
+    "   env_obj 0",
+    "   body head",
+    "      #percentage 0.03",
+    "      flag 16",
+    "",
+    "env_obj 0",
+    "   friction 10000",
+    "   hardness 0",
+}, "\n")
+
+local LIMBS_SHARED = table.concat({ -- no sections, unindented shared limbs after the marker (xl_tail)
+    "# Extra limbs example",
+    "env_obj 0",
+    "",
+    "body tail1",
+    "shape box",
+    "sides 0.08 0.16 0.08",
+    "",
+    "joint tail_base",
+    "connect groin tail1",
+    "radius 0.07",
+}, "\n")
+
+T.test("extra limbs: env_obj 0 is a marker, not an object", function()
+    T.ok(FileHandler.isLimbMarker("   env_obj 0"), "indented")
+    T.ok(FileHandler.isLimbMarker("env_obj 0"), "unindented")
+    T.ok(not FileHandler.isLimbMarker("env_obj 10"), "a real object")
+    T.ok(not FileHandler.isLimbMarker("   body env_obj"), "a part")
+    for name, text in pairs({ game = LIMBS_GAME, each = LIMBS_EACH, shared = LIMBS_SHARED }) do
+        T.files[name] = text
+        local p = FileHandler.ParseMod(name)
+        for _, obj in ipairs(p.env_obj) do T.ok(obj.id >= 1, name .. ": no id-0 object") end
+        T.eq(#p.env_obj, name == "game" and 1 or 0, name .. ": only the real objects")
+        T.eq(FileHandler.modText(p), text, name .. ": written back as read")
+    end
+end)
+
+T.test("extra limbs: a player section holds its limbs, markers and the ground's values", function()
+    T.files["game.tbm"] = LIMBS_GAME
+    local p = FileHandler.ParseMod("game.tbm")
+    local zero = FileHandler.getPlayerLines(p, 0)
+    T.eq(zero[#zero], "   hardness 0.000000", "section ends after the closing marker's lines")
+    local markers = 0
+    for _, line in ipairs(zero) do if FileHandler.isLimbMarker(line) then markers = markers + 1 end end
+    T.eq(markers, 2, "both markers")
+    T.ok(table.concat(zero, "\n"):find("body neck_base", 1, true), "the extra body")
+    T.eq(#FileHandler.getPlayerLines(p, 1), 8, "player 1 in full")
+    T.eq(FileHandler.getSharedPlayerLines(p), nil, "nothing shared")
+
+    T.files["each.tbm"] = LIMBS_EACH
+    local q = FileHandler.ParseMod("each.tbm")
+    local each = FileHandler.getPlayerLines(q, 0)
+    T.eq(each[#each], "      flag 16", "an unindented marker ends the section")
+    T.eq(FileHandler.getSharedPlayerLines(q), nil, "the closing marker isn't a shared part")
+    FileHandler.splitSharedPlayers(q, 2)
+    T.ok(not q.sharedPlayers, "so nothing is split")
+end)
+
+T.test("extra limbs: renumber, replace and split keep the markers", function()
+    T.files["game.tbm"] = LIMBS_GAME
+    local p = FileHandler.ParseMod("game.tbm")
+    FileHandler.renumberPlayers(p, { [0] = false })
+    local text = FileHandler.modText(p)
+    T.eq(count(text, "env_obj 0"), 2, "player 0's markers gone with it, player 1's kept")
+    T.eq(count(text, "player 1"), 1, "player 1 kept")
+
+    p = FileHandler.ParseMod("game.tbm")
+    FileHandler.setPlayerLines(p, 0, FileHandler.getPlayerLines(p, 0))
+    T.eq(FileHandler.modText(p), LIMBS_GAME, "a section set to its own lines changes nothing")
+
+    -- shared parts plus a player's own limbs: the own markers stay with them
+    T.files["mixed.tbm"] = SHARED .. "\nplayer 1\n   body head\n   env_obj 0\n   body tail\n" ..
+        "      sides 0.1 0.1 0.1\n   env_obj 0\n   friction 1\n"
+    local m = FileHandler.ParseMod("mixed.tbm")
+    FileHandler.splitSharedPlayers(m, 2)
+    local one = table.concat(FileHandler.getPlayerLines(m, 1), "\n")
+    T.eq(count(one, "env_obj 0"), 2, "own markers kept")
+    T.ok(one:find("env_obj 0\n   friction 1$"), "the ground's value after the closing marker")
+    T.ok(one:find("body chest", 1, true), "the shared chest")
+
+    -- unindented shared limbs: every player gets them, the marker stays once before them
+    T.files["shared.tbm"] = LIMBS_SHARED
+    local s = FileHandler.ParseMod("shared.tbm")
+    FileHandler.splitSharedPlayers(s, 2)
+    T.ok(table.concat(FileHandler.getPlayerLines(s, 1), "\n"):find("connect groin tail1", 1, true), "split")
+    local written = FileHandler.modText(s)
+    T.eq(count(written, "env_obj 0"), 1, "one marker")
+    T.ok(written:find("env_obj 0", 1, true) < written:find("body tail1", 1, true), "before the limbs")
+    T.files["again.tbm"] = written
+    local s2 = FileHandler.ParseMod("again.tbm")
+    FileHandler.splitSharedPlayers(s2, 2)
+    T.eq(FileHandler.modText(s2), written, "a second round changes nothing")
+end)
+
+T.test("isStatic: an object the game doesn't have reads as static, no error", function()
+    local ModData, saved = MGE.ModData, get_obj_flag
+    get_obj_flag = function() error("index out of range") end
+    local ok, static = pcall(ModData.isStatic, { id = 3, props = {} }, true)
+    T.ok(ok and static == true, "missing in the game: static")
+    ok, static = pcall(ModData.isStatic, { id = 0, props = {} }, true)
+    T.ok(ok and static == true, "id 0 never asks the game")
+    get_obj_flag = function() return 0 end
+    T.eq(ModData.isStatic({ id = 3, props = {} }, true), false, "the game's flag when it has the object")
+    get_obj_flag = saved
+end)

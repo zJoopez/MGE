@@ -403,8 +403,7 @@ local function scaleSection(player, factor)
     local function partFor(kind, name)
         local key = kind .. ":" .. name
         if not byKey[key] then
-            byKey[key] = { kind = kind, name = name, props = {} }
-            table.insert(section.parts, byKey[key])
+            byKey[key] = BodyParts.addPart(section, { kind = kind, name = name, props = {} })
         end
         return byKey[key]
     end
@@ -489,8 +488,7 @@ local function eachPart(section, key, create, fn)
                 name = name:lower()
                 local part = byName[name]
                 if not part and create then
-                    part = { kind = kind, name = name, props = {} }
-                    table.insert(section.parts, part)
+                    part = BodyParts.addPart(section, { kind = kind, name = name, props = {} })
                 end
                 fn(part, part and tonumber(getProp(part, key)) or spec.default(name), name)
             end

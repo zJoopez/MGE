@@ -587,3 +587,19 @@ T.test("parts: Mirror is kept in config.cfg, read when the list loads", function
     for _, k in ipairs({ "Main", "Widgets", "PartList", "Config" }) do MGE[k] = saved[k] end
     if not ok then error(err, 0) end
 end)
+
+T.test("body parts: limb markers are parts of their own, new parts go before them", function()
+    local lines = { "   body head", "      sides 0.2 0 0", "   env_obj 0", "   body tail", "      sides 0.1 0.1 0.1",
+        "   joint tail_base", "      connect groin tail", "   env_obj 0", "   friction 10000", "   hardness 0" }
+    local section = BodyParts.parseSection(lines)
+    T.eq(table.concat(BodyParts.sectionLines(section), "\n"), table.concat(lines, "\n"), "round trip")
+    local joint = BodyParts.part(section, "joint", "tail_base") --[[@as BodyPart]]
+    T.eq(BodyParts.getProp(joint, "friction"), nil, "the ground's friction isn't the last limb's")
+    T.eq(#joint.props, 1, "only its own line")
+    local groin = BodyParts.part(section, "body", "groin", true) --[[@as BodyPart]]
+    BodyParts.setProp(groin, "sides", "0.3 0.3 0.3")
+    local out = BodyParts.sectionLines(section)
+    T.eq(out[3], "   body groin", "a new part before the first marker")
+    T.eq(out[5], "   env_obj 0", "the marker after it")
+    T.eq(out[#out], "   hardness 0", "the ground's values still last")
+end)
