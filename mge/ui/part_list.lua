@@ -422,11 +422,13 @@ function PartList.renamePrompt(part)
         onSave = function(name)
             if name == part.name then return true end
             Main.selectedParts = { [key(part.player, part.name, part.kind)] = true } -- only this part's fighter
+            local renamed = false
             PartList.edit(function(section)
                 local ok, why = BodyParts.rename(section, part.kind, part.name, name)
                 if not ok then MGE.say(tostring(why)) end
+                renamed = ok
             end)
-            Main.selectedParts = { [key(part.player, name, part.kind)] = true }
+            if renamed then Main.selectedParts = { [key(part.player, name, part.kind)] = true } end
             Main.updateWindow()
             return true
         end,

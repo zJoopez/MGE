@@ -45,21 +45,15 @@ marker can be classic: "extra" goes by name (not a classic name). A classic join
 - Mod Maker (Alt + M), Limbs tab: All fighters / You / Uke; Add Body, Add Joint, Connect (Pick in 3D),
   Remove, Rename; counts x/16; light-body warnings. Creating limbs is covered there.
 
-## Causes (checked offline with lua5.1 on the real files)
-
-- `FileHandler.parseLines` makes every `env_obj <n>` an object: v4 gets 8 phantom `env_obj 0` objects,
-  jointupdate 135. `ModData.isStatic` then calls `get_obj_flag(-1)`: "index out of range". Save writes the
-  phantoms as top-level objects.
-- `sectionLast` ends a player section at the first marker: extra limbs fall out of it.
-- `BodyParts.parseSection` would read the closing marker's `friction` / `hardness` as the last limb's.
-- Classic-only loops (`pairs(BODYPARTS)` / `JOINTS`): players.lua (bounds, Pos / Rot / Scale), part_list,
-  highlight, camera, part_target. A moved or scaled fighter would leave its extra limbs behind.
-- v3 is hand-made (no markers, `version 12`): why it was rejected is unconfirmed (fleshandsteel passed
-  without markers). Its stderr.txt line would tell; not needed for the fix.
+Why beta broke: every marker parsed as an `env_obj` (phantom id-0 objects, `get_obj_flag(-1)` throws, Save
+writes them top-level); the first marker ended the player section; classic-only part loops left extra limbs
+behind on Pos / Rot / Scale. v3 (hand-made, no markers, `version 12`): rejection cause unconfirmed.
 
 ## Steps
 
-### 1. Hotfix (beta patch): MGE keeps extra-limb mods intact
+No separate beta patch: steps 1–4 ship together in the next release; each step's in-game check comes first.
+
+### 1. MGE keeps extra-limb mods intact
 
 **Done offline (2026-11-27), in-game check pending.** Suite passes; the 8 real files (`new/`, v3, v4) parse
 with no id-0 objects and write back with no marker or `connect` line changed (only the usual blank lines
@@ -134,13 +128,6 @@ In game: v4 or limb_rot. Parts tab: select tail1, move / turn with the gizmo and
 stays attached where it was dropped; Mirror on an `r_` extra without an `l_` one; Reset on a re-wired
 classic joint (v4 chest) keeps spine_link attached.
 
-- Part tabs: extra parts selectable (world click / box: `pickPart`, `pickPartsBox`; the map stays classic,
-  maybe a list of extra parts beside it), highlighted, camera follow, Ctrl + A.
-- Gizmo / rows / Reset on them: unknown game rules first (probe): the point an extra body turns about with
-  `rot`, whether a joint follows its body. `jointsBetween` / `linkOf` with `get_joint_bodies` for extra
-  joints. Reset of an extra part: no classic default (remove its lines? disable).
-- Twins: `r_` / `l_` extra names mirror like classic ones when both exist.
-
 ### 4. Create, connect, rename, remove limbs
 
 **The Mod Maker's way** (`data/mod/modmaker/limbs.tbm`, its Limbs tab, toribash.exe strings):
@@ -165,33 +152,35 @@ classic joint (v4 chest) keeps spine_link attached.
 - **Names** follow the parent's side: `l_limbN` / `r_limbN` / `limbN`, joint `<body>_j`, N the lowest free
   on both sides, so Mirror pairs them like classic twins (+Limb on l_hand with Mirror adds r_limbN on
   r_hand).
-- **Connect** (two selected bodies per fighter): a joint between them; parent the one that hangs from the
-  fighter (else the lower index); Swap on the Link row flips it. Refused for a pair already connected.
+- **Connect** (two selected bodies per fighter): a joint between them; parent the one nearer the groin
+  (else the first selected); Swap on the Link row flips it. Refused for a pair already connected.
 - **Delete** (Del on part tabs): selected extra bodies / joints. A body takes every joint touching it, then
   every extra limb no longer connected to the groin goes too (a joint that alone holds a limb takes it);
   what wasn't selected is listed in a confirmation first. Refused: classic parts (Reset), a body a re-wired
   classic joint holds, anything that would cut a classic body off.
-- **Rows**: Advanced tab `Name` (one extra part selected; renames its connect mentions too). Joints tab
-  `Link`, the objects' Link tab flow (ui/editor_link.lua: a draft of two picks, nothing changes until
+- **Rows**: `Name` (one extra part selected; renames its connect mentions too): Advanced tab for bodies,
+  Joints tab for joints. Joints tab `Link`, the objects' Link tab flow (ui/editor_link.lua: a draft of two picks, nothing changes until
   Create / Update): `parent > child` of the selected joint, `Swap`, `Pick parent` / `Pick child` (next map
   or world click on a body), Update; a classic joint re-wired gets its connect block before the markers.
 - Summary: `Extra 3/16 bodies, 3/16 joints` for the shown fighter.
 - Markers: the first extra limb in a section adds the comment, `env_obj 0`, and at the end the closing
   `env_obj 0` + `friction 10000` / `hardness 0` (what every Mod Maker file has).
 
-**A done, tested in game (2026-11-28: +Limb, Connect, Delete, Rename in the base case)**: `BodyParts.addLimb`, `limbNames`, `connect`,
-`removePlan` / `removeParts`, `rename`, `checkName`, markers added / dropped (tests/test_limbs.lua);
-`PartList.addLimbs`, `connectSelected`, `deleteSelected`, `renamePrompt`; action bar buttons, Ctrl + N / Del
-on the part tabs (main.lua `listAction`), Name rows (Advanced: bodies, Joints: joints), counts in the summary.
-B (Link row) not started.
+**4A (+Limb, Connect, Delete, Name, counts): done, tested in game 2026-11-28 (base cases).**
+`BodyParts.addLimb`, `limbNames`, `connect`, `removePlan` / `removeParts`, `rename`, `checkName`, markers
+added / dropped (tests/test_limbs.lua); `PartList.addLimbs`, `connectSelected`, `deleteSelected`,
+`renamePrompt`; action bar buttons, Ctrl + N / Del on the part tabs (main.lua `listAction`), Name rows,
+counts in the summary.
+
+**4B (Link row: Swap, Pick parent / child, re-wire classic joints): not started.** Size small-medium.
 
 Checks left for after the bigger changes (combinations, not base cases): Mirror at 15/16; Mirror on an extra
 parent without a twin; several fighters at once and shared-parts mods; +Limb on jointupdate / xl_tail
 layouts; Connect making a loop, then deleting one joint; Delete / Rename on v4 with undo, save, `/lm`;
 Scale / Pos / gizmo on new limbs; MGE limbs through the Mod Maker's Import / Export and back.
 
-In game: +Limb on a classic and an extra body (and with Mirror), Connect, Swap, Pick, Rename, Delete with
-cascade; save, `/lm`, the Mod Maker's Import reads it (counts match).
+In game (4B): Swap, Pick parent / child, re-wire a classic joint; save, `/lm`, the Mod Maker's Import reads it
+(counts match).
 
 ### Body parts as objects (the model, 2026-11-27)
 
@@ -215,15 +204,13 @@ reload, 4 fighters).
 
 | | What | Size | Needs |
 |---|---|---|---|
-| A | Step 4 core: +Limb, Connect, Delete, Name row, counts | medium | nothing new |
-| B | Link row (Swap, Pick parent / child, re-wire classic joints) | small-medium | A |
 | C | Part rows like the object panels (same row builders; Density for Mass; a Scoring group) | medium | nothing new; mostly refactor |
-| D | Attach selected objects as a limb on a body part (objects > extra bodies, their env joints > fighter joints, one joint to the part), Detach (limb > objects); limb assets through the asset list | large | A; frame conversion (`BodyParts.toFile`), axis to the fighter frame, mass > density, 16 / 16 check |
-| E | Grip on extra bodies (an extra hand) | probe first | a probe mod with flag 1 on an extra body |
+| D | Attach selected objects as a limb on a body part (objects > extra bodies, their env joints > fighter joints, one joint to the part), Detach (limb > objects); limb assets through the asset list | large | 4A; frame conversion (`BodyParts.toFile`), axis to the fighter frame, mass > density, 16 / 16 check |
 
 ### Not planned
 
 - Repairing beta-saved files: top-level markers are valid, so not detectable safely; only if a reported
   file needs it.
+- Grip on extra bodies: the game has grip states for the hands only (user's view, not probed).
 - `momentumdecay`: nothing needed. MGE's Rules opens the game's gamerules menu (it has the rule) and Save
   writes every rule the game reports.

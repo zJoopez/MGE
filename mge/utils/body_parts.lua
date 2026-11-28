@@ -968,7 +968,7 @@ local function limbSlot(section)
     if markers == 0 then
         local last = section.parts[#section.parts]
         local comment = { key = "#", value = MARKER_COMMENT:sub(3), raw = INDENT .. MARKER_COMMENT }
-        if last then table.insert(last.props, comment) else table.insert(section.preamble, comment.raw) end
+        if last then table.insert(last.props, comment) end -- no parts: nowhere dropUnusedMarkers would find it
         table.insert(section.parts, markerPart())
         table.insert(section.parts, markerPart(GROUND_LINES))
         markers = 2
