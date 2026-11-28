@@ -375,3 +375,30 @@ T.test("players: part rows count the extra limbs", function()
         T.eq(MGE.BodyParts.getProp(joint, "strength"), "3", "a typed value is written")
     end)
 end)
+
+T.test("players: a head edit on a turned player is measured back: the groin on its target, one undo step", function()
+    for _, case in ipairs({ { "positions set", POSITIONED }, { "no positions", NO_POSITIONS } }) do
+        withGame(case[2], function(sim)
+            local g = sim.bodyPos(1, "groin")
+            local target = { g[1], g[2], g[3] }
+            local head = { 1.3, 1.05, 2.65 } -- the default head moved in the file
+            local reloads = sim.reloads
+            local g0 = sim.bodyPos(0, "groin")
+            local p0 = { g0[1], g0[2], g0[3] }
+            MGE.Players.editKeepingPlace(function()
+                FileHandler.setPlayerLines(sim.parsed, 1, { "   body head", "      pos " .. table.concat(head, " ") })
+            end, { [1] = target })
+            sim.tick()
+            sim.tick()
+            sim.tick()
+            T.nearList(sim.bodyPos(1, "groin"), target, 1e-9, case[1] .. ": the groin back where it was")
+            local gf = DEFAULT_MODEL.body.groin
+            local rel = Mat3.apply(sim.world[1].rot, { head[1] - gf[1], head[2] - gf[2], head[3] - gf[3] })
+            T.nearList(sim.bodyPos(1, "head"), { target[1] + rel[1], target[2] + rel[2], target[3] + rel[3] }, 1e-9,
+                case[1] .. ": the head where the file puts it on that body")
+            T.eq(sim.commits, 1, case[1] .. ": one undo step")
+            T.eq(sim.reloads - reloads, 2, case[1] .. ": two reloads (a positions guess shares the edit's)")
+            T.nearList(sim.bodyPos(0, "groin"), p0, 1e-9, case[1] .. ": P0 stays put")
+        end)
+    end
+end)

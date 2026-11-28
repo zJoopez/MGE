@@ -31,6 +31,17 @@ for `rot` lines, the miss of each Euler reading against the groin's turn. `/bpro
    Player 0 unturned, player 1 turned 180° about z (classic) or by its engageplayerrot. Offsets: classic p0
    (0, -0.45, -0.06), p1 (2, 0.25, -0.06); with engage p0 (0, -0.95, -0.06), p1 (4.85, 0.9, -0.06). So MGE
    fits R, t per player after each reload (3 parts, as the probe) instead of deriving them from the gamerules.
+   **Head pivot (2026-11-28, `body_head` / `body_engage_head`: both heads +0.3 +0.2 0):** the turn is about the
+   head's pos line: live = R x + (I - R) head + t. The head moved d in the world on every player; the rest of
+   p0 stayed, of p1 moved (I - R) d (classic 180°: 0.6 0.4 0; engage 90°: 0.5 -0.1 0). `body_p1head` /
+   `body_p1head_engage` (only p1's head moved): the same for p1, p0 unmoved: each turns about its own head. So a head edit on a
+   turned player moved its whole body (the reported "uke's head moves the body"). A first fix moved every pos
+   line by (R - I) dh: fine in x, but in a working mod (p0's head moved far, engageplayerrot set without
+   positions) p1's y offset didn't follow its head at all, so the fix moved the body there (probe log
+   04:10-04:11). The rule isn't fully known, so it's measured instead: a head edit on a turned player goes
+   through `Players.editKeepingPlace`: the edit (plus a positions guess when unset) in one reload, the groin
+   measured, the player's engageplayerpos shifted so it lands back (others back to their centers), the bodies
+   moved live at once so the commit's reload shows nothing new; one undo step, two reloads.
 2. **Rot line:** `body_rot` (r_foot `0 0 30`, l_foot `30 0 0`, chest `0 30 0`, breast `10 20 30`): the order
    and sign; env_obj's is "xyz -" (rotX(-x) rotY(-y) rotZ(-z)).
    **Measured:** "xyz -", like env_obj, in the player frame (miss 0 on all four). The feet turn about their

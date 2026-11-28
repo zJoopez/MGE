@@ -273,32 +273,78 @@ local function correctedPositions(targets)
     return pos
 end
 
----Runs then_ once the mod has positions that keep every player where it is now: right away if set,
----else after a guess (head and facing), a reload without undo step and a measured correction
----@param then_ fun()
-local function ensurePositions(then_)
-    if Players.hasPositions() then return then_() end
-    if pending then return end -- already waiting for a reload
-    local pos, rot, targets = {}, {}, {}
+---Fills in positions with a guess (head and facing), to be corrected after the reload; no undo step (undoing the
+---edit goes back to no positions)
+---@return table<integer, number[]> every player's center now, what the correction aims for
+local function guessPositions()
+    local pos, rot, centers = {}, {}, {}
     for p = 0, Players.count() - 1 do
         local head = Players.head(p)
-        targets[p] = Players.center(p)
+        centers[p] = Players.center(p)
         pos[p * 3 + 1], pos[p * 3 + 2], pos[p * 3 + 3] = head[1], head[2], head[3]
         rot[p * 3 + 1], rot[p * 3 + 2], rot[p * 3 + 3] = 0, 0, wholeDegrees(Players.yaw(p))
     end
     set_gamerule(POS, formatList(pos))
     set_gamerule(ROT, formatList(rot))
-    -- no undo step: undoing the edit goes back to no positions
+    return centers
+end
+
+---Moves a player's bodies by d right away, so the reload that applies the same shift shows nothing new
+---@param player integer
+---@param d number[]
+local function shiftLive(player, d)
+    placeFrom(player, Players.snapshot(player), function(q) return { q[1] + d[1], q[2] + d[2], q[3] + d[3] } end)
+end
+
+---Runs then_ once the mod has positions that keep every player where it is now: right away if set,
+---else after a guess, a reload without undo step and a measured correction
+---@param then_ fun()
+local function ensurePositions(then_)
+    if Players.hasPositions() then return then_() end
+    if pending then return end -- already waiting for a reload
+    local targets = guessPositions()
     afterReload(function()
-        local corrected = correctedPositions(targets)
-        set_gamerule(POS, formatList(corrected))
-        -- shift the bodies from the guess to the corrected place
+        set_gamerule(POS, formatList(correctedPositions(targets)))
         for p, t in pairs(targets) do
-            local c, snap = Players.center(p), Players.snapshot(p)
-            local d = { t[1] - c[1], t[2] - c[2], t[3] - c[3] }
-            placeFrom(p, snap, function(q) return { q[1] + d[1], q[2] + d[2], q[3] + d[3] } end)
+            local c = Players.center(p)
+            shiftLive(p, { t[1] - c[1], t[2] - c[2], t[3] - c[3] })
         end
         then_()
+    end)
+end
+
+---A part edit that moves a turned player's head: the game turns a player about its head's pos line, so its
+---body moves too, and how depends on the mod (body_p1head probes, 2026-11-28). Measured instead: the edit (and
+---a positions guess, when unset) in one reload, then each listed player moved so its groin lands on its target
+---(positions shift a player rigidly), the others back to their centers. The bodies move live at once, so the
+---commit's reload shows nothing new. One undo step
+---@param write fun() the edit into ModData.parsed, nothing committed
+---@param targets table<integer, number[]> player -> world point its groin should land on
+function Players.editKeepingPlace(write, targets)
+    if pending then
+        MGE.say("players: still placing the last change, try again")
+        return
+    end
+    local centers = not Players.hasPositions() and guessPositions() or {}
+    write()
+    afterReload(function()
+        local pos, rot = readList(POS) or {}, readList(ROT) or {}
+        local shifts = {}
+        for p, c in pairs(centers) do
+            if not targets[p] then
+                local now = Players.center(p)
+                shifts[p] = { c[1] - now[1], c[2] - now[2], c[3] - now[3] }
+            end
+        end
+        for p, target in pairs(targets) do
+            local g = get_body_info(p, BODYPARTS.GROIN).pos
+            shifts[p] = { target[1] - g.x, target[2] - g.y, target[3] - g.z }
+        end
+        for p, d in pairs(shifts) do
+            for k = 1, 3 do pos[p * 3 + k] = (pos[p * 3 + k] or 0) + d[k] end
+            shiftLive(p, d)
+        end
+        commit(pos, rot)
     end)
 end
 

@@ -44,13 +44,6 @@ local function partId(player, kind, name)
     return id or 999
 end
 
----@param kind string
----@param name string
----@return boolean a classic part (BODYPARTS / JOINTS), not an extra limb
-local function isClassic(kind, name)
-    local ids = kind == "joint" and JOINTS or BODYPARTS
-    return ids ~= nil and ids[name:upper()] ~= nil
-end
 
 ---@class SelectedPart
 ---@field player integer
@@ -191,6 +184,17 @@ function PartList.showPlayer(player)
     MGE.Camera.followPlayer({ player })
 end
 
+---@param R number[][]
+---@return boolean the frame turns the fighter (a head edit then moves its body, see PartList.edit)
+local function isTurned(R)
+    for i = 1, 3 do
+        for j = 1, 3 do
+            if math.abs(R[i][j] - (i == j and 1 or 0)) > 1e-6 then return true end
+        end
+    end
+    return false
+end
+
 ---Applies an edit to every player with selected parts (Mirror: mirrorX set, the twins get it mirrored), one
 ---undo step and a reload
 ---@param apply fun(section: BodySection, player: integer, bodies: string[], mirrorX: number?, joints: string[])
@@ -203,7 +207,7 @@ function PartList.edit(apply, classicOnly)
             for player, names in pairs(byPlayer) do
                 local kept = {}
                 for _, name in ipairs(names) do
-                    if isClassic(kind, name) then kept[#kept + 1] = name else skipped = skipped + 1 end
+                    if BodyParts.isClassic(kind, name) then kept[#kept + 1] = name else skipped = skipped + 1 end
                 end
                 byPlayer[player] = #kept > 0 and kept or nil
             end
@@ -215,12 +219,34 @@ function PartList.edit(apply, classicOnly)
     for p in pairs(joints) do players[p] = true end
     if not next(players) then return end
     local parsed = ModData.parsed
+    local Players, PartTarget = MGE.Players, MGE.PartTarget
+    local maxMiss = PartTarget and PartTarget.MAX_MISS or 0.02
+    local edited, targets = {}, nil
     for player in pairs(players) do
         local section = BodyParts.section(parsed, player)
+        local headBefore = BodyParts.vector(section, "body", "head", "pos")
+        local frame = Players and Players.exists and Players.exists(player) and BodyParts.measureFrame(player, section)
+            or nil
         apply(section, player, bodies[player] or {}, PartList.mirror and BodyParts.mirrorX(section) or nil,
             joints[player] or {})
-        BodyParts.write(parsed, player, section)
+        edited[player] = section
+        -- the game turns a fighter about its head (docs/body-parts-plan.md): a head edit on a turned fighter moves
+        -- its body too. Its groin is measured after the reload and the fighter moved back to where it belongs
+        local headAfter = BodyParts.vector(section, "body", "head", "pos")
+        if frame and frame.worst <= maxMiss and isTurned(frame.R) and headBefore and headAfter
+            and (headBefore[1] ~= headAfter[1] or headBefore[2] ~= headAfter[2] or headBefore[3] ~= headAfter[3]) then
+            targets = targets or {}
+            targets[player] = BodyParts.toWorld(frame, BodyParts.placed(section, "groin") --[[@as number[] ]])
+        end
     end
+    local function write()
+        for player, section in pairs(edited) do BodyParts.write(parsed, player, section) end
+    end
+    if targets and Players and Players.editKeepingPlace then
+        Players.editKeepingPlace(write, targets) -- one undo step after the correction
+        return
+    end
+    write()
     MGE.History.commit()
     MGE.apply()
 end
@@ -332,7 +358,7 @@ function PartList.deleteSelected()
         local eb, ej, asked = {}, {}, {}
         for kind, list in pairs({ body = bodies[player] or {}, joint = joints[player] or {} }) do
             for _, name in ipairs(list) do
-                if isClassic(kind, name) then
+                if BodyParts.isClassic(kind, name) then
                     classic = classic + 1
                 else
                     table.insert(kind == "body" and eb or ej, name)
@@ -601,8 +627,7 @@ local function buildMap(el, player)
         end
         if hovered then
             set_color(1, 1, 1, 0.9)
-            draw_text(hovered.name .. (hovered.kind == "joint" and " (joint)" or ""),
-                el.pos.x + 2,
+            draw_text(hovered.name .. (hovered.kind == "joint" and " (joint)" or ""), el.pos.x + 2,
                 el.pos.y + el.size.h - 16, FONTS.SMALL)
         end
     end)

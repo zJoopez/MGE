@@ -697,3 +697,57 @@ T.test("extra limbs: Reset of a re-wired classic joint keeps its connect line", 
         "classic values back, spine_link still hangs from it")
 end)
 
+T.test("parts edit: a head edit on a turned fighter goes through Players.editKeepingPlace, the groin its target", function()
+    local keys = { "Main", "Widgets", "PartList", "ModData", "History", "apply", "say", "Players", "PartTarget" }
+    local G = { "BODYPARTS", "JOINTS", "get_body_info" }
+    local saved, savedG = {}, {}
+    for _, k in ipairs(keys) do saved[k] = MGE[k] end
+    for _, k in ipairs(G) do savedG[k] = _G[k] end
+    local ok, err = pcall(function()
+        BODYPARTS, JOINTS = {}, {}
+        local names = {}
+        for name in pairs(BodyParts.DEFAULTS.body) do names[#names + 1] = name end
+        table.sort(names)
+        for i, name in ipairs(names) do BODYPARTS[name:upper()] = i - 1 end
+        local R, t = Mat3.rotZ(math.pi), { 2, 0.25, -0.06 } -- classic P1: live = R x + t at the loaded pose
+        get_body_info = function(_, id)
+            local p = BodyParts.DEFAULTS.body[names[id + 1]].pos
+            local q = Mat3.apply(R, p)
+            return { pos = { x = q[1] + t[1], y = q[2] + t[2], z = q[3] + t[3] } }
+        end
+        local calls, commits, applies = {}, 0, 0
+        MGE.Players = { exists = function() return true end,
+            editKeepingPlace = function(write, targets) calls[#calls + 1] = { write = write, targets = targets } end }
+        MGE.PartTarget = { MAX_MISS = 0.02 }
+        MGE.History = { commit = function() commits = commits + 1 end }
+        MGE.apply = function() applies = applies + 1 end
+        MGE.say = function() end
+        MGE.ModData = { parsed = FileHandler.parseLines({ "gamerule", "   numplayers 2" }) }
+        MGE.Main = { getPlayerCount = function() return 2 end, activeTabs = { players = "parts" },
+            selectedParts = { ["1:head"] = true } }
+        MGE.Widgets = {}
+        dofile(MGE.scriptPath .. "ui/part_list.lua")
+        MGE.PartList.mirror = false
+        local function moveX(section, player, bodies)
+            BodyParts.transform(section, player, bodies, { pos = function(p) return { p[1] + 0.3, p[2], p[3] } end })
+        end
+        MGE.PartList.edit(moveX)
+        T.eq(#calls, 1, "handed over")
+        T.eq(commits + applies, 0, "not committed yet: one undo step with the correction")
+        local g = BodyParts.DEFAULTS.body.groin.pos
+        T.nearList(calls[1].targets[1], { -g[1] + t[1], -g[2] + t[2], g[3] + t[3] }, 1e-9, "the groin where it is now")
+        T.eq(FileHandler.getPlayerLines(MGE.ModData.parsed, 1), nil, "nothing written before write runs")
+        calls[1].write()
+        T.ok(FileHandler.getPlayerLines(MGE.ModData.parsed, 1) ~= nil, "write puts the edit in")
+        -- not turned (P0): committed right away
+        R = Mat3.IDENTITY
+        MGE.Main.selectedParts = { ["0:head"] = true }
+        MGE.PartList.edit(moveX)
+        T.eq(#calls, 1, "no hand-over")
+        T.eq(commits, 1, "committed")
+    end)
+    for _, k in ipairs(keys) do MGE[k] = saved[k] end
+    for _, k in ipairs(G) do _G[k] = savedG[k] end
+    if not ok then error(err, 0) end
+end)
+
