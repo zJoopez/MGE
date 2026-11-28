@@ -317,8 +317,8 @@ function Camera.followPlayer(players, after)
     if #list == 0 then return end
     local center, radius = Players.groupCenter(list), 0
     for _, player in ipairs(list) do
-        for _, id in pairs(BODYPARTS) do
-            local p = get_body_info(player, id).pos
+        for _, part in ipairs(Players.parts(player, "body")) do
+            local p = get_body_info(player, part.id).pos
             radius = math.max(radius, math.sqrt((p.x - center[1]) ^ 2 + (p.y - center[2]) ^ 2 + (p.z - center[3]) ^ 2))
         end
     end

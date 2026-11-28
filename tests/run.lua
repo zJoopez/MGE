@@ -27,6 +27,7 @@ local FILES = {
     "test_selection_history.lua",
     "test_players.lua",
     "test_body_parts.lua",
+    "test_limbs.lua",
     "test_playable.lua",
     "test_atmoplay_format.lua",
     "test_atmoplay_colliders.lua",

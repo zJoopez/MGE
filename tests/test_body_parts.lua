@@ -236,7 +236,8 @@ T.test("parts gizmo: previews mirror the twins, releases write each player's fra
         get_world_state = function() return { match_frame = 0 } end
         MGE.reloadPending = nil
         MGE.Highlight = { toMatrixTB = function(m) return m end }
-        MGE.Players = { exists = function() return true end }
+        MGE.Players = { exists = function() return true end,
+            partId = function(_, kind, name) return (kind == "joint" and JOINTS or BODYPARTS)[name:upper()] end }
         local section = BodyParts.parseSection({})
         local commits = 0
         MGE.PartList = {
@@ -392,7 +393,8 @@ T.test("parts gizmo: joints alone move only, previewed by the highlight, written
         get_world_state = function() return { match_frame = 0 } end
         MGE.reloadPending = nil
         MGE.Highlight = { toMatrixTB = function(m) return m end }
-        MGE.Players = { exists = function() return true end }
+        MGE.Players = { exists = function() return true end,
+            partId = function(_, kind, name) return (kind == "joint" and JOINTS or BODYPARTS)[name:upper()] end }
         MGE.Gizmo = { mode = "rotate" }
         local section = BodyParts.parseSection({})
         MGE.PartList = {
@@ -501,7 +503,8 @@ T.test("parts selection: the camera looks at the selected parts and joints (foll
         get_joint_pos = function() return 1, 0, 1 end
         local calls = {}
         MGE.Camera = { followMoves = true, focusOn = function(c, r, fit) calls[#calls + 1] = { c = c, r = r, fit = fit } end }
-        MGE.Players = { exists = function() return true end }
+        MGE.Players = { exists = function() return true end,
+            partId = function(_, kind, name) return (kind == "joint" and JOINTS or BODYPARTS)[name:upper()] end }
         MGE.Main = { getPlayerCount = function() return 2 end, activeTabs = { players = "parts" },
             selectedParts = { ["0:head"] = true, ["0:j:r_knee"] = true } }
         MGE.Widgets = {}
@@ -517,6 +520,45 @@ T.test("parts selection: the camera looks at the selected parts and joints (foll
     end)
     for _, k in ipairs(G) do _G[k] = savedG[k] end
     for _, k in ipairs({ "Main", "Widgets", "PartList", "Camera", "Players" }) do MGE[k] = saved[k] end -- nil ones too
+    if not ok then error(err, 0) end
+end)
+
+T.test("parts selection: extra limbs are edited, but Reset leaves them alone", function()
+    local keys = { "Main", "Widgets", "PartList", "ModData", "History", "apply", "say", "Players" }
+    local saved, savedG = {}, { BODYPARTS = BODYPARTS, JOINTS = JOINTS }
+    for _, k in ipairs(keys) do saved[k] = MGE[k] end
+    local ok, err = pcall(function()
+        BODYPARTS, JOINTS = { HEAD = 0 }, { NECK = 0 }
+        MGE.Players = { exists = function() return true end,
+            partId = function(_, kind, name) return kind == "body" and ({ head = 0, tail = 21 })[name] or nil end }
+        local said, applied = {}, {}
+        MGE.say = function(text) said[#said + 1] = text end
+        MGE.ModData = { parsed = FileHandler.parseLines({ "player 0", "   body head", "   env_obj 0", "   body tail",
+            "      sides 0.1 0.1 0.1" }) }
+        MGE.History = { commit = function() end }
+        MGE.apply = function() end
+        MGE.Main = { getPlayerCount = function() return 1 end, activeTabs = { players = "parts" },
+            selectedParts = { ["0:head"] = true, ["0:tail"] = true } }
+        MGE.Widgets = {}
+        dofile(MGE.scriptPath .. "ui/part_list.lua")
+        MGE.PartList.mirror = false
+        T.eq(#MGE.PartList.selected(), 2, "both selected")
+        local function record(_, player, bodies) applied[#applied + 1] = { player = player, bodies = bodies } end
+        MGE.PartList.edit(record)
+        T.eq(table.concat(applied[1].bodies, ","), "head,tail", "an edit: both")
+        T.eq(#said, 0, "nothing to say")
+        applied = {}
+        MGE.PartList.edit(record, "no default")
+        T.eq(table.concat(applied[1].bodies, ","), "head", "Reset's way: only the classic part")
+        T.ok(said[1] and said[1]:find("no default", 1, true), "said why")
+        MGE.Main.selectedParts = { ["0:tail"] = true }
+        applied = {}
+        MGE.PartList.resetSelected()
+        T.eq(#applied, 0, "Reset with only an extra limb: nothing edited")
+        T.eq(#MGE.ModData.parsed.trailer + #MGE.ModData.parsed.ignores, 5, "the tail's lines all kept")
+    end)
+    BODYPARTS, JOINTS = savedG.BODYPARTS, savedG.JOINTS
+    for _, k in ipairs(keys) do MGE[k] = saved[k] end
     if not ok then error(err, 0) end
 end)
 
@@ -603,3 +645,55 @@ T.test("body parts: limb markers are parts of their own, new parts go before the
     T.eq(out[5], "   env_obj 0", "the marker after it")
     T.eq(out[#out], "   hardness 0", "the ground's values still last")
 end)
+
+-- extra limbs (5.78+), as the limb_rot probe measured (mge_tests/limb_rot.tbm, 2026-11-27): an extra body turns
+-- about the joint it hangs from (its connect child), "xyz -" like classic ones; joints stay at their pos line
+local LIMB_LINES = {
+    "   body tail1", "      pos 1 1.2 1.48", "      rot 30 0 0",
+    "   body tail2", "      pos 1 1.36 1.44", "      rot 0 30 0",
+    "   body claw", "      pos -0.55 0.85 2.3", "      rot 0 0 30",
+    "   body r_spike", "      pos 0.6 0.9 2.5",
+    "   joint tail_base", "      connect groin tail1", "      pos 1 1.11 1.5",
+    "   joint tail_mid", "      connect tail1 tail2", "      pos 1 1.28 1.46",
+    "   joint claw_j", "      connect r_hand claw", "      pos -0.47 0.85 2.3",
+    "   joint r_spike_j", "      connect r_biceps r_spike", "      pos 0.6 0.9 2.4",
+}
+
+T.test("extra limbs: each turns about the joint it hangs from, where the probe found it", function()
+    local section = BodyParts.parseSection(LIMB_LINES)
+    T.eq(BodyParts.pivot(section, "tail1"), "tail_base", "tail1 hangs from tail_base")
+    T.eq(BodyParts.pivot(section, "tail2"), "tail_mid", "tail2 from tail_mid, not knob_j below it")
+    T.eq(BodyParts.pivot(section, "r_leg"), "r_ankle", "classic bodies as measured before")
+    -- live minus the player's offset (0, -0.45, -0.06), from body_probe.log
+    T.nearList(BodyParts.placed(section, "tail1"), { 1, 1.178, 1.438 }, 1e-3, "tail1")
+    T.nearList(BodyParts.placed(section, "tail2"), { 1.010, 1.36, 1.443 }, 1e-3, "tail2")
+    T.nearList(BodyParts.placed(section, "claw"), { -0.539, 0.89, 2.30 }, 1e-3, "claw")
+    BodyParts.setPlaced(section, "tail1", { 1.1, 1.3, 1.4 })
+    T.nearList(BodyParts.placed(section, "tail1"), { 1.1, 1.3, 1.4 }, 1e-6, "setPlaced lands there")
+end)
+
+T.test("extra limbs: moving both bodies of an extra joint moves it; Mirror adds no missing twin", function()
+    local section = BodyParts.parseSection(LIMB_LINES)
+    local shift = { pos = function(p) return { p[1] + 0.1, p[2], p[3] } end }
+    local moved = BodyParts.transform(section, nil, { "tail1", "tail2" }, shift)
+    T.ok(moved.tail_mid, "tail_mid: both its bodies moved")
+    T.ok(not moved.tail_base, "tail_base stays: the groin didn't move")
+    T.nearList(BodyParts.vector(section, "joint", "tail_mid", "pos"), { 1.1, 1.28, 1.46 }, 1e-9, "tail_mid moved")
+    T.nearList(BodyParts.placed(section, "tail1"), { 1.1, 1.178, 1.438 }, 1e-3, "tail1 turned as before, moved")
+    T.eq(BodyParts.twin("r_spike", section, "body"), nil, "no l_spike in the mod")
+    T.eq(BodyParts.twin("r_hand", section, "body"), "l_hand", "classic twins as before")
+    BodyParts.transform(section, nil, { "r_spike" }, shift, 1)
+    T.eq(BodyParts.part(section, "body", "l_spike"), nil, "Mirror made no l_spike block")
+    BodyParts.setNumber(section, { "r_spike" }, "density", 2, true)
+    T.eq(BodyParts.part(section, "body", "l_spike"), nil, "nor a number row")
+end)
+
+T.test("extra limbs: Reset of a re-wired classic joint keeps its connect line", function()
+    local section = BodyParts.parseSection({ "   joint chest", "      pos 1 0.9 2.1", "   joint chest",
+        "      connect breast spine_link", "   body spine_link", "      pos 1 0.96 1.9" })
+    BodyParts.reset(section, {}, { "chest" })
+    T.eq(table.concat(BodyParts.sectionLines(section), "|"),
+        "   joint chest|      connect breast spine_link|   body spine_link|      pos 1 0.96 1.9",
+        "classic values back, spine_link still hangs from it")
+end)
+

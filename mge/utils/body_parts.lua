@@ -109,7 +109,7 @@ end
 ---@param text string
 ---@param mirror boolean?
 function BodyParts.setJointLine(section, names, key, text, mirror)
-    for _, n in ipairs(BodyParts.withTwins(names, mirror)) do
+    for _, n in ipairs(BodyParts.withTwins(names, mirror, section, "joint")) do
         BodyParts.setProp(BodyParts.part(section, "joint", n, true) --[[@as BodyPart]], key, text)
     end
 end
@@ -142,16 +142,19 @@ function BodyParts.number(section, name, key)
     return BodyParts.NUMBER_DEFAULTS[key]
 end
 
----The names with their twins added (Mirror), each once
+---The names with their twins added (Mirror), each once. With section, an extra limb's twin only when the
+---section has it (else editing it would add a new, unconnected limb)
 ---@param names string[]
 ---@param mirror boolean?
+---@param section BodySection?
+---@param kind "body"|"joint"?
 ---@return string[]
-function BodyParts.withTwins(names, mirror)
+function BodyParts.withTwins(names, mirror, section, kind)
     local out, seen = {}, {}
     for _, n in ipairs(names) do
         n = n:lower()
         if not seen[n] then out[#out + 1], seen[n] = n, true end
-        local twin = mirror and BodyParts.twin(n)
+        local twin = mirror and BodyParts.twin(n, section, kind)
         if twin and not seen[twin] then out[#out + 1], seen[twin] = twin, true end
     end
     return out
@@ -165,7 +168,7 @@ end
 ---@param mirror boolean?
 function BodyParts.setNumber(section, names, key, value, mirror)
     local text = key == "flag" and tostring(math.floor(value + 0.5)) or MGE.FileHandler.formatNumber(value)
-    for _, n in ipairs(BodyParts.withTwins(names, mirror)) do
+    for _, n in ipairs(BodyParts.withTwins(names, mirror, section, "body")) do
         BodyParts.setProp(BodyParts.part(section, "body", n, true) --[[@as BodyPart]], key, text)
     end
 end
@@ -378,14 +381,21 @@ end
 
 ---------------------------------------------------------------------------------------------------- mirror
 
----The l_ / r_ twin of a part name, nil for the middle ones
+---The l_ / r_ twin of a part name, nil for the middle ones. With section and kind, a twin that isn't a
+---classic part must have a block there (extra limbs may have no twin)
 ---@param name string
+---@param section BodySection?
+---@param kind "body"|"joint"?
 ---@return string?
-function BodyParts.twin(name)
+function BodyParts.twin(name, section, kind)
     name = name:lower()
     local side, rest = name:match("^([lr])_(.+)$")
     if not side then return nil end
-    return (side == "l" and "r_" or "l_") .. rest
+    local twin = (side == "l" and "r_" or "l_") .. rest
+    if section and kind and not BodyParts.DEFAULTS[kind][twin] and not BodyParts.part(section, kind, twin) then
+        return nil
+    end
+    return twin
 end
 
 ---The x the twins mirror around: the middle bodies' average (1 on the classic body)
@@ -524,6 +534,41 @@ local function turned(r)
     return r ~= nil and (r[1] ~= 0 or r[2] ~= 0 or r[3] ~= 0)
 end
 
+---The two bodies a joint block's connect line names (parent, child), lower case
+---@param part BodyPart
+---@return string[]?
+local function connectOf(part)
+    local a, b = tostring(BodyParts.getProp(part, "connect") or ""):match("^(%S+)%s+(%S+)")
+    return a and { a:lower(), b:lower() } or nil
+end
+
+---The joint a body turns about: classic bodies as measured (PIVOTS); an extra limb (5.78+) about the joint
+---it hangs from, the one whose connect line names it as the child (limb_rot probe: miss 0)
+---@param section BodySection
+---@param name string
+---@return string? joint
+function BodyParts.pivot(section, name)
+    name = name:lower()
+    if BodyParts.DEFAULTS.body[name] then return BodyParts.PIVOTS[name] end
+    for _, part in ipairs(section.parts) do
+        local link = part.kind == "joint" and connectOf(part)
+        if link and link[2] == name then return part.name end
+    end
+    return nil
+end
+
+---Every body's pivot joint: the classic ones and the section's extra limbs
+---@param section BodySection
+---@return table<string, string> body -> joint
+local function pivotsOf(section)
+    local pivots = {}
+    for body, pivot in pairs(BodyParts.PIVOTS) do pivots[body] = pivot end
+    for _, part in ipairs(section.parts) do
+        if part.kind == "body" and not pivots[part.name] then pivots[part.name] = BodyParts.pivot(section, part.name) end
+    end
+    return pivots
+end
+
 ---Where the game puts a body (player frame): its pos line turned with its rot about its pivot joint
 ---@param section BodySection
 ---@param name string
@@ -532,7 +577,7 @@ function BodyParts.placed(section, name)
     name = name:lower()
     local c = BodyParts.vector(section, "body", name, "pos")
     local r = BodyParts.vector(section, "body", name, "rot")
-    local pivot = BodyParts.PIVOTS[name]
+    local pivot = BodyParts.pivot(section, name)
     local P = pivot and BodyParts.vector(section, "joint", pivot, "pos")
     if not c or not P or not turned(r) then return c end
     local q = Mat3.apply(BodyParts.rotMatrix(r --[[@as number[] ]]), sub(c, P))
@@ -546,7 +591,7 @@ end
 function BodyParts.setPlaced(section, name, D)
     name = name:lower()
     local r = BodyParts.vector(section, "body", name, "rot")
-    local pivot = BodyParts.PIVOTS[name]
+    local pivot = BodyParts.pivot(section, name)
     local P = pivot and BodyParts.vector(section, "joint", pivot, "pos")
     local c = D
     if P and turned(r) then
@@ -614,33 +659,52 @@ end
 
 ---------------------------------------------------------------------------------------------------- edits
 
----The two bodies a joint links (lower case names): the game's answer where it has get_joint_bodies
----@param player integer 0-based
+---The two bodies a joint links (lower case names): the section's connect line (extra joints, re-wired
+---classic ones), else the game's answer where it has get_joint_bodies, else the classic layout
+---@param player integer? 0-based
 ---@param joint string
+---@param section BodySection?
 ---@return string[]?
-function BodyParts.linkOf(player, joint)
+function BodyParts.linkOf(player, joint, section)
     joint = joint:lower()
-    local id = JOINTS and JOINTS[joint:upper()]
+    for _, part in ipairs(section and section.parts or {}) do
+        local link = part.kind == "joint" and part.name == joint and connectOf(part)
+        if link then return link end
+    end
+    local Players = MGE.Players
     local getBodies = rawget(_G, "get_joint_bodies")
-    if getBodies and id then
+    local id = JOINTS and JOINTS[joint:upper()]
+    if not id and player and Players and Players.partId then id = Players.partId(player, "joint", joint) end
+    if getBodies and id and player then
         local ok, b1, b2 = pcall(getBodies, player, id)
         if ok and b1 and b2 then
             local names = {}
-            for name, bid in pairs(BODYPARTS) do names[bid] = name:lower() end
+            if Players and Players.parts then
+                for _, b in ipairs(Players.parts(player, "body")) do names[b.id] = b.name end
+            else
+                for name, bid in pairs(BODYPARTS) do names[bid] = name:lower() end
+            end
             if names[b1] and names[b2] then return { names[b1], names[b2] } end
         end
     end
     return BodyParts.LINKS[joint]
 end
 
----Joints whose two bodies are both in the set: they move with the parts, the others stay
----@param player integer 0-based
+---Joints whose two bodies are both in the set: they move with the parts, the others stay. The section's
+---extra joints count too
+---@param player integer? 0-based
 ---@param bodies table<string, boolean> lower case body names
+---@param section BodySection?
 ---@return string[] joint names, sorted
-function BodyParts.jointsBetween(player, bodies)
+function BodyParts.jointsBetween(player, bodies, section)
+    local names = {}
+    for joint in pairs(BodyParts.DEFAULTS.joint) do names[joint] = true end
+    for _, part in ipairs(section and section.parts or {}) do
+        if part.kind == "joint" then names[part.name] = true end
+    end
     local out = {}
-    for joint in pairs(BodyParts.DEFAULTS.joint) do
-        local link = BodyParts.linkOf(player, joint)
+    for joint in pairs(names) do
+        local link = BodyParts.linkOf(player, joint, section)
         if link and bodies[link[1]] and bodies[link[2]] then out[#out + 1] = joint end
     end
     table.sort(out)
@@ -657,10 +721,10 @@ end
 ---@return integer removed blocks
 function BodyParts.reset(section, bodies, joints, mirror)
     local resetBody, resetJoint = {}, {}
-    for _, n in ipairs(BodyParts.withTwins(bodies, mirror)) do resetBody[n] = true end
-    for _, n in ipairs(BodyParts.withTwins(joints, mirror)) do resetJoint[n] = true end
+    for _, n in ipairs(BodyParts.withTwins(bodies, mirror, section, "body")) do resetBody[n] = true end
+    for _, n in ipairs(BodyParts.withTwins(joints, mirror, section, "joint")) do resetJoint[n] = true end
     local keepBody, keepJoint = {}, {}
-    for body, pivot in pairs(BodyParts.PIVOTS) do
+    for body, pivot in pairs(pivotsOf(section)) do
         if resetJoint[pivot] and not resetBody[body] and turned(BodyParts.vector(section, "body", body, "rot")) then
             keepBody[body] = BodyParts.placed(section, body)
         end
@@ -672,7 +736,13 @@ function BodyParts.reset(section, bodies, joints, mirror)
     end
     local kept, removed = {}, 0
     for _, part in ipairs(section.parts) do
-        if (part.kind == "body" and resetBody[part.name]) or (part.kind == "joint" and resetJoint[part.name]) then
+        local connect = part.kind == "joint" and BodyParts.getProp(part, "connect")
+        if connect and resetJoint[part.name] then
+            -- a re-wired joint keeps its connect line: without it the limbs hanging from it fall off
+            part.props = { { key = "connect", value = connect } }
+            kept[#kept + 1] = part
+            removed = removed + 1
+        elseif (part.kind == "body" and resetBody[part.name]) or (part.kind == "joint" and resetJoint[part.name]) then
             removed = removed + 1
         else
             kept[#kept + 1] = part
@@ -726,7 +796,7 @@ function BodyParts.transform(section, player, bodies, fns, mirrorX, joints)
     local twinSet = {}
     if twinFns then
         for _, name in ipairs(bodies) do
-            local twin = BodyParts.twin(name)
+            local twin = BodyParts.twin(name, section, "body")
             if twin and not fnsOf[twin] then twinSet[twin] = true end
         end
         for twin in pairs(twinSet) do fnsOf[twin], moved[twin] = twinFns, true end
@@ -736,8 +806,8 @@ function BodyParts.transform(section, player, bodies, fns, mirrorX, joints)
     local jointFn = {}
     if fns.pos then
         if next(moved) then
-            for _, joint in ipairs(BodyParts.jointsBetween(player, moved)) do
-                local link = BodyParts.linkOf(player, joint) --[[@as string[] ]]
+            for _, joint in ipairs(BodyParts.jointsBetween(player, moved, section)) do
+                local link = BodyParts.linkOf(player, joint, section) --[[@as string[] ]]
                 jointFn[joint] = (twinSet[link[1]] or twinSet[link[2]]) and twinFns.pos or fns.pos
             end
         end
@@ -745,7 +815,7 @@ function BodyParts.transform(section, player, bodies, fns, mirrorX, joints)
         for _, j in ipairs(joints or {}) do selectedJoint[j:lower()] = true end
         for j in pairs(selectedJoint) do
             jointFn[j] = jointFn[j] or fns.pos
-            local twin = twinFns and BodyParts.twin(j)
+            local twin = twinFns and BodyParts.twin(j, section, "joint")
             if twin and not selectedJoint[twin] and not jointFn[twin] then jointFn[twin] = twinFns.pos end
         end
     end
@@ -757,7 +827,7 @@ function BodyParts.transform(section, player, bodies, fns, mirrorX, joints)
         target[name] = f.pos and f.pos(D, name) or D
         writePos[name] = f.pos ~= nil or f.rot ~= nil
     end
-    for body, pivot in pairs(BodyParts.PIVOTS) do -- turning about a moved joint: kept in place
+    for body, pivot in pairs(pivotsOf(section)) do -- turning about a moved joint: kept in place
         if jointFn[pivot] then
             target[body] = target[body] or BodyParts.placed(section, body)
             writePos[body] = true
@@ -795,6 +865,455 @@ function BodyParts.transform(section, player, bodies, fns, mirrorX, joints)
     local movedJoints = {}
     for joint in pairs(jointFn) do movedJoints[joint] = true end
     return movedJoints
+end
+
+---------------------------------------------------------------------------------------------------- extra limbs
+
+-- Creating, connecting, renaming and deleting a mod's extra limbs (5.78+, docs/extra-limbs-plan.md step 4)
+
+BodyParts.MAX_EXTRA = 16 -- per fighter, bodies and joints each
+
+-- the Mod Maker's values for a new body / joint (limbs.tbm). Every line written: the game's defaults for
+-- extra limbs aren't known
+local NEW_BODY = { { "shape", "box" }, { "sides", "0.12 0.12 0.12" }, { "pos" }, { "rot", "0 0 0" },
+    { "density", "1.5" }, { "color", "1 1 1" }, { "material", "flesh" }, { "flag", "0" }, { "hardness", "1" },
+    { "friction", "0.3" }, { "bounce", "0.1" }, { "point_hit", "20" } }
+local NEW_JOINT = { { "connect" }, { "pos" }, { "axis" }, { "radius", "0.14" }, { "range", "1 -1" },
+    { "strength", "2" }, { "velocity", "20" }, { "material", "flesh" }, { "flag", "0" }, { "dm_threshold", "-1" },
+    { "frac_threshold", "-1" }, { "hardness", "1" }, { "point_hit", "40" }, { "point_dm", "5000" },
+    { "friction", "0.3" }, { "bounce", "0.1" } }
+local NEW_HALF = 0.06 -- a new body's half side
+local MARKER_COMMENT = "# extra limbs (Toribash 5.78+); env_obj 0 makes older versions skip them"
+-- after the closing marker: the ground's values for 5.76 and older, as every Mod Maker file has them
+local GROUND_LINES = { { "friction", "10000" }, { "hardness", "0" } }
+
+---@param kind "body"|"joint"
+---@param name string
+---@return boolean
+function BodyParts.isClassic(kind, name)
+    return BodyParts.DEFAULTS[kind][name:lower()] ~= nil
+end
+
+---A section's extra limbs of a kind, in file order, each once
+---@param section BodySection
+---@param kind "body"|"joint"
+---@return string[]
+function BodyParts.extraNames(section, kind)
+    local out, seen = {}, {}
+    for _, part in ipairs(section.parts) do
+        if part.kind == kind and not seen[part.name] and not BodyParts.isClassic(kind, part.name) then
+            seen[part.name] = true
+            out[#out + 1] = part.name
+        end
+    end
+    return out
+end
+
+---@param section BodySection
+---@param name string
+---@return boolean a body or joint of the fighter (classic or extra) has the name
+local function nameTaken(section, name)
+    if BodyParts.isClassic("body", name) or BodyParts.isClassic("joint", name) then return true end
+    for _, part in ipairs(section.parts) do
+        if (part.kind == "body" or part.kind == "joint") and part.name == name then return true end
+    end
+    return false
+end
+
+---The game's naming rules for an extra limb (toribash.exe's messages)
+---@param section BodySection
+---@param name string
+---@return boolean ok
+---@return string? why not
+function BodyParts.checkName(section, name)
+    name = tostring(name or ""):lower()
+    if name == "" or #name > 31 or not name:match("^[%w_%-]+$") then
+        return false, "names use letters, digits, _ and -, up to 31 characters"
+    end
+    if BodyParts.isClassic("body", name) or BodyParts.isClassic("joint", name) then
+        return false, name .. " is the name of a classic part"
+    end
+    if nameTaken(section, name) then return false, "the fighter already has a part called " .. name end
+    return true, nil
+end
+
+---@param kind "body"|"joint"
+---@param name string
+---@param values string[][] key, value
+---@return BodyPart
+local function newPart(kind, name, values)
+    local part = { kind = kind, name = name, header = INDENT .. kind .. " " .. name, props = {} }
+    for _, kv in ipairs(values) do part.props[#part.props + 1] = { key = kv[1], value = kv[2] } end
+    return part
+end
+
+---@param lines string[][]? key, value lines after it
+---@return BodyPart
+local function markerPart(lines)
+    local part = { kind = "marker", name = "", header = INDENT .. "env_obj 0", props = {} }
+    for _, kv in ipairs(lines or {}) do
+        part.props[#part.props + 1] = { key = kv[1], value = kv[2], raw = INDENT .. kv[1] .. " " .. kv[2] }
+    end
+    return part
+end
+
+---Where a new extra limb goes: before a closing marker that ends the section, else at the end. A section
+---without markers gets the Mod Maker's: the comment, `env_obj 0`, and at the end `env_obj 0` with the ground's
+---values
+---@param section BodySection
+---@return integer index in section.parts
+local function limbSlot(section)
+    local markers = 0
+    for _, part in ipairs(section.parts) do if part.kind == "marker" then markers = markers + 1 end end
+    if markers == 0 then
+        local last = section.parts[#section.parts]
+        local comment = { key = "#", value = MARKER_COMMENT:sub(3), raw = INDENT .. MARKER_COMMENT }
+        if last then table.insert(last.props, comment) else table.insert(section.preamble, comment.raw) end
+        table.insert(section.parts, markerPart())
+        table.insert(section.parts, markerPart(GROUND_LINES))
+        markers = 2
+    end
+    local last = section.parts[#section.parts]
+    if markers >= 2 and last.kind == "marker" then return #section.parts end
+    return #section.parts + 1
+end
+
+---Drops the markers (and the Mod Maker's comment) once no extra limb is left
+---@param section BodySection
+local function dropUnusedMarkers(section)
+    if #BodyParts.extraNames(section, "body") + #BodyParts.extraNames(section, "joint") > 0 then return end
+    local kept = {}
+    for _, part in ipairs(section.parts) do
+        if part.kind ~= "marker" then
+            local props = {}
+            for _, p in ipairs(part.props) do
+                if not (p.raw and p.raw:match("^%s*# extra limbs")) then props[#props + 1] = p end
+            end
+            part.props = props
+            kept[#kept + 1] = part
+        end
+    end
+    section.parts = kept
+end
+
+---@return number[]
+local function unit(v)
+    local l = length(v)
+    return l > 1e-9 and { v[1] / l, v[2] / l, v[3] / l } or { 0, 0, 0 }
+end
+
+---A joint axis across a limb pointing along d (the Mod Maker's: d x z)
+---@param d number[] unit
+---@return number[]
+local function acrossAxis(d)
+    local a = cross(d, { 0, 0, 1 })
+    return length(a) > 1e-6 and unit(a) or { 1, 0, 0 }
+end
+
+---A body's rough reach from its center (its bounding sphere): where a limb hung on it starts
+---@param section BodySection
+---@param name string
+---@return number
+local function reach(section, name)
+    local s = BodyParts.vector(section, "body", name, "sides") or { 0.1, 0.1, 0.1 }
+    local shape = BodyParts.shape(section, name) or "box"
+    if shape == "sphere" then return math.abs(s[1]) end
+    if shape == "cylinder" then return math.abs(s[2]) / 2 + math.abs(s[1]) end
+    return math.max(math.abs(s[1]), math.abs(s[2]), math.abs(s[3])) / 2
+end
+
+---The way out of a body: from the joint it turns about (else the groin) through it; the groin itself: behind
+---@param section BodySection
+---@param name string
+---@return number[] unit
+local function outward(section, name)
+    local P = BodyParts.placed(section, name) or { 1, 1, 1.55 }
+    local pivot = BodyParts.pivot(section, name)
+    local from = pivot and BodyParts.jointPlaced(section, pivot) or BodyParts.placed(section, "groin")
+    local d = from and sub(P, from) or { 0, 0, 0 }
+    if length(d) < 1e-6 then return { 0, 1, 0 } end
+    return unit(d)
+end
+
+---@param section BodySection
+---@param name string
+---@return boolean the fighter has this body (classic, or an extra block in the section)
+local function hasBody(section, name)
+    return BodyParts.isClassic("body", name) or BodyParts.part(section, "body", name) ~= nil
+end
+
+---@param section BodySection
+---@return string? why the section can't take another extra body and joint
+local function limitReached(section, bodies, joints)
+    if #BodyParts.extraNames(section, "body") + bodies > BodyParts.MAX_EXTRA
+        or #BodyParts.extraNames(section, "joint") + joints > BodyParts.MAX_EXTRA then
+        return "a fighter can have at most " .. BodyParts.MAX_EXTRA .. " extra bodies and " .. BodyParts.MAX_EXTRA ..
+            " extra joints"
+    end
+    return nil
+end
+
+---A new limb's names: the parent's side (l_ / r_ / none), "limb" and N, its joint <body>_j. N is the lowest
+---free on every side, so twins added together share it (pass the first one's n for the twin)
+---@param section BodySection
+---@param parent string
+---@param n integer?
+---@return string body, string joint, integer n
+function BodyParts.limbNames(section, parent, n)
+    local side = parent:lower():match("^([lr]_)") or ""
+    local function free(k)
+        for _, pre in ipairs({ "", "l_", "r_" }) do
+            local body = pre .. "limb" .. k
+            if nameTaken(section, body) or nameTaken(section, body .. "_j") then return false end
+        end
+        return true
+    end
+    if not n then
+        n = 1
+        while not free(n) do n = n + 1 end
+    end
+    return side .. "limb" .. n, side .. "limb" .. n .. "_j", n
+end
+
+---Hangs a new extra body on parent with a new joint, the Mod Maker's values: placed outward from the parent,
+---the joint on its surface, the body just beyond
+---@param section BodySection
+---@param parent string any body, extras too
+---@param body string? default from limbNames
+---@param joint string?
+---@return string? body
+---@return string? joint
+---@return string? why not
+function BodyParts.addLimb(section, parent, body, joint)
+    parent = parent:lower()
+    if not hasBody(section, parent) then return nil, nil, "no body " .. parent end
+    local full = limitReached(section, 1, 1)
+    if full then return nil, nil, full end
+    if not body then body, joint = BodyParts.limbNames(section, parent) end
+    joint = joint or (body .. "_j")
+    for _, name in ipairs({ body, joint }) do
+        local ok, why = BodyParts.checkName(section, name)
+        if not ok then return nil, nil, why end
+    end
+    if body == joint then return nil, nil, "the body and its joint need different names" end
+    local fmt = MGE.FileHandler.formatNumbers
+    local P = BodyParts.placed(section, parent) or { 1, 1, 1.55 }
+    local d, r = outward(section, parent), reach(section, parent)
+    local J = { P[1] + d[1] * r, P[2] + d[2] * r, P[3] + d[3] * r }
+    local out = r + NEW_HALF + 0.02
+    local B = { P[1] + d[1] * out, P[2] + d[2] * out, P[3] + d[3] * out }
+    local a = acrossAxis(d)
+    local bodyValues, jointValues = {}, {}
+    for _, kv in ipairs(NEW_BODY) do
+        bodyValues[#bodyValues + 1] = { kv[1], kv[1] == "pos" and fmt(B[1], B[2], B[3]) or kv[2] }
+    end
+    for _, kv in ipairs(NEW_JOINT) do
+        local v = kv[2]
+        if kv[1] == "connect" then v = parent .. " " .. body
+        elseif kv[1] == "pos" then v = fmt(J[1], J[2], J[3])
+        elseif kv[1] == "axis" then v = fmt(a[1], a[2], a[3]) end
+        jointValues[#jointValues + 1] = { kv[1], v }
+    end
+    local at = limbSlot(section)
+    table.insert(section.parts, at, newPart("body", body, bodyValues))
+    table.insert(section.parts, at + 1, newPart("joint", joint, jointValues))
+    return body, joint, nil
+end
+
+---Every joint's link: classic ones (their connect line if re-wired, else the classic layout) and the extras'
+---@param section BodySection
+---@return { joint: string, a: string, b: string, classic: boolean }[]
+local function linksOf(section)
+    local out, seen = {}, {}
+    for joint in pairs(BodyParts.DEFAULTS.joint) do
+        local link = BodyParts.linkOf(nil, joint, section)
+        if link then out[#out + 1] = { joint = joint, a = link[1], b = link[2], classic = true } end
+        seen[joint] = true
+    end
+    for _, part in ipairs(section.parts) do
+        if part.kind == "joint" and not seen[part.name] then
+            seen[part.name] = true
+            local link = BodyParts.linkOf(nil, part.name, section)
+            if link then out[#out + 1] = { joint = part.name, a = link[1], b = link[2], classic = false } end
+        end
+    end
+    return out
+end
+
+---Joints between the fighter's root (the groin) and each body, along the remaining links
+---@param links { joint: string, a: string, b: string }[]
+---@param goneBodies table<string, boolean>?
+---@param goneJoints table<string, boolean>?
+---@return table<string, integer> body -> joints away; missing: not attached
+local function reachable(links, goneBodies, goneJoints)
+    goneBodies, goneJoints = goneBodies or {}, goneJoints or {}
+    local hops, queue, head = { groin = 0 }, { "groin" }, 1
+    while queue[head] do
+        local body = queue[head]
+        head = head + 1
+        for _, l in ipairs(links) do
+            if not goneJoints[l.joint] and (l.a == body or l.b == body) then
+                local other = l.a == body and l.b or l.a
+                if not goneBodies[other] and hops[other] == nil then
+                    hops[other] = hops[body] + 1
+                    queue[#queue + 1] = other
+                end
+            end
+        end
+    end
+    return hops
+end
+
+---Joins two bodies with a new extra joint: parent the one nearer the fighter's root, else a. Its pos on
+---the child's surface toward the parent
+---@param section BodySection
+---@param a string
+---@param b string
+---@param name string? default <child>_j, numbered when taken
+---@return string? joint
+---@return string? why not
+function BodyParts.connect(section, a, b, name)
+    a, b = a:lower(), b:lower()
+    if a == b then return nil, "a joint connects two different bodies" end
+    for _, n in ipairs({ a, b }) do
+        if not hasBody(section, n) then return nil, "no body " .. n end
+    end
+    local full = limitReached(section, 0, 1)
+    if full then return nil, full end
+    local links = linksOf(section)
+    for _, l in ipairs(links) do
+        if (l.a == a and l.b == b) or (l.a == b and l.b == a) then
+            return nil, l.joint .. " already connects " .. l.a .. " and " .. l.b
+        end
+    end
+    local hops = reachable(links)
+    if (hops[b] or math.huge) < (hops[a] or math.huge) then a, b = b, a end
+    if not name then
+        name = b .. "_j"
+        local k = 2
+        while nameTaken(section, name) do name, k = b .. "_j" .. k, k + 1 end
+    end
+    local ok, why = BodyParts.checkName(section, name)
+    if not ok then return nil, why end
+    local fmt = MGE.FileHandler.formatNumbers
+    local A = BodyParts.placed(section, a) or { 0, 0, 0 }
+    local B = BodyParts.placed(section, b) or { 0, 0, 0 }
+    local d = unit(sub(B, A))
+    if length(d) < 1e-6 then d = { 0, 1, 0 } end
+    local r = reach(section, b)
+    local J = { B[1] - d[1] * r, B[2] - d[2] * r, B[3] - d[3] * r }
+    local axis = acrossAxis(d)
+    local values = {}
+    for _, kv in ipairs(NEW_JOINT) do
+        local v = kv[2]
+        if kv[1] == "connect" then v = a .. " " .. b
+        elseif kv[1] == "pos" then v = fmt(J[1], J[2], J[3])
+        elseif kv[1] == "axis" then v = fmt(axis[1], axis[2], axis[3]) end
+        values[#values + 1] = { kv[1], v }
+    end
+    table.insert(section.parts, limbSlot(section), newPart("joint", name, values))
+    return name, nil
+end
+
+---@param set table<string, boolean>
+---@return string[] sorted
+local function sortedKeys(set)
+    local out = {}
+    for k in pairs(set) do out[#out + 1] = k end
+    table.sort(out)
+    return out
+end
+
+---What deleting extra parts takes: them, every joint touching a deleted body, then every extra limb that no
+---longer hangs from the fighter (and its joints). Refused for a classic part, a body a re-wired classic joint
+---holds, and anything that would cut a classic body off
+---@param section BodySection
+---@param bodies string[] extra bodies
+---@param joints string[] extra joints
+---@return { bodies: string[], joints: string[] }? plan
+---@return string? why not
+function BodyParts.removePlan(section, bodies, joints)
+    local goneB, goneJ = {}, {}
+    for _, n in ipairs(bodies) do
+        n = n:lower()
+        if BodyParts.isClassic("body", n) then return nil, n .. " is a classic body (Reset puts it back)" end
+        goneB[n] = true
+    end
+    for _, n in ipairs(joints) do
+        n = n:lower()
+        if BodyParts.isClassic("joint", n) then return nil, n .. " is a classic joint (Reset puts it back)" end
+        goneJ[n] = true
+    end
+    local links = linksOf(section)
+    local before = reachable(links)
+    while true do
+        for _, l in ipairs(links) do
+            if goneB[l.a] or goneB[l.b] then
+                if l.classic then
+                    return nil, "the classic joint " .. l.joint .. " holds " .. (goneB[l.a] and l.a or l.b) ..
+                        ": connect it to its classic bodies again first (Reset on it)"
+                end
+                goneJ[l.joint] = true
+            end
+        end
+        local after = reachable(links, goneB, goneJ)
+        local more = false
+        for body in pairs(before) do
+            if after[body] == nil and not goneB[body] then
+                if BodyParts.isClassic("body", body) then
+                    return nil, "that would cut " .. body .. " off the fighter"
+                end
+                goneB[body], more = true, true
+            end
+        end
+        if not more then break end
+    end
+    return { bodies = sortedKeys(goneB), joints = sortedKeys(goneJ) }, nil
+end
+
+---Deletes a removePlan's parts (every block of each); the markers go with the last extra limb
+---@param section BodySection
+---@param plan { bodies: string[], joints: string[] }
+function BodyParts.removeParts(section, plan)
+    local goneB, goneJ = {}, {}
+    for _, n in ipairs(plan.bodies) do goneB[n] = true end
+    for _, n in ipairs(plan.joints) do goneJ[n] = true end
+    local kept = {}
+    for _, part in ipairs(section.parts) do
+        if not ((part.kind == "body" and goneB[part.name]) or (part.kind == "joint" and goneJ[part.name])) then
+            kept[#kept + 1] = part
+        end
+    end
+    section.parts = kept
+    dropUnusedMarkers(section)
+end
+
+---Renames an extra body or joint; a body's name in connect lines too
+---@param section BodySection
+---@param kind "body"|"joint"
+---@param old string
+---@param new string
+---@return boolean ok
+---@return string? why not
+function BodyParts.rename(section, kind, old, new)
+    old, new = old:lower(), tostring(new or ""):lower()
+    if BodyParts.isClassic(kind, old) then return false, "classic parts keep their names" end
+    if not BodyParts.part(section, kind, old) then return false, "no " .. kind .. " " .. old end
+    if new == old then return true, nil end
+    local ok, why = BodyParts.checkName(section, new)
+    if not ok then return false, why end
+    for _, part in ipairs(section.parts) do
+        if part.kind == kind and part.name == old then
+            part.name = new
+            part.header = (part.header or INDENT):match("^(%s*)") .. kind .. " " .. new
+        elseif kind == "body" and part.kind == "joint" then
+            local a, b = tostring(BodyParts.getProp(part, "connect") or ""):match("^(%S+)%s+(%S+)")
+            if a and (a:lower() == old or b:lower() == old) then
+                BodyParts.setProp(part, "connect", (a:lower() == old and new or a) .. " " .. (b:lower() == old and new or b))
+            end
+        end
+    end
+    return true, nil
 end
 
 return BodyParts

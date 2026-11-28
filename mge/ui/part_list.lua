@@ -3,7 +3,8 @@
 -- decides what acts on what: Player
 -- (whole players: switch, world clicks, keys, gizmo), Parts / Advanced / Joints (parts and joints; Shift adds,
 -- selections can span players). The map keeps the classic proportions whatever the mod's layout: a picker
--- (custom layouts like a car body overlap too much to click). Mirror: edits also change the l_ / r_ twins
+-- (custom layouts like a car body overlap too much to click). A mod's extra limbs (5.78+) are a grid of boxes
+-- beside it (Joints tab: the extra joints). Mirror: edits also change the l_ / r_ twins
 
 local PartList = {
     mirror = true, -- Mirror on the action bar (config.cfg: partsMirror)
@@ -31,12 +32,24 @@ local function key(player, name, kind)
     return player .. (kind == "joint" and ":j:" or ":") .. name
 end
 
+---Sort key: the game's index, extra limbs after the classic parts
+---@param player integer
 ---@param kind string
 ---@param name string
 ---@return integer
-local function partId(kind, name)
+local function partId(player, kind, name)
     local ids = kind == "joint" and JOINTS or BODYPARTS
-    return ids and ids[name:upper()] or 99
+    local id = ids and ids[name:upper()]
+    if not id and MGE.Players then id = MGE.Players.partId(player, kind --[[@as "body"|"joint"]], name) end
+    return id or 999
+end
+
+---@param kind string
+---@param name string
+---@return boolean a classic part (BODYPARTS / JOINTS), not an extra limb
+local function isClassic(kind, name)
+    local ids = kind == "joint" and JOINTS or BODYPARTS
+    return ids ~= nil and ids[name:upper()] ~= nil
 end
 
 ---@class SelectedPart
@@ -61,7 +74,9 @@ function PartList.selected(kind)
     table.sort(list, function(a, b)
         if a.player ~= b.player then return a.player < b.player end
         if a.kind ~= b.kind then return a.kind == "body" end
-        return partId(a.kind, a.name) < partId(b.kind, b.name)
+        local ia, ib = partId(a.player, a.kind, a.name), partId(b.player, b.kind, b.name)
+        if ia ~= ib then return ia < ib end
+        return a.name < b.name
     end)
     return list
 end
@@ -83,7 +98,8 @@ end
 ---@param name string
 ---@param additive boolean?
 ---@param kind "body"|"joint"? default body
-function PartList.select(player, name, additive, kind)
+---@param keepList boolean? the list stays (the extras grid restyles itself and keeps its scroll)
+function PartList.select(player, name, additive, kind, keepList)
     name = name:lower()
     local k = key(player, name, kind)
     if additive then
@@ -97,7 +113,7 @@ function PartList.select(player, name, additive, kind)
     end
     local switched = Main.selectedPlayer ~= player
     Main.selectedPlayer = player
-    Main.updateWindow()
+    if keepList and not switched then Main.onSelectionChanged() else Main.updateWindow() end
     if Main.selectedParts[k] then
         PartList.follow()
     elseif switched then
@@ -114,13 +130,12 @@ function PartList.follow()
     for _, part in ipairs(PartList.selected()) do
         if exists[part.player] == nil then exists[part.player] = Players.exists(part.player) end
         if exists[part.player] then
+            local id = Players.partId(part.player, part.kind, part.name) -- extra limbs too
             if part.kind == "joint" then
-                local id = JOINTS[part.name:upper()]
                 local x, y, z
                 if id then x, y, z = get_joint_pos(part.player, id) end
                 if x then points[#points + 1] = { x, y, z } end
             else
-                local id = BODYPARTS[part.name:upper()]
                 local b = id and get_body_info(part.player, id)
                 if b then points[#points + 1] = { b.pos.x, b.pos.y, b.pos.z } end
             end
@@ -149,11 +164,17 @@ function PartList.add(parts)
     if parts[1] then PartList.follow() end
 end
 
----Ctrl + A: all of the shown player's bodies (on the Joints tab: joints), or none when all are selected
+---Ctrl + A: all of the shown player's bodies (on the Joints tab: joints), extra limbs too, or none when all
+---are selected
 function PartList.toggleSelectAll()
     local kind = Main.activeTabs.players == "partsJoints" and "joint" or "body"
-    local names = kind == "joint" and BodyParts.DEFAULTS.joint or BodyParts.DEFAULTS.body
     local player, all = Main.selectedPlayer, true
+    local names = {}
+    for name in pairs(kind == "joint" and BodyParts.DEFAULTS.joint or BodyParts.DEFAULTS.body) do names[name] = true end
+    local Players = MGE.Players
+    if Players and Players.exists(player) then
+        for _, part in ipairs(Players.parts(player, kind)) do names[part.name] = true end
+    end
     for name in pairs(names) do
         if not Main.selectedParts[key(player, name, kind)] then all = false break end
     end
@@ -173,8 +194,22 @@ end
 ---Applies an edit to every player with selected parts (Mirror: mirrorX set, the twins get it mirrored), one
 ---undo step and a reload
 ---@param apply fun(section: BodySection, player: integer, bodies: string[], mirrorX: number?, joints: string[])
-function PartList.edit(apply)
+---@param classicOnly string? extra limbs left out, this said in chat (Reset: they have no default)
+function PartList.edit(apply, classicOnly)
     local bodies, joints = PartList.byPlayer("body"), PartList.byPlayer("joint")
+    local skipped = 0
+    if classicOnly then
+        for kind, byPlayer in pairs({ body = bodies, joint = joints }) do
+            for player, names in pairs(byPlayer) do
+                local kept = {}
+                for _, name in ipairs(names) do
+                    if isClassic(kind, name) then kept[#kept + 1] = name else skipped = skipped + 1 end
+                end
+                byPlayer[player] = #kept > 0 and kept or nil
+            end
+        end
+    end
+    if skipped > 0 then MGE.say(classicOnly .. " (" .. skipped .. ")") end
     local players = {}
     for p in pairs(bodies) do players[p] = true end
     for p in pairs(joints) do players[p] = true end
@@ -205,11 +240,172 @@ function PartList.renumber(map)
 end
 
 ---Reset (the part tabs' bar): the selected parts and joints back to the default body (Mirror: their twins too),
----one undo step
+---one undo step. Extra limbs have no default: removing their lines would remove the limb
 function PartList.resetSelected()
     PartList.edit(function(section, _, bodies, mirrorX, joints)
         BodyParts.reset(section, bodies, joints, mirrorX ~= nil)
+    end, "extra limbs have no default body to reset to: left as they are")
+end
+
+---Says the first problem of several (one chat line)
+---@param problems string[]
+local function sayProblems(problems)
+    if #problems > 0 then MGE.say(problems[1] .. (#problems > 1 and (" (+" .. (#problems - 1) .. " more)") or "")) end
+end
+
+---+Limb (Ctrl + N on the part tabs): a new extra body and its joint on each selected body (Mirror: on the twin
+---too, the pair sharing its number); the new bodies get selected. One undo step
+function PartList.addLimbs()
+    if not next(PartList.byPlayer("body")) then
+        MGE.say("select the body parts to hang a limb on")
+        return
+    end
+    local created, problems = {}, {}
+    PartList.edit(function(section, player, bodies, mirrorX)
+        local parents, seen = {}, {}
+        for _, n in ipairs(bodies) do
+            if not seen[n] then parents[#parents + 1], seen[n] = n, true end
+        end
+        if mirrorX then
+            for _, n in ipairs(bodies) do
+                local twin = BodyParts.twin(n, section, "body")
+                if twin and not seen[twin] then parents[#parents + 1], seen[twin] = twin, true end
+            end
+        end
+        local pairN = {} -- "hand" -> N: l_hand's and r_hand's limbs share it
+        for _, parent in ipairs(parents) do
+            local rest = parent:match("^[lr]_(.+)$")
+            local body, joint, n = BodyParts.limbNames(section, parent, rest and pairN[rest])
+            if rest then pairN[rest] = pairN[rest] or n end
+            local made, _, why = BodyParts.addLimb(section, parent, body, joint)
+            if made then
+                created[#created + 1] = { player = player, name = made }
+            else
+                problems[#problems + 1] = "P" .. player .. " " .. parent .. ": " .. tostring(why)
+            end
+        end
     end)
+    sayProblems(problems)
+    if #created == 0 then return end
+    Main.selectedParts = {}
+    for _, c in ipairs(created) do Main.selectedParts[key(c.player, c.name, "body")] = true end
+    Main.updateWindow()
+    MGE.say("added " .. created[1].name .. (#created > 1 and (" and " .. (#created - 1) .. " more") or ""))
+end
+
+---Connect: a new extra joint between the two selected bodies of each fighter, the parent the one nearer the
+---fighter. One undo step
+function PartList.connectSelected()
+    local any = false
+    for _, names in pairs(PartList.byPlayer("body")) do
+        if #names == 2 then any = true end
+    end
+    if not any then
+        MGE.say("select two bodies of a fighter to connect (Shift adds)")
+        return
+    end
+    local made, problems = {}, {}
+    PartList.edit(function(section, player, bodies)
+        if #bodies ~= 2 then return end
+        local joint, why = BodyParts.connect(section, bodies[1], bodies[2])
+        if joint then
+            local link = BodyParts.linkOf(nil, joint, section) or {}
+            made[#made + 1] = "P" .. player .. " " .. joint .. ": " .. tostring(link[1]) .. " > " .. tostring(link[2])
+        else
+            problems[#problems + 1] = "P" .. player .. ": " .. tostring(why)
+        end
+    end)
+    sayProblems(problems)
+    if #made > 0 then MGE.say("connected " .. made[1] .. (#made > 1 and (" (+" .. (#made - 1) .. " more)") or "")) end
+end
+
+---Delete (Del on the part tabs): the selected extra limbs, with what hangs only from them (a confirmation lists
+---those first). Classic parts stay. One undo step
+function PartList.deleteSelected()
+    local bodies, joints = PartList.byPlayer("body"), PartList.byPlayer("joint")
+    local players = {}
+    for p in pairs(bodies) do players[p] = true end
+    for p in pairs(joints) do players[p] = true end
+    local plans, classic, more = {}, 0, {}
+    for player in pairs(players) do
+        local section = BodyParts.section(ModData.parsed, player)
+        local eb, ej, asked = {}, {}, {}
+        for kind, list in pairs({ body = bodies[player] or {}, joint = joints[player] or {} }) do
+            for _, name in ipairs(list) do
+                if isClassic(kind, name) then
+                    classic = classic + 1
+                else
+                    table.insert(kind == "body" and eb or ej, name)
+                    asked[kind .. ":" .. name] = true
+                end
+            end
+        end
+        if #eb + #ej > 0 then
+            local plan, why = BodyParts.removePlan(section, eb, ej)
+            if not plan then
+                MGE.say("P" .. player .. ": " .. tostring(why))
+                return
+            end
+            plans[player] = plan
+            for kind, list in pairs({ body = plan.bodies, joint = plan.joints }) do
+                for _, name in ipairs(list) do
+                    if not asked[kind .. ":" .. name] then more[#more + 1] = "P" .. player .. " " .. name end
+                end
+            end
+        end
+    end
+    if not next(plans) then
+        MGE.say(classic > 0 and "classic parts can't be deleted (Reset puts them back)" or "select the extra limbs to delete")
+        return
+    end
+    local function run()
+        local count = 0
+        PartList.edit(function(section, player)
+            local plan = plans[player]
+            if not plan then return end
+            BodyParts.removeParts(section, plan)
+            count = count + #plan.bodies + #plan.joints
+            for _, n in ipairs(plan.bodies) do Main.selectedParts[key(player, n, "body")] = nil end
+            for _, n in ipairs(plan.joints) do Main.selectedParts[key(player, n, "joint")] = nil end
+        end)
+        Main.updateWindow()
+        MGE.say("deleted " .. count .. " extra part" .. (count == 1 and "" or "s") ..
+            (classic > 0 and " (classic parts stay)" or ""))
+    end
+    if #more == 0 then return run() end
+    table.sort(more)
+    local shown = {}
+    for i = 1, math.min(#more, 8) do shown[i] = more[i] end
+    MGE.confirm("Also deleted, they hang only from what you selected:\n" .. table.concat(shown, ", ") ..
+        (#more > 8 and (" +" .. (#more - 8) .. " more") or "") .. "\nDelete?", run)
+end
+
+---The Name row: renames the one selected extra part (its connect mentions too)
+---@param part SelectedPart
+function PartList.renamePrompt(part)
+    if MGE.overlayOpen and MGE.overlayOpen() then return end
+    MGE.saveOverlayContext = {
+        title = "Rename P" .. part.player .. " " .. part.name,
+        placeholder = "Name: letters, digits, _ and -",
+        defaultName = part.name,
+        sanitize = function(text) return (tostring(text or ""):gsub("^%s+", ""):gsub("%s+$", ""):lower()) end,
+        validate = function(name)
+            if name == part.name then return true end
+            return BodyParts.checkName(BodyParts.section(ModData.parsed, part.player), name)
+        end,
+        onSave = function(name)
+            if name == part.name then return true end
+            Main.selectedParts = { [key(part.player, part.name, part.kind)] = true } -- only this part's fighter
+            PartList.edit(function(section)
+                local ok, why = BodyParts.rename(section, part.kind, part.name, name)
+                if not ok then MGE.say(tostring(why)) end
+            end)
+            Main.selectedParts = { [key(part.player, name, part.kind)] = true }
+            Main.updateWindow()
+            return true
+        end,
+    }
+    dofile(MGE.scriptPath .. "ui/save_overlay.lua")
 end
 
 ---A new mod: nothing selected, player 0 shown
@@ -230,42 +426,59 @@ end
 ---@field r number sphere / pill radius
 ---@field depth number file y: larger is nearer the viewer behind the player
 
+---A body as a map item
+---@param name string
+---@param p number[] pos
+---@param s number[] sides
+---@param shape string
+---@return PartMapItem
+local function bodyItem(name, p, s, shape)
+    local item = { name = name, kind = "body", shape = shape, u = -p[1], v = p[3], depth = p[2], r = 0 }
+    if shape == "sphere" then
+        item.r = math.abs(s[1])
+        item.hw, item.hh = item.r, item.r
+    elseif shape == "cylinder" then
+        item.r = math.abs(s[1])
+        item.hw, item.hh = item.r, math.abs(s[2]) / 2
+    else
+        item.hw, item.hh = math.abs(s[1]) / 2, math.abs(s[3]) / 2
+    end
+    return item
+end
+
+---A joint as a map item
+---@param name string
+---@param p number[] pos
+---@param r number radius
+---@return PartMapItem
+local function jointItem(name, p, r)
+    return { name = name, kind = "joint", shape = "sphere", u = -p[1], v = p[3], depth = p[2], r = r, hw = r, hh = r }
+end
+
+---@param list PartMapItem[]
+local function farToNear(list)
+    table.sort(list, function(a, b)
+        if a.depth ~= b.depth then return a.depth < b.depth end
+        return a.name < b.name
+    end)
+end
+
 ---The classic tori's bodies projected onto the back view, its joints after them
 ---@return PartMapItem[] far to near, then the joints (drawn on top, hit first)
 local function mapItems()
     local section = BodyParts.parseSection({}) -- no lines: every value classic
     local items = {}
     for name in pairs(BodyParts.DEFAULTS.body) do
-        local p = BodyParts.vector(section, "body", name, "pos") or { 0, 0, 0 }
-        local s = BodyParts.vector(section, "body", name, "sides") or { 0.1, 0.1, 0.1 }
-        local shape = BodyParts.shape(section, name) or "box"
-        local item = { name = name, kind = "body", shape = shape, u = -p[1], v = p[3], depth = p[2], r = 0 }
-        if shape == "sphere" then
-            item.r = math.abs(s[1])
-            item.hw, item.hh = item.r, item.r
-        elseif shape == "cylinder" then
-            item.r = math.abs(s[1])
-            item.hw, item.hh = item.r, math.abs(s[2]) / 2
-        else
-            item.hw, item.hh = math.abs(s[1]) / 2, math.abs(s[3]) / 2
-        end
-        items[#items + 1] = item
+        items[#items + 1] = bodyItem(name, BodyParts.vector(section, "body", name, "pos") or { 0, 0, 0 },
+            BodyParts.vector(section, "body", name, "sides") or { 0.1, 0.1, 0.1 }, BodyParts.shape(section, name) or "box")
     end
-    table.sort(items, function(a, b)
-        if a.depth ~= b.depth then return a.depth < b.depth end
-        return a.name < b.name
-    end)
+    farToNear(items)
     local joints = {}
     for name in pairs(BodyParts.DEFAULTS.joint) do
-        local p = BodyParts.vector(section, "joint", name, "pos") or { 0, 0, 0 }
-        local r = math.abs(BodyParts.jointNumber(section, name, "radius") or 0.1)
-        joints[#joints + 1] = { name = name, kind = "joint", shape = "sphere", u = -p[1], v = p[3], depth = p[2], r = r,
-            hw = r, hh = r }
+        joints[#joints + 1] = jointItem(name, BodyParts.vector(section, "joint", name, "pos") or { 0, 0, 0 },
+            math.abs(BodyParts.jointNumber(section, name, "radius") or 0.1))
     end
-    table.sort(joints, function(a, b)
-        if a.depth ~= b.depth then return a.depth < b.depth end
-        return a.name < b.name
-    end)
+    farToNear(joints)
     for _, j in ipairs(joints) do items[#items + 1] = j end
     return items
 end
@@ -378,15 +591,18 @@ local function buildMap(el, player)
                     c = FAINT
                 elseif Main.selectedParts[key(player, it.name, it.kind)] then
                     c = { sel[1], sel[2], sel[3], 0.9 }
+                elseif it == hovered then
+                    c = HOVER
                 else
-                    c = it == hovered and HOVER or (it.kind == "joint" and JOINT_COLOR or COLOR)
+                    c = it.kind == "joint" and JOINT_COLOR or COLOR
                 end
                 drawItem(it, c)
             end
         end
         if hovered then
             set_color(1, 1, 1, 0.9)
-            draw_text(hovered.name .. (hovered.kind == "joint" and " (joint)" or ""), el.pos.x + 2,
+            draw_text(hovered.name .. (hovered.kind == "joint" and " (joint)" or ""),
+                el.pos.x + 2,
                 el.pos.y + el.size.h - 16, FONTS.SMALL)
         end
     end)
@@ -422,19 +638,13 @@ local function buildPlayerSwitch(holder, count, playerTab)
     end
 end
 
+---The shown fighter's extra limb counts (5.78+), "" when it has none and the game can't load them
+---@param section BodySection
 ---@return string
-local function partSummary()
-    local list = PartList.selected()
-    if #list == 0 then return "Click a part or joint\n(Shift adds)" end
-    local names = {}
-    for i, part in ipairs(list) do
-        if i > 4 then
-            names[#names + 1] = "+" .. (#list - 4) .. " more"
-            break
-        end
-        names[#names + 1] = "P" .. part.player .. " " .. part.name .. (part.kind == "joint" and " (joint)" or "")
-    end
-    return #list .. " selected" .. (PartList.mirror and " (Mirror on)" or "") .. "\n" .. table.concat(names, "\n")
+local function countsLine(section)
+    local nb, nj = #BodyParts.extraNames(section, "body"), #BodyParts.extraNames(section, "joint")
+    if nb + nj == 0 and not rawget(_G, "get_num_bodies") then return "" end
+    return "Extra bodies " .. nb .. "/" .. BodyParts.MAX_EXTRA .. ", joints " .. nj .. "/" .. BodyParts.MAX_EXTRA
 end
 
 ---@return string
@@ -474,7 +684,8 @@ local function buildActions(playerTab)
         Main.lightWhile(icons[1], L.allSelected)
         return
     end
-    local icons = Main.setListActions({
+    local jointsTab = Main.activeTabs.players == "partsJoints"
+    local items = {
         { label = "Select / deselect all of the shown player's parts (Ctrl + A; on Joints: its joints)",
             icon = MGE.scriptPath .. "textures/selectall.tga", wide = true, onClick = PartList.toggleSelectAll },
         { label = "Mirror", onClick = function()
@@ -483,13 +694,69 @@ local function buildActions(playerTab)
             Main.updateWindow()
         end },
         { label = "Reset", onClick = PartList.resetSelected },
-    })
+    }
+    -- extra limbs (5.78+): +Limb and Connect take bodies, so not on the Joints tab
+    if not jointsTab then
+        items[#items + 1] = { label = "+Limb", onClick = PartList.addLimbs }
+        items[#items + 1] = { label = "Connect", onClick = PartList.connectSelected }
+    end
+    items[#items + 1] = { label = "Delete", onClick = PartList.deleteSelected }
+    local icons = Main.setListActions(items)
     Main.lightWhile(icons[2], function() return PartList.mirror end)
     Widgets.popupBelow(icons[2], "Mirror: edits also change the left / right twin\n(mirrored across the body's middle).")
-    Widgets.popupBelow(icons[3], "The selected parts and joints back to the\ndefault body (Mirror: their twins too).\nOne undo step.")
+    Widgets.popupBelow(icons[3], "The selected parts and joints back to the\ndefault body (Mirror: their twins too).\n" ..
+        "Extra limbs have no default: they stay.\nOne undo step.")
+    if not jointsTab then
+        Widgets.popupBelow(icons[4], "A new extra body and joint on each selected\nbody (Ctrl + N), at most " ..
+            BodyParts.MAX_EXTRA .. " each per fighter.\nMirror: on the twin too.")
+        Widgets.popupBelow(icons[5], "A new extra joint between the two selected\nbodies of a fighter.")
+    end
+    Widgets.popupBelow(icons[#icons], "Deletes the selected extra limbs (Del) and\nwhat hangs only from them.\n" ..
+        "Classic parts stay (Reset).")
 end
 
----The Players list: the map and the player switch on every tab; buttons and info by the tab
+---Squares per row of the extras grid: about a list row wide each
+---@param width number
+---@return integer
+local function extraColumns(width)
+    local cell = MGE.ScrollList.rowHeight + Widgets.GAP
+    return math.max(math.floor((width - MGE.ScrollList.scrollBarWidth) / cell), 1)
+end
+
+---The shown fighter's extra limbs (5.78+) of a kind as small numbered squares (the map only has the classic
+---tori), file order; the name on hover. A click selects like the map (Shift adds), selected squares lit. Clicks
+---restyle in place, so the grid keeps its scroll
+---@param side UIElement
+---@param rect { x: number, y: number, w: number, h: number }
+---@param player integer
+---@param kind "body"|"joint"
+---@param names string[]
+---@param section BodySection the player's, for the hover text
+local function buildExtraGrid(side, rect, player, kind, names, section)
+    local number = {}
+    for i, name in ipairs(names) do number[name] = i end
+    MGE.ObjSelector.grid(side, rect, names, {
+        columns = extraColumns(rect.w),
+        label = function(name) return tostring(number[name]) end,
+        isSelected = function(name) return Main.selectedParts[key(player, name, kind)] == true end,
+        onClick = function(name, additive) PartList.select(player, name, additive, kind, true) end,
+        popup = function(name)
+            local link
+            if kind == "body" then
+                local pivot = BodyParts.pivot(section, name)
+                local l = pivot and BodyParts.linkOf(nil, pivot, section)
+                link = l and ("hangs from " .. l[1] .. " by " .. pivot)
+            else
+                local l = BodyParts.linkOf(nil, name, section)
+                link = l and ("connects " .. l[1] .. " > " .. l[2])
+            end
+            return number[name] .. ": " .. name .. (link and ("\n" .. link) or "")
+        end,
+    })
+end
+
+---The Players list: the player switch as a top row (like other lists' pager), the map below it; beside the map
+---the Player tab's model info, or the part tabs' extra limbs and their counts (the selection shows lit)
 ---@param view UIElement list area, emptied by the caller
 function PartList.create(view)
     local count = Main.getPlayerCount() -- keeps Main.selectedPlayer in range
@@ -497,20 +764,39 @@ function PartList.create(view)
     buildActions(playerTab)
 
     local gap = Widgets.px(6)
-    local mapW = math.min(view.size.h, view.size.w * 0.5)
-    local map = view:addChild({ pos = { 0, 0 }, size = { mapW, view.size.h }, interactive = true })
-    buildMap(map, Main.selectedPlayer)
-
-    local side = view:addChild({ pos = { mapW + gap, gap }, size = { view.size.w - mapW - gap * 2, view.size.h - gap * 2 } })
-    local switchH = Widgets.LIST_ROW_H
-    local showSwitch = count > 1 or playerTab
-    if showSwitch then
-        buildPlayerSwitch(side:addChild({ pos = { 0, 0 }, size = { side.size.w, switchH } }), count, playerTab)
+    local top = 0
+    if count > 1 or playerTab then
+        buildPlayerSwitch(view:addChild({ pos = { 0, 0 }, size = { view.size.w, Widgets.LIST_ROW_H } }), count, playerTab)
+        top = Widgets.LIST_ROW_H + Widgets.GAP
     end
-    local top = showSwitch and switchH + gap or 0
-    local info = side:addChild({ pos = { 0, top }, size = { side.size.w, side.size.h - top } })
-    info:addAdaptedText(playerTab and playerSummary() or partSummary(), nil, nil, Widgets.FONT, LEFT,
-        Widgets.TEXT_SCALE_SMALL, nil, nil)
+    local h = view.size.h - top
+    local mapW = math.min(h, view.size.w * 0.5)
+    local map = view:addChild({ pos = { 0, top }, size = { mapW, h }, interactive = true })
+    buildMap(map, Main.selectedPlayer)
+    local side = view:addChild({ pos = { mapW + gap, top }, size = { view.size.w - mapW - gap, h } })
+
+    if playerTab then
+        side:addAdaptedText(playerSummary(), nil, nil, Widgets.FONT, LEFT, Widgets.TEXT_SCALE_SMALL, nil, nil)
+        return
+    end
+    -- part tabs: the shown fighter's extra limbs of the tab's kind as squares, the counts at the bottom
+    local kind = Main.activeTabs.players == "partsJoints" and "joint" or "body"
+    local section = ModData.parsed and BodyParts.section(ModData.parsed, Main.selectedPlayer) or nil
+    if not section then return end
+    local extras = BodyParts.extraNames(section, kind)
+    local counts = countsLine(section)
+    local countsH = counts ~= "" and Widgets.px(14) or 0 -- a small line, under the list's text size
+    if #extras > 0 then
+        local rowH = MGE.ScrollList.rowHeight
+        local rows = math.ceil(#extras / extraColumns(side.size.w))
+        local room = math.max(rowH, math.floor((side.size.h - countsH) / rowH) * rowH)
+        buildExtraGrid(side, { x = 0, y = 0, w = side.size.w, h = math.min(rows * rowH, room) }, Main.selectedPlayer,
+            kind, extras, section)
+    end
+    if countsH > 0 then
+        side:addChild({ pos = { 0, side.size.h - countsH }, size = { side.size.w, countsH } }):addAdaptedText(counts,
+            nil, nil, Widgets.FONT, LEFTMID, Widgets.TEXT_SCALE_SMALL * 0.8, nil, nil)
+    end
 end
 
 return PartList

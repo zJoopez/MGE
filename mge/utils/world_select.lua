@@ -396,11 +396,12 @@ function WorldSelect.pickPlayer(x, y)
     local best, bestT = nil, math.huge
     for player = 0, MGE.Players.count() - 1 do
         if MGE.Players.exists(player) then
-            for _, id in pairs(BODYPARTS) do
-                local t = hitBody(origin, dir, player, id)
+            for _, part in ipairs(MGE.Players.parts(player, "body")) do -- extra limbs too
+                local t = hitBody(origin, dir, player, part.id)
                 if t and t < bestT then best, bestT = player, t end
             end
-            for _, id in pairs(JOINTS) do
+            for _, part in ipairs(MGE.Players.parts(player, "joint")) do
+                local id = part.id
                 local jx, jy, jz = get_joint_pos(player, id)
                 local t = jx and hitSphere(origin, dir, { jx, jy, jz }, get_joint_radius(player, id) or 0.1)
                 if t and t < bestT then best, bestT = player, t end
@@ -422,14 +423,15 @@ function WorldSelect.pickPart(x, y)
     local bestPlayer, bestName, bestKind, bestT = nil, nil, nil, math.huge
     for player = 0, MGE.Players.count() - 1 do
         if MGE.Players.exists(player) then
-            for name, id in pairs(BODYPARTS) do
-                local t = hitBody(origin, dir, player, id)
-                if t and t < bestT then bestPlayer, bestName, bestKind, bestT = player, name:lower(), "body", t end
+            for _, part in ipairs(MGE.Players.parts(player, "body")) do -- extra limbs too
+                local t = hitBody(origin, dir, player, part.id)
+                if t and t < bestT then bestPlayer, bestName, bestKind, bestT = player, part.name, "body", t end
             end
-            for name, id in pairs(JOINTS) do
+            for _, part in ipairs(MGE.Players.parts(player, "joint")) do
+                local id = part.id
                 local jx, jy, jz = get_joint_pos(player, id)
                 local t = jx and hitSphere(origin, dir, { jx, jy, jz }, get_joint_radius(player, id) or 0.1)
-                if t and t < bestT then bestPlayer, bestName, bestKind, bestT = player, name:lower(), "joint", t end
+                if t and t < bestT then bestPlayer, bestName, bestKind, bestT = player, part.name, "joint", t end
             end
         end
     end
@@ -607,8 +609,8 @@ function WorldSelect.pickPlayersBox(x1, y1, x2, y2)
     local list = {}
     for player = 0, MGE.Players.count() - 1 do
         if MGE.Players.exists(player) then
-            for _, id in pairs(JOINTS) do
-                local jx, jy, jz = get_joint_pos(player, id)
+            for _, part in ipairs(MGE.Players.parts(player, "joint")) do -- extra joints too
+                local jx, jy, jz = get_joint_pos(player, part.id)
                 if jx and projectsInto(p, { jx, jy, jz }, box) then
                     list[#list + 1] = player
                     break
@@ -631,17 +633,17 @@ function WorldSelect.pickPartsBox(x1, y1, x2, y2, through)
     local shapes = {}
     for player = 0, MGE.Players.count() - 1 do
         if MGE.Players.exists(player) then
-            for name, id in pairs(BODYPARTS) do
-                local sh = bodyShape(player, id)
-                sh.part = { player = player, name = name:lower(), kind = "body" }
+            for _, part in ipairs(MGE.Players.parts(player, "body")) do -- extra limbs too
+                local sh = bodyShape(player, part.id)
+                sh.part = { player = player, name = part.name, kind = "body" }
                 shapes[#shapes + 1] = sh
             end
-            for name, id in pairs(JOINTS) do
-                local jx, jy, jz = get_joint_pos(player, id)
+            for _, part in ipairs(MGE.Players.parts(player, "joint")) do
+                local jx, jy, jz = get_joint_pos(player, part.id)
                 if jx then
-                    local r = get_joint_radius(player, id) or 0.1
+                    local r = get_joint_radius(player, part.id) or 0.1
                     local sh = rayShape("sphere", { jx, jy, jz }, nil, r, r, r)
-                    sh.part = { player = player, name = name:lower(), kind = "joint" }
+                    sh.part = { player = player, name = part.name, kind = "joint" }
                     shapes[#shapes + 1] = sh
                 end
             end

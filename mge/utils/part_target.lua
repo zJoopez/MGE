@@ -82,8 +82,7 @@ local function build(parts, key)
             end
             info[part.player] = { frame = frame, reflect = reflector(frame, BodyParts.mirrorX(section)) }
         end
-        local ids = part.kind == "joint" and JOINTS or BODYPARTS
-        local id = ids and ids[part.name:upper()]
+        local id = Players.partId(part.player, part.kind, part.name) -- extra limbs too
         if info[part.player] and id then
             selected[part.player .. part.kind .. part.name] = true
             entries[#entries + 1] = { player = part.player, id = id, name = part.name, kind = part.kind }
@@ -98,10 +97,9 @@ local function build(parts, key)
         for i = 1, #entries do
             local e = entries[i]
             local twin = BodyParts.twin(e.name)
-            local ids = e.kind == "joint" and JOINTS or BODYPARTS
-            if twin and not selected[e.player .. e.kind .. twin] and ids[twin:upper()] then
-                entries[#entries + 1] = { player = e.player, id = ids[twin:upper()], name = twin, kind = e.kind,
-                    twin = true }
+            local twinId = twin and Players.partId(e.player, e.kind, twin) -- an extra limb may have none
+            if twinId and not selected[e.player .. e.kind .. twin] then
+                entries[#entries + 1] = { player = e.player, id = twinId, name = twin, kind = e.kind, twin = true }
             end
         end
     end

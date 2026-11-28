@@ -92,6 +92,67 @@ local function bodyRot(b)
     return { { r.r0, r.r1, r.r2 }, { r.r4, r.r5, r.r6 }, { r.r8, r.r9, r.r10 } }
 end
 
+---@class PlayerPart
+---@field id integer the game's body / joint index
+---@field name string lower case
+
+-- [player .. kind] = { list = PlayerPart[], byName = table<string, integer>, count = integer }
+local partsCache = {}
+
+---Forgets the parts read from the game: call after a reload (an extra limb may have a new name)
+function Players.forgetParts()
+    partsCache = {}
+end
+
+---A player's bodies or joints by index: the classic ones (BODYPARTS / JOINTS), then a mod's extra limbs
+---(Toribash 5.78+: the indices after the classic ones, named as in the mod; older clients have no
+---get_num_bodies: classic only). Cached until forgetParts or the count changes
+---@param player integer
+---@param kind "body"|"joint"
+---@return PlayerPart[]
+---@return table<string, integer> byName index by lower case name
+function Players.parts(player, kind)
+    local classic = (kind == "joint" and JOINTS or BODYPARTS) or {}
+    local getCount = rawget(_G, kind == "joint" and "get_num_joints" or "get_num_bodies")
+    local count
+    if getCount then
+        local ok, n = pcall(getCount, player)
+        count = ok and tonumber(n) or nil
+    end
+    local cached = partsCache[player .. kind]
+    if cached and cached.count == count then return cached.list, cached.byName end
+
+    local list, byName, first = {}, {}, 0
+    for name, id in pairs(classic) do
+        list[#list + 1] = { id = id, name = name:lower() }
+        byName[name:lower()] = id
+        first = math.max(first, id + 1)
+    end
+    table.sort(list, function(a, b) return a.id < b.id end)
+    local getInfo = kind == "joint" and get_joint_info or get_body_info
+    for id = first, (count or 0) - 1 do
+        local ok, info = pcall(getInfo, player, id)
+        local name = ok and info and (info.mod_name or info.name)
+        if type(name) == "string" and name ~= "" then
+            name = name:lower()
+            list[#list + 1] = { id = id, name = name }
+            byName[name] = byName[name] or id
+        end
+    end
+    partsCache[player .. kind] = { list = list, byName = byName, count = count }
+    return list, byName
+end
+
+---The game's index of a body / joint by name, extra limbs included
+---@param player integer
+---@param kind "body"|"joint"
+---@param name string
+---@return integer?
+function Players.partId(player, kind, name)
+    local _, byName = Players.parts(player, kind)
+    return byName[name:lower()]
+end
+
 ---@param player integer
 ---@return boolean the player is in the world
 function Players.exists(player)
@@ -128,12 +189,14 @@ function Players.yaw(player)
     return math.deg(atan2(m[2][1], m[1][1]))
 end
 
----Live state of every body part, to preview a drag from and restore after. Joints follow the bodies
+---Live state of every body part (extra limbs too), to preview a drag from and restore after. Joints follow
+---the bodies
 ---@param player integer
 ---@return table
 function Players.snapshot(player)
     local s = { bodies = {} }
-    for _, id in pairs(BODYPARTS) do
+    for _, part in ipairs(Players.parts(player, "body")) do
+        local id = part.id
         local b = get_body_info(player, id)
         s.bodies[id] = { pos = { b.pos.x, b.pos.y, b.pos.z }, rot = bodyRot(b) }
     end
@@ -398,11 +461,18 @@ local function scaleSection(player, factor)
     local lines = FH.getPlayerLines(ModData.parsed, player) or FH.getSharedPlayerLines(ModData.parsed) or {}
     local section = parseSection(lines)
     local byKey = {}
-    for _, part in ipairs(section.parts) do byKey[part.kind .. ":" .. part.name] = part end
-    ---@return table
+    -- the first block: a re-wired classic joint has a second one with only its connect line
+    for _, part in ipairs(section.parts) do
+        local key = part.kind .. ":" .. part.name
+        byKey[key] = byKey[key] or part
+    end
+    ---A part's block, added for a classic part; nil for an extra limb without one (a new block would be a
+    ---new, unconnected limb)
+    ---@return table?
     local function partFor(kind, name)
         local key = kind .. ":" .. name
-        if not byKey[key] then
+        local classic = kind == "joint" and JOINTS or BODYPARTS
+        if not byKey[key] and classic[name:upper()] then
             byKey[key] = BodyParts.addPart(section, { kind = kind, name = name, props = {} })
         end
         return byKey[key]
@@ -419,18 +489,22 @@ local function scaleSection(player, factor)
     end
 
     local entries = {}
-    for name, id in pairs(BODYPARTS) do
-        local part = partFor("body", name:lower())
-        local b = get_body_info(player, id)
-        local pos = readVec(getProp(part, "pos")) or toModel({ b.pos.x, b.pos.y, b.pos.z })
-        local sides = readVec(getProp(part, "sides")) or { b.sides.x, b.sides.y, b.sides.z }
-        table.insert(entries, { part = part, pos = pos, sides = sides })
+    for _, bp in ipairs(Players.parts(player, "body")) do
+        local part = partFor("body", bp.name)
+        if part then
+            local b = get_body_info(player, bp.id)
+            local pos = readVec(getProp(part, "pos")) or toModel({ b.pos.x, b.pos.y, b.pos.z })
+            local sides = readVec(getProp(part, "sides")) or { b.sides.x, b.sides.y, b.sides.z }
+            table.insert(entries, { part = part, pos = pos, sides = sides })
+        end
     end
-    for name, id in pairs(JOINTS) do
-        local part = partFor("joint", name:lower())
-        local pos = readVec(getProp(part, "pos")) or toModel({ get_joint_pos(player, id) })
-        local radius = tonumber(getProp(part, "radius")) or get_joint_radius(player, id)
-        table.insert(entries, { part = part, pos = pos, radius = radius })
+    for _, jp in ipairs(Players.parts(player, "joint")) do
+        local part = partFor("joint", jp.name)
+        if part then
+            local pos = readVec(getProp(part, "pos")) or toModel({ get_joint_pos(player, jp.id) })
+            local radius = tonumber(getProp(part, "radius")) or get_joint_radius(player, jp.id)
+            table.insert(entries, { part = part, pos = pos, radius = radius })
+        end
     end
 
     local center, n = { 0, 0, 0 }, 0
@@ -470,27 +544,34 @@ local PART_KEYS = {
     bounce = { body = true, joint = true, default = function() return 0.1 end },
 }
 
----Calls fn(part, value) for every part the key applies to (value: its line or the default). With
----create, missing parts are added
+---Calls fn(part, value) for every part the key applies to (value: its line, else the classic default): the
+---classic ones and the section's extra limbs. An extra limb without the line gets nil (its default in the
+---game isn't known). With create, missing classic parts are added
 ---@param section table parseSection result
 ---@param key "density"|"strength"|"friction"|"bounce"
 ---@param create boolean
----@param fn fun(part: table|nil, value: number, name: string)
+---@param fn fun(part: table|nil, value: number?, name: string)
 local function eachPart(section, key, create, fn)
     local spec = PART_KEYS[key]
     for _, kind in ipairs({ "body", "joint" }) do
         if spec[kind] then
-            local byName = {}
+            local classic = kind == "body" and BODYPARTS or JOINTS
+            local byName, names = {}, {}
+            for name in pairs(classic) do names[#names + 1] = name:lower() end
             for _, part in ipairs(section.parts) do
-                if part.kind == kind then byName[part.name] = part end
+                if part.kind == kind and not byName[part.name] then -- the first block (see scaleSection)
+                    byName[part.name] = part
+                    if not classic[part.name:upper()] then names[#names + 1] = part.name end
+                end
             end
-            for name in pairs(kind == "body" and BODYPARTS or JOINTS) do
-                name = name:lower()
+            for _, name in ipairs(names) do
                 local part = byName[name]
                 if not part and create then
                     part = BodyParts.addPart(section, { kind = kind, name = name, props = {} })
                 end
-                fn(part, part and tonumber(getProp(part, key)) or spec.default(name), name)
+                local value = part and tonumber(getProp(part, key))
+                if value == nil and classic[name:upper()] then value = spec.default(name) end
+                fn(part, value, name)
             end
         end
     end
@@ -501,14 +582,15 @@ local function playerSection(player)
     return (BodyParts.section(MGE.ModData.parsed, player))
 end
 
----Average of a part value over a player's parts (defaults for missing lines)
+---Average of a part value over a player's parts (classic defaults for missing lines; extra limbs without
+---the line don't count)
 ---@param player integer
 ---@param key "density"|"strength"|"friction"|"bounce"
 ---@return number
 function Players.partAverage(player, key)
     local sum, n = 0, 0
     eachPart(playerSection(player), key, false, function(_, value)
-        sum, n = sum + value, n + 1
+        if value then sum, n = sum + value, n + 1 end
     end)
     return n > 0 and sum / n or 0
 end
@@ -544,13 +626,16 @@ function Players.groupSize(players)
     return #list > 0 and sum / #list or 1
 end
 
----Rewrites a part value on every part of the players (one undo step and a reload)
+---Rewrites a part value on every part of the players (one undo step and a reload); change returning nil
+---leaves the part as it is
+---@param change fun(value: number?): number?
 local function changeParts(list, key, change)
     local FH = MGE.FileHandler
     for _, player in ipairs(list) do
         local section = playerSection(player)
         eachPart(section, key, true, function(part, value)
-            setProp(part, key, FH.formatNumber(change(value)))
+            local new = change(value)
+            if new then setProp(part, key, FH.formatNumber(new)) end
         end)
         FH.setPlayerLines(MGE.ModData.parsed, player, sectionLines(section))
     end
@@ -565,7 +650,8 @@ end
 function Players.multiplyParts(players, key, factor)
     local list = asList(players)
     if #list == 0 or (factor < 0 and key ~= "friction") or math.abs(factor - 1) < 1e-9 then return end
-    changeParts(list, key, function(value) return value * factor end)
+    -- an extra limb without the line keeps the game's default (unknown, so no ratio to keep)
+    changeParts(list, key, function(value) return value and value * factor end)
 end
 
 ---Sets a part value everywhere (when the average is 0, a factor can't work)
@@ -578,13 +664,13 @@ function Players.setParts(players, key, value)
     changeParts(list, key, function() return value end)
 end
 
----Rough world bounds of a player's body parts (rotation ignored)
+---Rough world bounds of a player's body parts, extra limbs too (rotation ignored)
 ---@param player integer
 ---@return { min: number[], max: number[] }
 function Players.bounds(player)
     local lo, hi = { math.huge, math.huge, math.huge }, { -math.huge, -math.huge, -math.huge }
-    for _, id in pairs(BODYPARTS) do
-        local b = get_body_info(player, id)
+    for _, part in ipairs(Players.parts(player, "body")) do
+        local b = get_body_info(player, part.id)
         local s = b.sides
         local half = b.shape == 0 and s.x or (b.shape == 2 and s.y / 2 + s.x) or math.max(s.x, s.y, s.z) / 2
         local p = { b.pos.x, b.pos.y, b.pos.z }

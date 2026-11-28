@@ -94,6 +94,8 @@ local function readMod(name)
             end
         elseif section == "gamerule" then
             rules[word] = rest
+        elseif word == "env_obj" then -- extra limbs marker: its lines are the ground's, no part's
+            part = nil
         elseif player and (word == "body" or word == "joint") then
             part = { kind = word }
             players[player][word][rest:lower()] = part
@@ -126,14 +128,30 @@ local function liveRot(b)
     return { { r.r0, r.r1, r.r2 }, { r.r4, r.r5, r.r6 }, { r.r8, r.r9, r.r10 } }
 end
 
+---Classic parts by index, then a mod's extra limbs (5.78+: get_num_bodies / get_num_joints, named as in the mod)
+local function partList(p, kind)
+    local classic = kind == "joint" and JOINTS or BODYPARTS
+    local list, first = {}, 0
+    for name, id in pairs(classic) do
+        list[#list + 1] = { name = name:lower(), id = id }
+        first = math.max(first, id + 1)
+    end
+    table.sort(list, function(a, b) return a.id < b.id end)
+    local count = rawget(_G, kind == "joint" and "get_num_joints" or "get_num_bodies")
+    local n = count and count(p) or first
+    for id = first, n - 1 do
+        local info = (kind == "joint" and get_joint_info or get_body_info)(p, id)
+        list[#list + 1] = { name = tostring(info.mod_name or info.name):lower(), id = id, extra = true }
+    end
+    return list
+end
+
 local function dumpPlayer(p, file)
     local ws = get_world_state()
     put("-- player %d", p)
     -- bodies: file vs live
     local pairs_, groinRot = {}, nil
-    local bodies = {}
-    for name, id in pairs(BODYPARTS) do bodies[#bodies + 1] = { name = name:lower(), id = id } end
-    table.sort(bodies, function(a, b) return a.id < b.id end)
+    local bodies = partList(p, "body")
     for _, b in ipairs(bodies) do
         local info = get_body_info(p, b.id)
         local line = file and file.body[b.name] or {}
@@ -175,10 +193,31 @@ local function dumpPlayer(p, file)
             end
         end
     end
+    -- extra bodies: file pos through the body fit vs live (the fit takes classic parts)
+    if R then
+        for _, b in ipairs(bodies) do
+            local line = file and file.body[b.name] or {}
+            local f = readVec(line.pos)
+            if b.extra and f then
+                local info = get_body_info(p, b.id)
+                local q = apply(R, f)
+                put("EXTRA body %-10s id %d miss %.4f", b.name, b.id,
+                    len(sub({ info.pos.x, info.pos.y, info.pos.z }, { q[1] + t[1], q[2] + t[2], q[3] + t[3] })))
+            end
+        end
+    end
     -- joints: file pos through the body fit vs live
-    local joints = {}
-    for name, id in pairs(JOINTS) do joints[#joints + 1] = { name = name:lower(), id = id } end
-    table.sort(joints, function(a, b) return a.id < b.id end)
+    local joints = partList(p, "joint")
+    local getBodies = rawget(_G, "get_joint_bodies")
+    local bodyName = {}
+    for _, b in ipairs(bodies) do bodyName[b.id] = b.name end
+    for _, j in ipairs(joints) do
+        if j.extra and getBodies then
+            local b1, b2 = getBodies(p, j.id)
+            put("LINK %-10s id %d connects %s (parent) %s (child)", j.name, j.id, tostring(bodyName[b1] or b1),
+                tostring(bodyName[b2] or b2))
+        end
+    end
     for _, j in ipairs(joints) do
         local line = file and file.joint[j.name] or {}
         local x, y, z = get_joint_pos(p, j.id)

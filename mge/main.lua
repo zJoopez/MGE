@@ -178,6 +178,7 @@ local function resolveModPath(name)
 end
 
 function MGE.updateSource()
+    if MGE.Players then MGE.Players.forgetParts() end -- extra limbs are read again
     MGE.modName = get_game_rules().mod
     MGE.modPath = resolveModPath(MGE.modName)
     ModData.reloadObjects()
@@ -621,7 +622,14 @@ local KEY_DELETE = 127 -- SDLK_DELETE
 ---@param action "new"|"duplicate"|"delete"
 local function listAction(action)
     local tab, actions = MGE.Main.listTab, nil
-    if tab == "misc" or MGE.Main.partsShown() then return end -- part tabs: nothing to add or delete
+    if tab == "misc" then return end
+    if MGE.Main.partsShown() then -- part tabs: extra limbs (+Limb takes bodies: not on the Joints tab)
+        local L = MGE.PartList
+        local jointsTab = MGE.Main.activeTabs.players == "partsJoints"
+        actions = { new = not jointsTab and L.addLimbs or nil, delete = L.deleteSelected }
+        if actions[action] then actions[action]() end
+        return
+    end
     if tab == "players" then
         local L = MGE.PlayerList
         actions = { new = L.newPlayer, duplicate = L.duplicate, delete = L.deleteSelected }

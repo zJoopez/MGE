@@ -28,7 +28,8 @@ end
 ---@param fn fun(sim: table)
 local function withGame(text, fn)
     local G = { "BODYPARTS", "JOINTS", "get_game_rules", "get_gamerule", "set_gamerule", "get_body_info",
-        "get_joint_pos", "get_joint_radius", "set_body_pos", "set_body_rotation_m", "add_hook" }
+        "get_joint_pos", "get_joint_radius", "set_body_pos", "set_body_rotation_m", "add_hook",
+        "get_num_bodies", "get_num_joints", "get_joint_info" }
     local savedGlobals = {}
     for _, name in ipairs(G) do savedGlobals[name] = _G[name] end
     local savedMGE = {}
@@ -56,10 +57,11 @@ local function withGame(text, fn)
         for _, line in ipairs(sim.parsed.ignores) do if line:match("^%s*version%s+%d") then return true end end
         return false
     end
-    ---The model of a player: its section's pos lines, the default body where there are none
+    ---The model of a player: its section's pos lines, the default body where there are none. Blocks with
+    ---other names are extra limbs (5.78+): placed from their pos line, numbered after the classic parts
     local function model(p)
         local lines = FileHandler.getPlayerLines(sim.parsed, p) or FileHandler.getSharedPlayerLines(sim.parsed) or {}
-        local m = { body = {}, joint = {} }
+        local m = { body = {}, joint = {}, extra = { body = {}, joint = {} } }
         for kind, parts in pairs(DEFAULT_MODEL) do
             for name, v in pairs(parts) do m[kind][name] = { v[1], v[2], v[3] } end
         end
@@ -67,10 +69,13 @@ local function withGame(text, fn)
         for _, line in ipairs(lines) do
             local k, n = line:match("^%s*(%a+)%s+(%S+)%s*$")
             if k == "body" or k == "joint" then
-                kind, name = k, n
+                kind, name = k, n:lower()
             elseif kind then
                 local x, y, z = line:match("^%s*pos%s+(%S+)%s+(%S+)%s+(%S+)")
-                if x and m[kind][name] then m[kind][name] = { tonumber(x), tonumber(y), tonumber(z) } end
+                if x then
+                    if not m[kind][name] then table.insert(m.extra[kind], name) end
+                    m[kind][name] = { tonumber(x), tonumber(y), tonumber(z) }
+                end
             end
         end
         return m
@@ -90,9 +95,9 @@ local function withGame(text, fn)
                 R = p == 1 and Mat3.rotZ(math.pi) or Mat3.IDENTITY
                 base = p == 1 and { head[1], head[2] + 2.5, head[3] } or head
             end
-            local placed = { body = {}, joint = {}, rot = R }
-            for kind, parts in pairs(m) do
-                for name, v in pairs(parts) do
+            local placed = { body = {}, joint = {}, rot = R, extra = m.extra }
+            for _, kind in ipairs({ "body", "joint" }) do
+                for name, v in pairs(m[kind]) do
                     local r = Mat3.apply(R, { v[1] - head[1], v[2] - head[2], v[3] - head[3] })
                     placed[kind][name] = { base[1] + r[1], base[2] + r[2], base[3] + r[3] }
                 end
@@ -106,6 +111,7 @@ local function withGame(text, fn)
         for k, v in pairs(sim.rules) do sim.loaded[k] = v end
         sim.reloads = sim.reloads + 1
         place()
+        if MGE.Players and MGE.Players.forgetParts then MGE.Players.forgetParts() end -- main.lua's updateSource
     end
     local hook
     function sim.tick(n)
@@ -129,25 +135,40 @@ local function withGame(text, fn)
     local bodyName, jointName = {}, {}
     for name, id in pairs(BODY_IDS) do bodyName[id] = name:lower() end
     for name, id in pairs(JOINT_IDS) do jointName[id] = name:lower() end
+    local CLASSIC_COUNT = { body = 4, joint = 2 }
+    ---A part's name by the game's index: classic, else the player's extra limbs in file order
+    local function nameOf(p, kind, id)
+        local classic = kind == "body" and bodyName or jointName
+        return classic[id] or sim.world[p].extra[kind][id - CLASSIC_COUNT[kind] + 1]
+    end
+    get_num_bodies = function(p) return CLASSIC_COUNT.body + #sim.world[p].extra.body end
+    get_num_joints = function(p) return CLASSIC_COUNT.joint + #sim.world[p].extra.joint end
     get_game_rules = function() return { numplayers = sim.rules.numplayers } end
     get_gamerule = function(name) return sim.rules[name] end
     set_gamerule = function(name, value) sim.rules[name] = value end
     get_body_info = function(p, id)
-        local v = sim.bodyPos(p, bodyName[id])
+        local name = nameOf(p, "body", id)
+        local v = sim.bodyPos(p, name)
         local m = sim.world[p].rot
-        return { pos = { x = v[1], y = v[2], z = v[3] }, sides = { x = 0.2, y = 0.2, z = 0.2 }, shape = 1,
+        return { name = name, mod_name = name, pos = { x = v[1], y = v[2], z = v[3] },
+            sides = { x = 0.2, y = 0.2, z = 0.2 }, shape = 1,
             rot = { r0 = m[1][1], r1 = m[1][2], r2 = m[1][3], r4 = m[2][1], r5 = m[2][2], r6 = m[2][3],
                 r8 = m[3][1], r9 = m[3][2], r10 = m[3][3] } }
     end
+    get_joint_info = function(p, id)
+        local name = nameOf(p, "joint", id)
+        return { name = name, mod_name = name, state = 4, screen_state = "relax" }
+    end
     get_joint_pos = function(p, id)
-        local v = sim.world[p].joint[jointName[id]]
+        local v = sim.world[p].joint[nameOf(p, "joint", id)]
         return v[1], v[2], v[3]
     end
     get_joint_radius = function() return 0.1 end
-    set_body_pos = function(p, id, x, y, z) sim.live[p .. ":" .. bodyName[id]] = { x, y, z } end
+    set_body_pos = function(p, id, x, y, z) sim.live[p .. ":" .. nameOf(p, "body", id)] = { x, y, z } end
     set_body_rotation_m = function() end
     add_hook = function(event, _, f) if event == "draw3d" then hook = f end end
 
+    sim.nameOf = nameOf
     MGE.ModData = { parsed = sim.parsed }
     MGE.History = { commit = function() sim.commits = sim.commits + 1 end }
     MGE.apply = function() sim.reload() end
@@ -255,5 +276,102 @@ T.test("players: scaling doubles the size, the center stays", function()
         T.nearList(sim.center(0), before, 1e-9, "center kept after the correction")
         T.near(Players.groupSize({ 0, 1 }), 1.5, 1e-9, "group size: the average")
         T.eq(sim.commits, 1, "one undo step")
+    end)
+end)
+
+-- extra limbs (5.78+): player 0 has a tail (extra body + joint) and a re-wired neck (a second block)
+local LIMBS = POSITIONED .. table.concat({
+    "player 0",
+    "   body head",
+    "      pos 1 0.85 2.65",
+    "   joint neck",
+    "      pos 1 0.9 2.5",
+    "   joint neck",
+    "      connect breast head",
+    "   env_obj 0",
+    "   body tail",
+    "      pos 1 3 1.5",
+    "      sides 0.1 0.1 0.3",
+    "      density 1",
+    "   joint tail_base",
+    "      connect groin tail",
+    "      pos 1 1.2 1.5",
+    "      radius 0.05",
+    "   env_obj 0",
+    "   friction 10000",
+    "   hardness 0",
+}, "\n") .. "\n"
+
+local function section0()
+    return MGE.BodyParts.parseSection(FileHandler.getPlayerLines(MGE.ModData.parsed, 0) or {})
+end
+
+local function vecOf(section, kind, name, key)
+    local part = MGE.BodyParts.part(section, kind, name)
+    return part and MGE.BodyParts.readVec(MGE.BodyParts.getProp(part, key))
+end
+
+T.test("players: extra limbs come after the classic parts, by name", function()
+    withGame(LIMBS, function(sim)
+        local Players = MGE.Players
+        local bodies = Players.parts(0, "body")
+        T.eq(#bodies, 5, "4 classic bodies and the tail")
+        T.eq(bodies[5].name, "tail", "named as in the mod")
+        T.eq(Players.partId(0, "body", "TAIL"), 4, "the index after the classic ones")
+        T.eq(Players.partId(0, "joint", "tail_base"), 2, "the extra joint")
+        T.eq(#Players.parts(1, "body"), 4, "player 1 has none")
+        T.ok(Players.snapshot(0).bodies[4], "the drag preview moves the tail too")
+        local tail = sim.world[0].body.tail
+        T.ok(Players.bounds(0).max[2] >= tail[2], "bounds reach the tail")
+        get_num_bodies = nil -- an older client
+        Players.forgetParts()
+        T.eq(#Players.parts(0, "body"), 4, "without get_num_bodies: classic only")
+    end)
+end)
+
+T.test("players: scaling scales the extra limbs with the body", function()
+    withGame(LIMBS, function(sim)
+        local before = section0()
+        local head0, tail0 = vecOf(before, "body", "head", "pos"), vecOf(before, "body", "tail", "pos")
+        MGE.Players.scaleBy({ 0 }, 2)
+        sim.tick()
+        sim.tick()
+        local after = section0()
+        local head, tail = vecOf(after, "body", "head", "pos"), vecOf(after, "body", "tail", "pos")
+        local function dist(a, b) return math.sqrt((a[1] - b[1]) ^ 2 + (a[2] - b[2]) ^ 2 + (a[3] - b[3]) ^ 2) end
+        T.near(dist(head, tail), 2 * dist(head0, tail0), 1e-6, "tail stays attached: twice as far from the head")
+        T.nearList(vecOf(after, "body", "tail", "sides"), { 0.2, 0.2, 0.6 }, 1e-9, "tail sides doubled")
+        local radius = MGE.BodyParts.getProp(MGE.BodyParts.part(after, "joint", "tail_base"), "radius")
+        T.near(tonumber(radius), 0.1, 1e-9, "tail joint radius doubled")
+        local lines = FileHandler.getPlayerLines(MGE.ModData.parsed, 0)
+        local text = table.concat(lines, "\n")
+        T.ok(text:find("   joint neck\n      connect breast head\n", 1, true), "the re-wire block keeps only its connect")
+        T.eq(lines[#lines], "   hardness 0", "the ground's values still last")
+        T.eq(select(2, text:gsub("env_obj 0", "")), 2, "both markers")
+        T.ok(not table.concat(FileHandler.getPlayerLines(MGE.ModData.parsed, 1) or {}, "\n"):find("tail"),
+            "player 1 gets no tail")
+    end)
+end)
+
+T.test("players: part rows count the extra limbs", function()
+    withGame(LIMBS, function()
+        local Players = MGE.Players
+        T.near(Players.partAverage(0, "density"), (4 * 0.25 + 1) / 5, 1e-9, "classic defaults and the tail's 1")
+        Players.multiplyParts({ 0 }, "density", 2)
+        local section = section0()
+        T.eq(MGE.BodyParts.getProp(MGE.BodyParts.part(section, "body", "tail"), "density"), "2", "tail doubled")
+        T.eq(MGE.BodyParts.getProp(MGE.BodyParts.part(section, "body", "groin"), "density"), "0.5", "classic too")
+        local tails = 0
+        for _, part in ipairs(section.parts) do if part.name == "tail" then tails = tails + 1 end end
+        T.eq(tails, 1, "one tail block")
+
+        -- tail_base has no strength line: its default in the game is unknown
+        T.near(Players.partAverage(0, "strength"), (1 + 4) / 2, 1e-9, "only the classic joints count")
+        Players.multiplyParts({ 0 }, "strength", 2)
+        local joint = MGE.BodyParts.part(section0(), "joint", "tail_base") --[[@as BodyPart]]
+        T.eq(MGE.BodyParts.getProp(joint, "strength"), nil, "a factor leaves it alone")
+        Players.setParts({ 0 }, "strength", 3)
+        joint = MGE.BodyParts.part(section0(), "joint", "tail_base") --[[@as BodyPart]]
+        T.eq(MGE.BodyParts.getProp(joint, "strength"), "3", "a typed value is written")
     end)
 end)

@@ -128,7 +128,7 @@ local function buildParts(holder)
     }, shared, function(shape)
         local skipped = false
         editSelected(function(section, _, names, mirrorX)
-            for _, n in ipairs(BodyParts.withTwins(names, mirrorX ~= nil)) do
+            for _, n in ipairs(BodyParts.withTwins(names, mirrorX ~= nil, section, "body")) do
                 if not BodyParts.canChangeShape(n) then skipped = true end
                 BodyParts.setShape(section, n, shape)
             end
@@ -250,12 +250,37 @@ local function buildJoints(holder)
     highlightJointLabels()
 end
 
+---Name row: the one selected part's name; an extra limb's (5.78+) opens a rename prompt, the trash icon
+---deletes the selected extra limbs
+---@param holder UIElement
+---@param kind "body"|"joint"
+local function buildName(holder, kind)
+    Rows.begin()
+    local list = MGE.PartList.selected(kind)
+    local one = #list == 1 and list[1] or nil
+    local text = one and one.name or (#list > 1 and (#list .. " selected") or "-")
+    Rows.createPickRow("Name", holder, "An extra limb's name: click to rename it.\nClassic parts keep their names." ..
+        "\nTrash icon: delete the selected extra limbs.", text, function()
+        if not one then
+            MGE.say("select one extra limb to rename")
+        elseif BodyParts.isClassic(kind, one.name) then
+            MGE.say("classic parts keep their names")
+        else
+            MGE.PartList.renamePrompt(one)
+        end
+    end, function() MGE.PartList.deleteSelected() end, "Delete the selected extra limbs (Del)")
+end
+
 ---@type EditorPanelModule
 return {
     blocks = {
         { name = "parts", build = buildParts, panel = "parts", row = 0, rows = 4 },
         { name = "partsAdvanced", build = buildAdvanced, panel = "partsAdvanced", row = 0, rows = #NUMBER_ROWS },
+        { name = "partsName", build = function(holder) buildName(holder, "body") end, panel = "partsAdvanced",
+            row = #NUMBER_ROWS, rows = 1 },
         { name = "partsJoints", build = buildJoints, panel = "partsJoints", row = 0, rows = 6 },
+        { name = "jointsName", build = function(holder) buildName(holder, "joint") end, panel = "partsJoints",
+            row = 6, rows = 1 },
     },
     inputs = {
         rebuilt = { "partPos", "partRot", "partSides", "partDensity", "partFriction", "partBounce", "partHardness",

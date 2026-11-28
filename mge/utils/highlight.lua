@@ -461,9 +461,11 @@ local function drawPlayerHighlight(player, scale)
         local q = scale.pivot
         return { x = q[1] + (x - q[1]) * f, y = q[2] + (y - q[2]) * f, z = q[3] + (z - q[3]) * f }
     end
-    for _, id in pairs(BODYPARTS) do drawBodyHighlight(player, id, c, f, at) end
+    local Players = MGE.Players
+    for _, part in ipairs(Players.parts(player, "body")) do drawBodyHighlight(player, part.id, c, f, at) end
     set_color(c[1], c[2], c[3], Highlight.fillAlpha)
-    for _, id in pairs(JOINTS) do
+    for _, part in ipairs(Players.parts(player, "joint")) do
+        local id = part.id
         local x, y, z = get_joint_pos(player, id)
         if x then
             local p = at(x, y, z)
@@ -593,8 +595,8 @@ add_hook("draw3d", MGE.hookname, function()
                     exists[part.player] = Players ~= nil and Players.exists(part.player)
                 end
                 if exists[part.player] then
+                    local id = Players.partId(part.player, part.kind, part.name) -- extra limbs too
                     if part.kind == "joint" then
-                        local id = JOINTS[part.name:upper()]
                         local x, y, z
                         if id then x, y, z = get_joint_pos(part.player, id) end
                         if x and not moving[part.player .. ":" .. id] then
@@ -603,7 +605,6 @@ add_hook("draw3d", MGE.hookname, function()
                             draw_sphere(x, y, z, (get_joint_radius(part.player, id) or 0.1) + 0.02)
                         end
                     else
-                        local id = BODYPARTS[part.name:upper()]
                         if id then drawBodyHighlight(part.player, id, Highlight.color) end
                     end
                 end
