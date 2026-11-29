@@ -209,8 +209,10 @@ row): `PartList.openGroup` / `toggleGroup`, `Rows.createHeaderRow`; every header
 rows. A closed header's hover lists its rows. Headers are dark bars, text left
 (not the selection's color, user 2026-11-29). Link picks only while Place is open.
 - Parts: Transform (Pos, Rot, Sides, Shape), Physics (Density for Mass, Friction, Bounce, Hardness, Flag),
-  Scoring (Multiplier `point_hit`, Trig score `trig_score`, Score once `trig_score_once`). No Color: bodies have no
-  color option in game (user).
+  Thrust (Frames, Direction, Axes Off / World / Body: `thrust f x y z space` as on objects; Mirror reverses the
+  twin's x, right for World only on a fighter facing the classic way), Scoring (Multiplier `point_hit`, Trig score
+  `trig_score`, Score once `trig_score_once`). No Color: bodies have no color option in game (user). Joints have
+  no thrust.
 - Joints: Place (Pos, Radius, Link, Align), Motor (Axis, Range, Strength, Velocity), Physics (Friction,
   Bounce, Hardness, Dismember `dm_threshold`, Fracture `frac_threshold`), Scoring (Multiplier, Dm score
   `point_dm`, Trig score, Score once).

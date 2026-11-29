@@ -193,6 +193,59 @@ function BodyParts.setNumber(section, names, key, value, mirror)
     end
 end
 
+---Sets a body's line, or drops it with nil (and a classic body's then empty block)
+---@param section BodySection
+---@param name string
+---@param key string
+---@param value string?
+function BodyParts.setBodyLine(section, name, key, value)
+    name = name:lower()
+    if value then
+        BodyParts.setProp(BodyParts.part(section, "body", name, true) --[[@as BodyPart]], key, value)
+        return
+    end
+    local part = BodyParts.part(section, "body", name)
+    if not part then return end
+    local props = {}
+    for _, p in ipairs(part.props) do
+        if p.key ~= key then props[#props + 1] = p end
+    end
+    part.props = props
+    if #props > 0 or not BodyParts.DEFAULTS.body[name] then return end
+    for i, other in ipairs(section.parts) do
+        if other == part then table.remove(section.parts, i) return end
+    end
+end
+
+---A thrust line ("frames x y z space") seen in the mirror: x reversed
+---@param line string
+---@return string
+function BodyParts.mirrorThrust(line)
+    local before, x, after = line:match("^(%s*%S+%s+)(%S+)(.*)$")
+    local n = tonumber(x)
+    if not n then return line end
+    return before .. MGE.FileHandler.formatNumber(-n) .. after
+end
+
+---Edits the bodies' thrust lines; with mirror their twins (not selected themselves) get it mirrored
+---@param section BodySection
+---@param names string[]
+---@param edit fun(name: string, line: string?): string? the new line, nil: no thrust
+---@param mirror boolean?
+function BodyParts.setThrust(section, names, edit, mirror)
+    local selected = {}
+    for _, n in ipairs(names) do selected[n:lower()] = true end
+    for _, n in ipairs(names) do
+        local part = BodyParts.part(section, "body", n)
+        local value = edit(n:lower(), part and BodyParts.getProp(part, "thrust"))
+        BodyParts.setBodyLine(section, n, "thrust", value)
+        local twin = mirror and BodyParts.twin(n, section, "body")
+        if twin and not selected[twin] then
+            BodyParts.setBodyLine(section, twin, "thrust", value and BodyParts.mirrorThrust(value))
+        end
+    end
+end
+
 -- the two bodies each classic joint links (by the classic layout: each joint sits between them).
 -- get_joint_bodies (5.78+) is asked first where the game has it
 BodyParts.LINKS = {

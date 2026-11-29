@@ -70,6 +70,9 @@ local function formatThrust(thrust)
         " " .. thrust.space
 end
 
+-- the body Thrust group (ui/editor_parts.lua) has the same line
+Rows.thrust = { parse = parseThrust, format = formatThrust, DEFAULT = THRUST_DEFAULT }
+
 ---Edits every selected object's thrust; commits if any changed
 ---@param edit fun(thrust: Thrust): Thrust? gets a copy (defaults without one), nil removes it
 local function editThrust(edit)

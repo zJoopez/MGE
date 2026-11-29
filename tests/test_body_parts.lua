@@ -784,3 +784,25 @@ T.test("body parts: shared placeholders show mixed where the selection differs",
         "one set, one not")
     T.eq(table.concat(Rows.sharedHints({}, 2, function(v) return v end, fmt, { "0", "0" }), " "), "0 0", "fallback")
 end)
+
+T.test("body parts: thrust lines, mirrored to the twin with x reversed; off drops them", function()
+    local section = BodyParts.parseSection({ "   body l_hand", "      density 0.5" })
+    BodyParts.setThrust(section, { "r_hand" }, function(_, line)
+        T.eq(line, nil, "none yet")
+        return "1 2 3 4 0"
+    end, true)
+    local function thrust(name)
+        local part = BodyParts.part(section, "body", name)
+        return part and BodyParts.getProp(part, "thrust")
+    end
+    T.eq(thrust("r_hand"), "1 2 3 4 0", "the selected hand")
+    T.eq(thrust("l_hand"), "1 -2 3 4 0", "its twin, x reversed")
+    BodyParts.setThrust(section, { "r_hand", "l_hand" }, function(name) return name == "r_hand" and "5 0 0 1 1" or nil end,
+        true)
+    T.eq(thrust("r_hand"), "5 0 0 1 1", "both selected: each its own")
+    T.eq(thrust("l_hand"), nil, "off")
+    T.ok(BodyParts.part(section, "body", "l_hand") ~= nil, "its other lines keep the block")
+    BodyParts.setThrust(section, { "r_hand" }, function() return nil end)
+    T.eq(BodyParts.part(section, "body", "r_hand"), nil, "an emptied classic block goes")
+    T.eq(BodyParts.mirrorThrust("10 0.00 1 2"), "10 0 1 2", "no negative zero, space kept")
+end)

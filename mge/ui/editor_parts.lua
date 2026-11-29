@@ -226,6 +226,76 @@ local function bodyTransform(holder, parts)
     end, "Sides are converted to keep about the same size.\nThe head stays a sphere.")
 end
 
+-- "thrust <frames> <x> <y> <z> <space>", as on objects (ui/editor_thrust.lua)
+local Thrust = Rows.thrust
+
+---@param it PartItem
+---@return Thrust? nil without one
+local function thrustOf(it)
+    local part = BodyParts.part(it.section, "body", it.name)
+    return Thrust.parse(part and BodyParts.getProp(part, "thrust"))
+end
+
+-- the thrust a body had before Off, so World / Body restores it. By "<player>:<name>", session only
+local thrustBeforeOff = {} ---@type table<string, string>
+
+---Edits the selected bodies' thrust (Mirror: twins with x reversed)
+---@param edit fun(thrust: Thrust): Thrust? gets a copy (defaults without one), nil removes it
+local function editThrust(edit)
+    editSelected(function(section, player, names, mirrorX)
+        BodyParts.setThrust(section, names, function(name, line)
+            local id = player .. ":" .. name
+            local current = Thrust.parse(line) or Thrust.parse(thrustBeforeOff[id]) or Thrust.DEFAULT
+            local thrust = edit({ frames = current.frames, dir = { current.dir[1], current.dir[2], current.dir[3] },
+                space = current.space })
+            thrustBeforeOff[id] = not thrust and line or nil
+            return thrust and Thrust.format(thrust) or nil
+        end, mirrorX ~= nil)
+    end)
+end
+
+---Frames, Direction, Axes; bodies without thrust show the defaults
+---@param holder UIElement
+---@param parts PartItem[]
+local function bodyThrust(holder, parts)
+    local function shownThrust(it) return thrustOf(it) or Thrust.DEFAULT end
+    inwuts.partThrustFrames = createInputRow("Frames", holder, function()
+        local typed = readInputs(inwuts.partThrustFrames, 1)[1]
+        if not typed or #parts == 0 then return end
+        editThrust(function(thrust)
+            thrust.frames = math.max(1, math.floor(typed + 0.5)) -- 0 would never fire
+            return thrust
+        end)
+    end, Rows.sharedHints(parts, 1, function(it) return shownThrust(it).frames end, hint, { "1" }),
+        "Pushes every N frames, 1: every frame.", nil, { whole = true })
+    inwuts.partThrustDir = createInputRow("Direction", holder, function(_, i)
+        local typed = readInputs(inwuts.partThrustDir, i)[i]
+        if not typed or #parts == 0 then return end
+        editThrust(function(thrust)
+            thrust.dir[i] = typed
+            return thrust
+        end)
+    end, Rows.sharedHints(parts, 3, function(it) return shownThrust(it).dir end, hint, { "0", "0", "0" }),
+        "Push along the axes below. Turns thrust on if\nit's off. Mirror: the twin's x reversed.")
+
+    local current = nil
+    for i, it in ipairs(parts) do
+        local thrust = thrustOf(it)
+        local v = thrust and thrust.space or "off"
+        if i == 1 then current = v elseif v ~= current then current = nil end
+    end
+    Rows.createChoiceRow("Axes", holder,
+        { { label = "Off", value = "off" }, { label = "World", value = 0 }, { label = "Body", value = 1 } }, current,
+        function(space)
+            if #parts == 0 then return end
+            editThrust(function(thrust)
+                if space == "off" then return nil end
+                thrust.space = space
+                return thrust
+            end)
+        end, "Off: no thrust. World: world axes.\nBody: turns with the body.")
+end
+
 ---------------------------------------------------------------------------------------------------- joints
 
 local JOINT_RADIUS = {
@@ -365,6 +435,7 @@ local BODY_GROUPS = {
     { id = "transform", label = "Transform", contents = "Pos, Rot, Sides, Shape", build = bodyTransform },
     { id = "physics", label = "Physics", contents = "Density, Friction, Bounce, Hardness, Flag",
         build = function(holder, parts) numberRows(holder, parts, BODY_PHYSICS, bodyNumber, writeBodyNumber) end },
+    { id = "thrust", label = "Thrust", contents = "Frames, Direction, Axes", build = bodyThrust },
     { id = "scoring", label = "Scoring", contents = "Multiplier, Trig score, Score once",
         build = function(holder, parts)
             numberRows(holder, parts, BODY_SCORING, bodyNumber, writeBodyNumber)
@@ -385,7 +456,7 @@ local JOINT_GROUPS = {
 }
 
 -- each page's input lists: typed text is kept over a rebuild
-local BODY_INPUTS = { "partPos", "partRot", "partSides" }
+local BODY_INPUTS = { "partPos", "partRot", "partSides", "partThrustFrames", "partThrustDir" }
 local JOINT_INPUTS = { "jointPartPos", "jointPartAxis", "jointPartRange" }
 for _, set in ipairs({ { BODY_INPUTS, { BODY_PHYSICS, BODY_SCORING } },
     { JOINT_INPUTS, { JOINT_RADIUS, JOINT_MOTOR, JOINT_PHYSICS, JOINT_SCORING } } }) do
