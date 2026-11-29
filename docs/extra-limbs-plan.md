@@ -112,8 +112,8 @@ Done:
 - Selection: world click / box (`pickPart`, `pickPartsBox`), Ctrl + A, highlight, camera follow, sorting.
   The Players list: the player switch is a full-width top row (like other lists' pager), the classic map
   below it; beside the map the shown fighter's extra bodies (Joints tab: extra joints), one a row (user,
-  2026-11-29, instead of numbered squares): the name selects (Shift adds, lit), hover shows what it hangs from /
-  connects, the pencil renames; a counts line at the bottom (4 rows show, more scroll). No selection text on the
+  2026-11-29, instead of numbered squares): the name selects (Shift adds, lit), what it hangs from (joints: its two
+  bodies) faint on the right, the pencil renames; a counts line at the bottom (4 rows show, more scroll). No selection text on the
   part tabs (the map and list show it). Clicks don't rebuild the list (`PartList.select` keepList), so it keeps
   its scroll. Tried before: extras drawn on the map at their parent's place (misleading on car-like mods).
 - `BodyParts.pivot` (classic PIVOTS, else the connect child rule) in `placed` / `setPlaced` / `transform` /
@@ -141,8 +141,9 @@ classic joint (v4 chest) keeps spine_link attached.
   a part that alone holds a limb is refused ("would cut X off Y").
 
 **MGE's design** (user's picks, 2026-11-27):
-- Part tabs' action bar: `[All] [Mirror] [Reset]` + `[+Limb] [Connect] [Delete]`. They act on the selected
-  parts' fighters, like other part edits (no All fighters toggle), one undo step and a reload each.
+- Part tabs' action bar, icons with hover text (2026-11-29; mge/textures mirror, reset, addlimb, connect):
+  Select all, Mirror (lit), Reset, +Limb, Connect (not on Joints), Delete. They act on the selected parts'
+  fighters, like other part edits (no All fighters toggle), one undo step and a reload each.
 - **+Limb** (each selected body): a body + joint with the Mod Maker's values (all lines written: extras'
   defaults in the game are unknown). Placed outward from the parent: direction from the parent's pivot
   joint (else the groin) through the parent, joint on the parent's surface, body just beyond. The new
@@ -205,7 +206,8 @@ counts in the summary.
 **C (part rows like the object panels): done offline 2026-11-29, in-game check pending.** Players tabs: Player,
 Parts, Joints. Each page is collapsible groups, one open at a time (user's pick over a dropdown or a second tab
 row): `PartList.openGroup` / `toggleGroup`, `Rows.createHeaderRow`; every header plus the open group fits the 9
-rows. A closed header's hover lists its rows. Link picks only while Place is open.
+rows. A closed header's hover lists its rows. Headers are dark bars, text left
+(not the selection's color, user 2026-11-29). Link picks only while Place is open.
 - Parts: Transform (Pos, Rot, Sides, Shape), Physics (Density for Mass, Friction, Bounce, Hardness, Flag),
   Scoring (Multiplier `point_hit`, Trig score `trig_score`, Score once `trig_score_once`). No Color: bodies have no
   color option in game (user).

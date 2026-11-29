@@ -908,39 +908,38 @@ local function buildActions(playerTab)
         return
     end
     local jointsTab = PartList.jointTabs()
-    local items = {
+    local tex = MGE.scriptPath .. "textures/"
+    local items = { -- icons, the label their hover text
         { label = "Select / deselect all of the shown player's parts (Ctrl + A; on Joints: its joints)",
-            icon = MGE.scriptPath .. "textures/selectall.tga", wide = true, onClick = PartList.toggleSelectAll },
-        { label = "Mirror", onClick = function()
-            PartList.mirror = not PartList.mirror
-            if MGE.Config then MGE.Config.save() end
-            Main.updateWindow()
-        end },
-        { label = "Reset", onClick = PartList.resetSelected },
+            icon = tex .. "selectall.tga", wide = true, onClick = PartList.toggleSelectAll },
+        { label = "Mirror: edits also change the left / right twin\n(mirrored across the body's middle).",
+            icon = tex .. "mirror.tga", wide = true, onClick = function()
+                PartList.mirror = not PartList.mirror
+                if MGE.Config then MGE.Config.save() end
+                Main.updateWindow()
+            end },
+        { label = "Reset: the selected parts and joints back to the\ndefault body (Mirror: their twins too).\n" ..
+            "Extra limbs have no default: they stay.\nOne undo step.", icon = tex .. "reset.tga", wide = true,
+            onClick = PartList.resetSelected },
     }
     -- extra limbs (5.78+): +Limb and Connect take bodies, so not on the Joints tab
     if not jointsTab then
-        items[#items + 1] = { label = "+Limb", onClick = PartList.addLimbs }
-        items[#items + 1] = { label = "Connect", onClick = PartList.connectSelected }
+        items[#items + 1] = { label = "+Limb (Ctrl + N): a new extra body and joint on each\nselected body, at most " ..
+            BodyParts.MAX_EXTRA .. " each per fighter.\nMirror: on the twin too.", icon = tex .. "addlimb.tga", wide = true,
+            onClick = PartList.addLimbs }
+        items[#items + 1] = { label = "Connect: a new extra joint between the two\nselected bodies of a fighter.",
+            icon = tex .. "connect.tga", wide = true, onClick = PartList.connectSelected }
     end
-    items[#items + 1] = { label = "Delete", onClick = PartList.deleteSelected }
+    items[#items + 1] = { label = "Delete (Del): the selected extra limbs and what\nhangs only from them.\n" ..
+        "Classic parts stay (Reset).", icon = "../textures/menu/general/buttons/trash.tga", wide = true, popupLeft = true,
+        onClick = PartList.deleteSelected }
     local icons = Main.setListActions(items)
     Main.lightWhile(icons[2], function() return PartList.mirror end)
-    Widgets.popupBelow(icons[2], "Mirror: edits also change the left / right twin\n(mirrored across the body's middle).")
-    Widgets.popupBelow(icons[3], "The selected parts and joints back to the\ndefault body (Mirror: their twins too).\n" ..
-        "Extra limbs have no default: they stay.\nOne undo step.")
-    if not jointsTab then
-        Widgets.popupBelow(icons[4], "A new extra body and joint on each selected\nbody (Ctrl + N), at most " ..
-            BodyParts.MAX_EXTRA .. " each per fighter.\nMirror: on the twin too.")
-        Widgets.popupBelow(icons[5], "A new extra joint between the two selected\nbodies of a fighter.")
-    end
-    Widgets.popupBelow(icons[#icons], "Deletes the selected extra limbs (Del) and\nwhat hangs only from them.\n" ..
-        "Classic parts stay (Reset).")
 end
 
 ---The shown fighter's extra limbs (5.78+) of a kind beside the map (the map only has the classic tori), one a row in
----file order: the name selects like the map (Shift adds), lit when selected, hover shows what it hangs from /
----connects; the pencil renames it. The lighting follows the selection every frame, so a click keeps the scroll
+---file order: the name selects like the map (Shift adds), lit when selected, with what it hangs from (a joint: its
+---two bodies) faint beside it; the pencil renames it. The lighting follows the selection every frame, so a click keeps the scroll
 ---@param side UIElement
 ---@param rect { x: number, y: number, w: number, h: number }
 ---@param player integer
@@ -948,21 +947,30 @@ end
 ---@param names string[]
 ---@param section BodySection the player's, for the hover text
 local function buildExtraList(side, rect, player, kind, names, section)
-    ---@return string?
+    ---A body: the other end of the joint it turns about (else of one naming it first); a joint: its two bodies
+    ---@return string? short beside the name
+    ---@return string? hover
     local function linkText(name)
-        if kind == "body" then
-            local pivot = BodyParts.pivot(section, name)
-            local l = pivot and BodyParts.linkOf(nil, pivot, section)
-            return l and ("hangs from " .. l[1] .. " by " .. pivot) or nil
+        if kind == "joint" then
+            local l = BodyParts.linkOf(nil, name, section)
+            if not l then return nil end
+            return l[1] .. ", " .. l[2], "connects " .. l[1] .. " and " .. l[2]
         end
-        local l = BodyParts.linkOf(nil, name, section)
-        return l and ("connects " .. l[1] .. " > " .. l[2]) or nil
+        local pivot = BodyParts.pivot(section, name)
+        local l = pivot and BodyParts.linkOf(nil, pivot, section)
+        if l then return l[1], "hangs from " .. l[1] .. " by " .. pivot end
+        for _, joint in ipairs(BodyParts.extraNames(section, "joint")) do
+            local x = BodyParts.linkOf(nil, joint, section)
+            if x and x[1] == name then return x[2], "joined to " .. x[2] .. " by " .. joint end
+        end
+        return nil
     end
+    local FAINT_TEXT = { 1, 1, 1, 0.55 }
     MGE.ScrollList.create(side, rect, names, function(row, name)
         local gap = Widgets.GAP
         local h = row.size.h - gap
         local nameW = row.size.w - h - gap * 3
-        local cell = Widgets.button(row, { x = gap, y = gap / 2, w = nameW, h = h }, name, function()
+        local cell = Widgets.button(row, { x = gap, y = gap / 2, w = nameW, h = h }, "", function()
             if PartList.picking() then return PartList.offerLink(player, name) end
             PartList.select(player, name, get_keyboard_shift() ~= 0, kind, true)
         end, Widgets.TEXT_SCALE_SMALL, Widgets.PANEL_STYLE)
@@ -970,8 +978,17 @@ local function buildExtraList(side, rect, player, kind, names, section)
         row:addCustomDisplay(false, function()
             cell.bgColor = isLit(player, name, kind) and Widgets.ACTIVE_COLOR or Widgets.PANEL_STYLE.bg
         end)
-        local link = linkText(name)
-        if link then Widgets.popupBelow(cell, link) end
+        local short, hover = linkText(name)
+        local pad = Widgets.px(6)
+        local leftW = short and (nameW - pad * 3) * 0.55 or nameW - pad * 2
+        cell:addChild({ pos = { pad, 0 }, size = { leftW, h } }):addAdaptedText(name, nil, nil, Widgets.FONT, LEFTMID,
+            Widgets.TEXT_SCALE_SMALL, nil, nil)
+        if short then
+            local from = cell:addChild({ pos = { pad * 2 + leftW, 0 }, size = { nameW - leftW - pad * 3, h } })
+            from.uiColor = FAINT_TEXT
+            from:addAdaptedText(short, nil, nil, Widgets.FONT, RIGHTMID, Widgets.TEXT_SCALE_SMALL * 0.85, nil, nil)
+        end
+        if hover then Widgets.popupBelow(cell, hover) end
         local edit = Widgets.iconButton(row, { x = gap * 2 + nameW, y = gap / 2, w = h, h = h },
             "../textures/menu/general/buttons/edit.tga", function()
                 PartList.renamePrompt({ player = player, name = name, kind = kind })

@@ -409,7 +409,7 @@ local function setHighlighted(btn, on)
     end
 end
 
----A collapsible group's header across the panel, lit when open ("-"), else "+"
+---A collapsible group's header across the panel: a dark bar, "-" when open, else "+"
 ---@param parent UIElement
 ---@param label string
 ---@param open boolean
@@ -422,9 +422,13 @@ function Rows.createHeaderRow(parent, label, open, onClick)
         interactive = true,
     }, true)
     local inset = Widgets.INSET
-    local btn = Widgets.button(row, { x = inset, y = inset, w = row.size.w - inset * 2, h = row.size.h - inset * 2 },
-        (open and "- " or "+ ") .. label, onClick, Widgets.TEXT_SCALE, Widgets.PANEL_STYLE)
-    setHighlighted(btn, open)
+    -- a section bar, not a button: darker than the panel's, and never the selection's color
+    local style = { bg = Widgets.BAR_COLOR, hover = Widgets.HOVER_COLOR, pressed = Widgets.PANEL_STYLE.pressed }
+    local btn = Widgets.button(row, { x = inset, y = inset, w = row.size.w - inset * 2, h = row.size.h - inset * 2 }, "",
+        onClick, nil, style)
+    local pad = Widgets.px(8)
+    btn:addChild({ pos = { pad, 0 }, size = { btn.size.w - pad * 2, btn.size.h } }):addAdaptedText(
+        (open and "-  " or "+  ") .. label, nil, nil, Widgets.FONT, LEFTMID, Widgets.TEXT_SCALE, nil, nil)
     updateContentHeight(row.size.h)
     return btn
 end
