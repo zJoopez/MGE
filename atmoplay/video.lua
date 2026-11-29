@@ -316,12 +316,17 @@ end
 local Set = {}
 Set.__index = Set
 
----@param screens { video: string, loop: boolean?, sound: boolean? }[]
+---@param screens { video: string, loop: boolean?, sound: boolean?, off: boolean? }[] off ones get no player
 ---@param mods table<string, string|table>? each video's data in the mod (Video.new)
 ---@param sound string? whose sound plays: default the first screen marked for it, else the first screen's
 ---@return AtmoPlayVideoSet? set nil when none can play
 ---@return string[] errors
 function Video.newSet(screens, mods, sound)
+    local on = {}
+    for _, s in ipairs(screens) do
+        if not s.off then on[#on + 1] = s end
+    end
+    screens = on
     for _, s in ipairs(screens) do
         if not sound and s.sound then sound = s.video end
     end
@@ -438,29 +443,36 @@ function Video.isSeen(screen, eye, onScreen)
     return onScreen(p[1], p[2], p[3], math.sqrt(s[1] * s[1] + s[2] * s[2] + s[3] * s[3]) / 2)
 end
 
+---draw3d: the players' screens; the others (off, missing, or no set: videos off) black
+---@param set AtmoPlayVideoSet?
+---@param screens table[]
+function Video.drawScreens(set, screens)
+    local playing = {}
+    for _, player in ipairs(set and set.players or {}) do
+        if player.texture then
+            playing[player.name] = true
+            player:draw(screens)
+        end
+    end
+    set_color(0, 0, 0, 1)
+    for _, s in ipairs(screens) do
+        if not playing[s.video] then
+            draw_box_m(s.pos[1], s.pos[2], s.pos[3], s.size[1], s.size[2], s.size[3], s.rot, nil, s.noDepth)
+        end
+    end
+    set_color(1, 1, 1, 1)
+end
+
 ---draw3d
 function Set:draw(screens)
-    for _, player in ipairs(self.players) do player:draw(screens) end
+    Video.drawScreens(self, screens)
 end
 
 function Set:close()
     for _, player in ipairs(self.players) do player:close() end
 end
 
----@return boolean? loop of all of them, nil when they differ
-function Set:loop()
-    local loop = nil
-    for _, player in ipairs(self.players) do
-        local this = player.loop == true
-        if loop == nil then loop = this elseif loop ~= this then return nil end
-    end
-    return loop
-end
 
----@param on boolean
-function Set:setLoop(on)
-    for _, player in ipairs(self.players) do player.loop = on end
-end
 
 NS.Video = Video
 return Video

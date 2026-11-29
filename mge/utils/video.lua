@@ -170,6 +170,14 @@ function Video.loops(name)
     return false
 end
 
+---@return boolean whether a video plays (from the start; its first screen's). Off: black screens
+function Video.isPlaying(name)
+    for _, obj in ipairs(Video.screens()) do
+        if nameOf(obj) == name then return not isOn(obj.props.video_off) end
+    end
+    return true
+end
+
 ---@return string? name the video with the sound: the one marked, else the first
 function Video.soundName()
     local screens = Video.screens()
@@ -184,10 +192,11 @@ function Video.canShow(obj)
     return obj.kind == "atmo" and Colliders.shapeOf(obj.props.shape) == "box"
 end
 
----Makes the boxes among `objects` screens of a video, with that video's loop and sound
+---Makes the boxes among `objects` screens of a video, with that video's loop, on / off and sound
 ---@return boolean changed
 function Video.attach(objects, name)
     local loop = Video.loops(name) and "1" or nil
+    local off = not Video.isPlaying(name) and "1" or nil
     local sound = nil
     for _, obj in ipairs(Video.screens()) do
         if nameOf(obj) == name and isOn(obj.props.video_sound) then sound = "1" end
@@ -195,8 +204,9 @@ function Video.attach(objects, name)
     local changed = false
     for _, obj in ipairs(objects) do
         local p = obj.props
-        if Video.canShow(obj) and (p.video ~= name or p.video_loop ~= loop or p.video_sound ~= sound) then
-            p.video, p.video_loop, p.video_sound = name, loop, sound
+        if Video.canShow(obj) and (p.video ~= name or p.video_loop ~= loop or p.video_sound ~= sound
+            or p.video_off ~= off) then
+            p.video, p.video_loop, p.video_sound, p.video_off = name, loop, sound, off
             changed = true
         end
     end
@@ -208,28 +218,34 @@ function Video.detach(objects)
     local changed = false
     for _, obj in ipairs(objects) do
         if obj.props.video then
-            obj.props.video, obj.props.video_loop, obj.props.video_sound = nil, nil, nil
+            obj.props.video, obj.props.video_loop, obj.props.video_sound, obj.props.video_off = nil, nil, nil, nil
             changed = true
         end
     end
     return changed
 end
 
----Sets loop for the videos `objects` show, on all their screens
+---Sets a line for the videos `objects` show, on all their screens (they share playback)
 ---@return boolean changed
-function Video.setLoop(objects, on)
+local function setShared(objects, key, on)
     local wanted = {}
     for _, name in ipairs(Video.names(objects)) do wanted[name] = true end
     local changed = false
     local line = on and "1" or nil
     for _, obj in ipairs(Video.screens()) do
-        if wanted[nameOf(obj)] and obj.props.video_loop ~= line then
-            obj.props.video_loop = line
+        if wanted[nameOf(obj)] and obj.props[key] ~= line then
+            obj.props[key] = line
             changed = true
         end
     end
     return changed
 end
+
+---@return boolean changed
+function Video.setLoop(objects, on) return setShared(objects, "video_loop", on) end
+
+---@return boolean changed
+function Video.setPlaying(objects, on) return setShared(objects, "video_off", not on) end
 
 ---Gives a video the mod's sound
 ---@return boolean changed
@@ -387,29 +403,22 @@ end
 
 ---------------------------------------------------------------------------------------------------- preview
 
----@type { set: AtmoPlayVideoSet, names: string[], source: string? }?
+---@type { set: AtmoPlayVideoSet, key: string }?
 local preview = nil
 
 function Video.close()
     if not preview then return end
     local set = preview.set
     preview = nil
-    pcall(set.close, set)
+    if set then pcall(set.close, set) end
 end
 
----@return "stopped"|"playing"|"paused"
-function Video.previewState()
-    if not preview then return "stopped" end
-    return preview.set:state()
-end
-
----A preview of the videos `objects` show
----@param names string[]
+---The preview of the videos that are on, playing from the start as players see them
 local function open(names)
     local sound = Video.soundName()
     local own = false
     for _, name in ipairs(names) do own = own or name == sound end
-    if not own then sound = names[1] end -- previewed alone: with its own sound
+    if not own then sound = names[1] end -- the one heard is off: the first on is
     local screens, mods = {}, {}
     for _, name in ipairs(names) do
         screens[#screens + 1] = { video = name, loop = Video.loops(name) }
@@ -420,75 +429,48 @@ local function open(names)
     end
     local set, errors = Player.newSet(screens, mods, sound)
     for _, err in ipairs(errors) do MGE.say(tostring(err)) end
-    if set then preview = { set = set, names = names, source = MGE.sourcePath } end
+    preview = { set = set, key = table.concat(names, " ") }
+    if set then pcall(set.play, set) end
 end
 
----Plays or pauses the preview; Play adds the videos of the selected screens to it (shown on every screen of theirs),
----"stopped" ends it
----@param wanted "playing"|"paused"|"stopped"
----@param objects FileParserEnvObj[]? the selected
-function Video.preview(wanted, objects)
-    if wanted == "stopped" then return Video.close() end
-    if wanted == "playing" then
-        if preview and preview.source ~= MGE.sourcePath then Video.close() end
-        local names, have, added = {}, {}, false
-        for _, name in ipairs(preview and preview.names or {}) do
-            names[#names + 1], have[name] = name, true
-        end
-        for _, name in ipairs(Video.names(objects or {})) do
-            if not have[name] then
-                names[#names + 1], have[name], added = name, true, true
-            end
-        end
-        if added then -- all start over together, as in game
-            Video.close()
-            open(names)
-        end
-    end
-    if not preview then return end
-    local set = preview.set
-    local ok, err = pcall(wanted == "playing" and set.play or set.pause, set)
-    if not ok then
-        MGE.say("preview: " .. tostring(err))
-        Video.close()
-    end
-end
-
----The screens as the players draw them
-local function screenList()
-    local out = {}
-    for _, obj in ipairs(Video.screens()) do
-        local p = obj.props
-        local pos, s = Colliders.numbers(p.pos), Colliders.numbers(p.sides)
-        out[#out + 1] = {
-            video = nameOf(obj), pos = { pos[1] or 0, pos[2] or 0, pos[3] or 0 },
-            size = { s[1] or 1, (s[2] or 1) + Video.FRONT, s[3] or 1 },
-            rot = Driver.matrixTB(Colliders.frameOf(Colliders.numbers(p.rot))),
-        }
-    end
-    return out
-end
-
----draw3d
+---draw3d: the videos that are on play on their screens (started again when which are on changes); off ones black.
+---One pass over the atmo a frame (thousands of objects on converted maps)
 function Video.draw()
-    if not preview then return end
-    local shown = {}
-    for _, name in ipairs(Video.names()) do shown[name] = true end
-    local any = false
-    for _, name in ipairs(preview.names) do any = any or shown[name] end
-    if not any or MGE.sourcePath ~= preview.source then return Video.close() end
+    local screens, names, firsts = {}, {}, {}
+    for _, obj in ipairs(ModData.parsed.atmo or {}) do
+        local p = obj.props
+        local name = p.video and nameOf(obj)
+        if name then
+            if not firsts[name] then -- a video's first screen holds its settings
+                firsts[name] = p
+                if not isOn(p.video_off) then names[#names + 1] = name end
+            end
+            local pos, s = Colliders.numbers(p.pos), Colliders.numbers(p.sides)
+            screens[#screens + 1] = {
+                video = name, pos = { pos[1] or 0, pos[2] or 0, pos[3] or 0 },
+                size = { s[1] or 1, (s[2] or 1) + Video.FRONT, s[3] or 1 },
+                rot = Driver.matrixTB(Colliders.frameOf(Colliders.numbers(p.rot))),
+            }
+        end
+    end
+    if not screens[1] then return Video.close() end
+    local key = table.concat(names, " ")
+    if not preview or preview.key ~= key then
+        Video.close()
+        if names[1] then open(names) else preview = { key = key } end
+    end
     local set = preview.set
-    local ok, ended = pcall(function()
-        for _, player in ipairs(set.players) do player.loop = Video.loops(player.name) end
-        local over = set:update()
-        set:draw(screenList())
-        return over
+    local ok, err = pcall(function()
+        if set then
+            for _, player in ipairs(set.players) do player.loop = isOn(firsts[player.name].video_loop) end
+            set:update()
+        end
+        Player.drawScreens(set, screens)
     end)
     if not ok then
-        MGE.say("preview stopped: " .. tostring(ended))
+        MGE.say("video stopped: " .. tostring(err))
         Video.close()
-    elseif ended and MGE.EditorRows then
-        MGE.EditorRows.refreshProperties()
+        preview = { key = key } -- not tried again until which are on changes
     end
 end
 

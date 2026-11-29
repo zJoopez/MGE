@@ -167,8 +167,8 @@ A box in the atmo can show a video, with sound, for players running **Atmo Play*
 1. **Convert** (on your PC, needs ffmpeg: `winget install Gyan.FFmpeg`): drag a video file onto
    `data/script/mge/tools/video_convert.cmd` and answer its questions. It lands in `Toribash/custom/<name>/`.
 2. **Add a screen:** on the Atmo list's **Video** tab, **Add screen** and pick the video: a box in its shape
-   appears facing you. Or select a box you have and give it one with **Selected**. **Loop** repeats it,
-   **Preview** plays it in the editor.
+   appears facing you. Or select a box you have and give it one with **Video**. It plays right away, here and
+   in game: **On** (the default) / off, **Loop** repeats it, **Sound** picks the one video heard.
 3. **Save** as usual: the video stays in `custom/<name>/`, so saving stays quick.
 4. **Share:** **World → Export → Video mod** writes `modmaker/exp_<name>_video.tbm` with the videos packed in,
    the one file others need.
@@ -177,8 +177,8 @@ A box in the atmo can show a video, with sound, for players running **Atmo Play*
   in the video's shape (4:3: 6.4 and 4.8; 16:9: 6.4 and 3.6).
 - Screens can show different videos. Screens with the same one play in step and cost little more than one;
   each **different** video costs its own frame time, so keep those to a few.
-- Players press Play in Atmo Play's window, for all of them. Only one video is heard (**Sound** on the Video
-  tab): the game's music player plays one track.
+- Videos play when the mod loads; players can turn all of them off in Atmo Play's window. Only one is heard:
+  the game's music player plays one track.
 - Size and speed: the default (192 pixels high, gray) is about 3.5 MB a minute for black and white footage.
   Up to 360 high keeps every frame; 720 costs a lot of fps. Color uses 256 colors a texture by default (a third
   of full color's size, loading 2.4x faster); `-Colors 0` keeps full color. Fewer frames per second (asked, or

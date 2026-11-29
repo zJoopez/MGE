@@ -1,4 +1,4 @@
--- The Atmo list's Video tab, on the selection: Add screen, the boxes' video, its Loop and Sound, Preview
+-- The Atmo list's Video tab, on the selection: Add screen, the boxes' video, its On / Loop and Sound
 -- (utils/video.lua). Undo steps without reloads
 local Rows = MGE.EditorRows
 local ModData = MGE.ModData
@@ -57,16 +57,20 @@ local function buildPick(holder, boxes)
         function() if any then videoEdited(Video.detach(boxes)) end end, "No video (remove)")
 end
 
----Loop and Sound of the videos the selected screens show
+---On / off, Loop and Sound of the videos the selected screens show
 ---@param holder UIElement
 ---@param boxes FileParserEnvObj[]
 ---@param names string[]
 local function buildSettings(holder, boxes, names)
-    local loop = true
-    for _, name in ipairs(names) do loop = loop and Video.loops(name) end
-    Rows.createToggleButtonRow("Repeat", holder, {
+    local on, loop = true, true
+    for _, name in ipairs(names) do
+        on = on and Video.isPlaying(name)
+        loop = loop and Video.loops(name)
+    end
+    Rows.createToggleButtonRow("Playback", holder, {
+        { label = "On", active = on, onClick = function() videoEdited(Video.setPlaying(boxes, not on)) end },
         { label = "Loop", active = loop, onClick = function() videoEdited(Video.setLoop(boxes, not loop)) end },
-    }, "The video starts over at its end, on all its\nscreens. Players can change it in Atmo Play.")
+    }, "On: plays from the start (here and in game);\noff: the screen stays black. Loop: starts over at\nits end. For all its screens.")
     if #names == 1 then
         local name = names[1]
         Rows.createToggleButtonRow("Sound", holder, {
@@ -74,21 +78,6 @@ local function buildSettings(holder, boxes, names)
                 onClick = function() videoEdited(Video.setSound(name)) end },
         }, "One video of the mod is heard: the game\nplays one track at a time.")
     end
-end
-
----@param holder UIElement
----@param boxes FileParserEnvObj[]
-local function buildPreview(holder, boxes)
-    local state = Video.previewState()
-    local items = {}
-    for i, choice in ipairs({ { "Play", "playing" }, { "Pause", "paused" }, { "Stop", "stopped" } }) do
-        items[i] = { label = choice[1], active = state == choice[2], onClick = function()
-            Video.preview(choice[2], boxes)
-            Rows.refreshProperties()
-        end }
-    end
-    Rows.createToggleButtonRow("Preview", holder, items,
-        "Play adds the selected screens' videos to the\npreview; Stop ends it. Sound: the game's music\nplayer.")
 end
 
 ---@param holder UIElement
@@ -105,7 +94,6 @@ local function buildVideo(holder, selected)
     if #boxes > 0 then buildPick(holder, boxes) end
     local names = Video.names(boxes)
     if #names > 0 then buildSettings(holder, boxes, names) end
-    if #names > 0 or Video.previewState() ~= "stopped" then buildPreview(holder, boxes) end
     if #boxes == 0 then Rows.createNote(holder, "Add a screen, or select one") end
     local all = Video.names()
     if #all > 1 then Rows.createNote(holder, string.format("%d videos, sound: %s", #all, Video.soundName())) end

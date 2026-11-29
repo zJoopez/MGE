@@ -645,7 +645,7 @@ run("max draws: 1000 by default, a limit saved, read back and passed to the draw
     T.eq(seen, 500, "the drawer gets it")
 end)
 
-run("video: a mod with a screen and video opens a player, draws, plays from the window's calls, cleans up", function(game)
+run("video: on videos play from the load; the player's Video off loads nothing, screens black", function(game)
     local Format = ATMOPLAY.Format
     local lines = { "env_obj 1", "    shape box", "    flag 8", "", Format.headerLine({ mode = Format.DRAW_MODE }) }
     for _, line in ipairs({ "env_obj screen", "shape box", "pos 0 6 3", "sides 6.4 0.2 4.8", "video clip" }) do
@@ -672,22 +672,35 @@ run("video: a mod with a screen and video opens a player, draws, plays from the 
     draw_box_m = function(_, _, _, _, _, _, _, texture)
         if texture then drawn = drawn + 1 end -- not the black backs
     end
+    local blacks = 0
+    draw_box_m = function(_, _, _, _, _, _, _, texture)
+        if texture then drawn = drawn + 1 else blacks = blacks + 1 end
+    end
     local ok, err = pcall(function()
         local Runtime = startRuntime()
-        T.eq(Runtime.videoState(), nil)
         game.lm("tv.tbm")
-        T.eq(Runtime.videoState(), "stopped")
-        game.fire("draw3d")
-        T.eq(drawn, 1, "the screen shows the first frame")
-        Runtime.setVideo("playing")
-        T.eq(Runtime.videoState(), "playing")
+        local video = Runtime.state.loaded.video
+        T.eq(video:state(), "playing", "plays from the load")
         T.ok(commands[1]:match("^music play data/script/.*video/clip%.ogg$"), commands[1])
-        Runtime.setVideo("stopped")
-        game.lm("plain.tbm")
-        T.eq(Runtime.videoState(), nil)
+        game.fire("draw3d")
+        T.eq(drawn, 1, "the screen shows it")
+        Runtime.setVideo(false)
+        T.eq(Runtime.state.loaded.video, nil, "the player's off")
         T.eq(commands[#commands], "music stop")
         T.eq(loaded, 0, "textures freed")
+        drawn, blacks = 0, 0
+        game.fire("draw3d")
+        T.eq(drawn .. " " .. blacks, "0 1", "a black screen")
+        T.ok((game.files[Runtime.settingsPath()] or ""):find("video off", 1, true) ~= nil, "kept")
+        game.lm("plain.tbm")
+        game.lm("tv.tbm")
+        T.eq(Runtime.state.loaded.video, nil, "stays off")
+        Runtime.setVideo(true)
+        T.eq(Runtime.state.loaded.video:state(), "playing", "on again: from the start")
+        game.lm("plain.tbm")
+        T.eq(loaded, 0, "textures freed on leaving")
     end)
+    ATMOPLAY.Runtime.settings.video = true -- the next tests' default
     io.open, os.clock_real = realOpen, realClock
     for _, name in ipairs(names) do rawset(_G, name, saved[name]) end
     assert(ok, err)
@@ -782,5 +795,33 @@ run("video timing (dev): starts, reports after 5 s of playing, stops", function(
         T.eq(game.hooks["draw2d/atmoplay_video_time"], nil)
     end)
     os.clock_real = clockWas
+    assert(ok, err)
+end)
+
+run("video: a screen the maker turned off stays black, the others play", function(game)
+    local Format = ATMOPLAY.Format
+    local lines = { "env_obj 1", "    shape box", "    flag 8", "", Format.headerLine({ mode = Format.DRAW_MODE }) }
+    for _, line in ipairs({ "env_obj screen", "shape box", "pos 0 6 3", "sides 6.4 0.2 4.8", "video clip",
+        "video_off 1" }) do
+        lines[#lines + 1] = Format.ATMO_PREFIX .. line
+    end
+    for _, line in ipairs({ "#atmovideo 2 name=clip fps=10 frames=1 per=4 x", "#vf", "#v abc", "#atmovideo end" }) do
+        lines[#lines + 1] = line
+    end
+    game.files["../data/mod/tv.tbm"] = table.concat(lines, "\n")
+    local names = { "run_cmd", "load_texture", "unload_texture", "set_color", "draw_box_m" }
+    local saved, loads, blacks = {}, 0, 0
+    for _, name in ipairs(names) do saved[name] = rawget(_G, name) end
+    run_cmd, unload_texture, set_color = function() end, function() end, function() end
+    load_texture = function() loads = loads + 1 return 1 end
+    draw_box_m = function(_, _, _, _, _, _, _, texture) if not texture then blacks = blacks + 1 end end
+    local ok, err = pcall(function()
+        local Runtime = startRuntime()
+        game.lm("tv.tbm")
+        T.eq(Runtime.state.loaded.video, nil, "nothing to play")
+        game.fire("draw3d")
+        T.eq(loads .. " " .. blacks, "0 1", "black, nothing loaded")
+    end)
+    for _, name in ipairs(names) do rawset(_G, name, saved[name]) end
     assert(ok, err)
 end)

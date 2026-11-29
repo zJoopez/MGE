@@ -250,7 +250,7 @@ T.test("video: several videos play together, one heard, screens of one share its
         local set, errors = Video.newSet(screens, { clip = block("\n"), two = two })
         T.eq(#set.players, 2)
         T.eq(#errors, 1, "the missing one")
-        T.eq(set:loop(), nil, "they differ")
+        T.eq(set.players[2].loop, true, "the mod's loop")
         local drawn = {}
         for i, s in ipairs(screens) do
             drawn[i] = { video = s.video, pos = { 0, 0, 0 }, size = { 1, 1, 1 },
@@ -272,8 +272,7 @@ T.test("video: several videos play together, one heard, screens of one share its
         T.eq(set:update(), false, "one still plays")
         T.eq(set.players[1].state, "stopped")
         T.eq(set.players[2].state, "playing")
-        set:setLoop(false)
-        T.eq(set:loop(), false)
+        set.players[2].loop = false
         game.now = game.now + 1
         T.eq(set:update(), true)
         set:close()
@@ -491,3 +490,15 @@ T.test("video: blocks found a chunk at a time, whatever the chunk splits", funct
     end
 end)
 
+T.test("video: screens turned off get no player", function()
+    withGame(function()
+        local two = block("\n"):gsub("name=clip", "name=two")
+        local set = assert(Video.newSet({ { video = "clip", off = true }, { video = "two" } },
+            { clip = block("\n"), two = two }))
+        T.eq(#set.players, 1)
+        T.eq(set.players[1].name, "two")
+        T.eq(set.players[1].silent, false, "the one heard: the first on")
+        set:close()
+        T.eq(Video.newSet({ { video = "clip", off = true } }, { clip = block("\n") }), nil)
+    end)
+end)

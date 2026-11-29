@@ -201,15 +201,13 @@ T.test("video: a new screen has the video's shape and faces the camera", functio
     end)
 end)
 
-T.test("video: preview plays the selected screens' videos, on every screen showing them", function()
+T.test("video: MGE plays the videos that are on, from the start; off ones black", function()
     with(function(objects, convert)
         convert("clip")
         convert("two")
         local a, b = objects[1], objects[2]
-        Video.attach({ a }, "clip")
-        Video.attach({ b }, "two")
         local names = { "load_texture", "unload_texture", "run_cmd", "set_color", "draw_box_m" }
-        local saved, commands, drawn, loads = {}, {}, 0, {}
+        local saved, commands, drawn, blacks, loads = {}, {}, 0, 0, {}
         for _, name in ipairs(names) do saved[name] = rawget(_G, name) end
         local clockWas, source = os.clock_real, MGE.sourcePath
         os.clock_real = function() return 1 end
@@ -218,37 +216,33 @@ T.test("video: preview plays the selected screens' videos, on every screen showi
         unload_texture, set_color = function() end, function() end
         run_cmd = function(c) commands[#commands + 1] = c end
         draw_box_m = function(_, _, _, _, _, _, _, texture)
-            if texture then drawn = drawn + 1 end -- not the black backs
+            if texture then drawn = drawn + 1 else blacks = blacks + 1 end
+        end
+        local function frame()
+            drawn, blacks = 0, 0
+            Video.draw()
+            return drawn, blacks
         end
         local ok, err = pcall(function()
-            Video.preview("playing", {})
-            T.eq(Video.previewState(), "stopped", "nothing selected")
-            Video.preview("playing", { b })
-            T.eq(Video.previewState(), "playing")
-            T.eq(commands[1], "music play custom/two/audio.ogg", "alone: its own sound")
-            Video.draw()
-            T.eq(drawn, 1, "only the previewed video's screen")
-            T.eq(loads[1], "../../custom/two/f00001.png")
-            Video.preview("playing", { a, b })
-            T.eq(commands[#commands], "music play custom/clip/audio.ogg", "the mod's sound when selected")
-            Video.draw() -- one video loads a drawn frame: the second's next
-            drawn = 0
-            Video.draw()
-            T.eq(drawn, 2)
-            Video.preview("stopped")
-            Video.preview("playing", { b })
-            Video.preview("playing", { a })
-            Video.draw()
-            drawn = 0
-            Video.draw()
-            T.eq(drawn, 2, "Play adds: both play")
-            Video.preview("playing", {})
-            T.eq(Video.previewState(), "playing")
-            Video.preview("paused", {})
-            T.eq(Video.previewState(), "paused")
+            Video.attach({ a }, "clip")
+            Video.attach({ b }, "two")
+            frame()
+            frame() -- one video loads a drawn frame
+            local pictures = frame()
+            T.eq(pictures, 2, "both play")
+            T.eq(commands[1], "music play custom/clip/audio.ogg", "the first screen's heard")
+            Video.setPlaying({ a }, false)
+            frame()
+            local _, black = frame()
+            T.eq(commands[#commands - 1], "music stop", "started again without it")
+            T.eq(commands[#commands], "music play custom/two/audio.ogg", "the first on is heard")
+            T.ok(black >= 1, "off: black")
+            Video.setPlaying({ b }, false)
+            local shown
+            shown, black = frame()
+            T.eq(shown, 0)
+            T.ok(black >= 2, "all black")
             Video.detach({ a, b })
-            Video.draw()
-            T.eq(Video.previewState(), "stopped", "no screen left")
         end)
         Video.close()
         os.clock_real, MGE.sourcePath = clockWas, source
@@ -256,7 +250,6 @@ T.test("video: preview plays the selected screens' videos, on every screen showi
         assert(ok, err)
     end)
 end)
-
 T.test("video: too big for a mod isn't packed (it crashes the game)", function()
     with(function(objects, convert)
         convert("big")
@@ -287,5 +280,21 @@ T.test("video: an older unpacked conversion isn't taken", function()
         files["custom/clip/info.txt"] = "atmovideo 1\nfps 15\nframes 2\nframe 4 4\ntexture 4 16\n"
         T.eq(Video.folderInfo("clip"), nil)
         T.ok(not Video.pack("clip"))
+    end)
+end)
+
+T.test("video: on / off is set per video for all its screens, and taken by new screens of it", function()
+    with(function(objects)
+        local a, b = objects[1], objects[2]
+        Video.attach({ a }, "clip")
+        T.ok(Video.isPlaying("clip"), "on by default")
+        T.ok(Video.setPlaying({ a }, false))
+        T.ok(not Video.isPlaying("clip"))
+        Video.attach({ b }, "clip")
+        T.eq(b.props.video_off, "1", "a new screen of it")
+        T.ok(Atmo.text({ objects = objects }):find("video_off 1", 1, true) ~= nil)
+        T.ok(Video.setPlaying({ b }, true))
+        T.eq(a.props.video_off, nil, "shared, and no line when on")
+        Video.detach({ a, b })
     end)
 end)

@@ -33,8 +33,8 @@ which opens it again:
   Used from the next fight; replays pause the same props at the same frames.
 - **Max draws**: at most 5000 / 1000 (default) / 500 atmo shapes a frame, the nearest. Lower keeps big
   maps' fps steady; low graphics settings can show more.
-- **Video**: Play / Pause / Stop for a mod with video screens, all together; **Loop** repeats them (starts as
-  the map maker set it; neither lit when they differ). Sound uses the game's music player, so it replaces your music and needs music volume above 0
+- **Video**: On (default), a mod's video screens play from when it loads, as its maker set them (which, looping,
+  the one heard). Off: none play or load, the screens stay black. Sound uses the game's music player, so it replaces your music and needs music volume above 0
   (`/music volume 64`). Keep the `atmoplay/video` folder: frames are written there while it plays.
 - **Quit Atmo Play**: stops it and gives you your own atmo back.
 

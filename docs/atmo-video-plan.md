@@ -195,6 +195,10 @@ Not checked in game: `/lm` of such a mod (`mge_tests/video_load-video.tbm`).
 
   256 colors (no dithering) looked alike at a 2D thumbnail's scale: the converter's color default (user), `-Colors 0`
   for full color; it also asks for fps.
+- **On / off** (user, 2026-11-29, simpler than Play/Pause/Stop + Autoplay): MGE sets each video on (default) or
+  off (`video_off 1`), plus loop and sound; on videos play from the start, in MGE all the time. Atmo Play has one
+  player setting, Video on/off (`video` in atmoplay.cfg): off loads nothing, screens black. Saving keeps MGE's
+  playback (it restarts on a mod switch or when which videos are on changes).
 - Next items: match-frame timing, start hitch (may be gone), "In mod" switch, 4 frames a
   texture.
 

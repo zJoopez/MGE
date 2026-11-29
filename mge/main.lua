@@ -613,6 +613,7 @@ add_hook("match_begin", MGE.hookname, function()
     if MGE.Align then MGE.Align.drop() end -- its objects are gone
     if switchedMod then
         set_camera_mode(0)
+        MGE.Video.close() -- another mod: its videos start from the beginning (saving keeps them playing)
         MGE.Playable.loadedKey = nil
         -- a real mod file: the data belongs to it now, with its atmo
         if not isSaveOutput(MGE.modPath) then

@@ -75,9 +75,10 @@ end
 ---------------------------------------------------------------------------------------------------- settings
 
 -- atmoplay.cfg next to atmoplay.lua, "key value" lines: flight simple|shapes|full, ghosts on|off,
--- farprops move|pause, maxdraws N, ui on|off (window open at start), uipos X Y, replaycache N (the player's
+-- farprops move|pause, maxdraws N, video on|off, ui on|off (window open at start), uipos X Y, replaycache N (the player's
 -- value while Atmo Play has it off: given back on the next start if the game closed first)
 Runtime.settings = { flight = Dynamics.DEFAULT_LEVEL, ghosts = true, pauseFar = false, maxDraws = 1000, ui = true,
+    video = true,
     uiPos = nil, cacheBefore = nil }
 
 ---@return string data/script path
@@ -91,6 +92,7 @@ function Runtime.loadSettings()
         if key == "flight" then Runtime.settings.flight = Dynamics.level(value) end
         if key == "ghosts" and (value == "on" or value == "off") then Runtime.settings.ghosts = value == "on" end
         if key == "ui" and (value == "on" or value == "off") then Runtime.settings.ui = value == "on" end
+        if key == "video" and (value == "on" or value == "off") then Runtime.settings.video = value == "on" end
         if key == "maxdraws" and tonumber(value) and tonumber(value) >= 1 then
             Runtime.settings.maxDraws = math.floor(tonumber(value))
         end
@@ -109,7 +111,8 @@ function Runtime.saveSettings()
     local lines = { "flight " .. Runtime.settings.flight,
         "ghosts " .. (Runtime.settings.ghosts and "on" or "off"),
         "farprops " .. (Runtime.settings.pauseFar and "pause" or "move"),
-        "maxdraws " .. Runtime.settings.maxDraws, "ui " .. (Runtime.settings.ui and "on" or "off") }
+        "maxdraws " .. Runtime.settings.maxDraws, "video " .. (Runtime.settings.video and "on" or "off"),
+        "ui " .. (Runtime.settings.ui and "on" or "off") }
     local pos = Runtime.settings.uiPos
     if pos then lines[#lines + 1] = string.format("uipos %d %d", pos[1], pos[2]) end
     if Runtime.settings.cacheBefore then lines[#lines + 1] = "replaycache " .. Runtime.settings.cacheBefore end
@@ -237,15 +240,19 @@ local function drawModAtmo(atmoLines, dynamics)
     return drawn, split.screens
 end
 
----The players of the atmo's screens' videos, nil without screens. Loop and sound are the map maker's; the window
----changes loop till the mod changes
+---The players of the screens' videos the map maker turned on, playing from the start (loop and sound are theirs
+---too); nil without such screens or while the player has videos off
 ---@param screens table[]?
 ---@param mods table<string, string|table>? the mod's videos (Video.new)
 ---@return AtmoPlayVideoSet?
 local function openVideo(screens, mods)
-    if not (screens and screens[1]) then return nil end
+    if not (screens and screens[1]) or not Runtime.settings.video then return nil end
     local set, errors = Video.newSet(screens, mods)
     for _, err in ipairs(errors) do say(err) end
+    if set then
+        set:play()
+        Runtime.musicHint()
+    end
     return set
 end
 
@@ -274,7 +281,7 @@ local function loadPlayable(path, raw, videos)
     if Format.isDrawOnly(file.header) then
         local drawn, screens = drawModAtmo(file.atmo)
         return { path = path, name = name, file = file, drawn = drawn, drawOnly = true, screens = screens,
-            video = openVideo(screens, videos) }
+            video = openVideo(screens, videos), videos = videos }
     end
     -- pool objects the world lacks (the file changed since /lm) are left out
     local missing = 0
@@ -309,7 +316,7 @@ local function loadPlayable(path, raw, videos)
     end
     return { path = path, name = name, file = file, colliders = colliders, stats = stats, pool = pool,
         driver = driver, missing = missing, drawn = drawn, dynamics = dynamics, screens = screens,
-        video = openVideo(screens, videos) }
+        video = openVideo(screens, videos), videos = videos }
 end
 
 ---Cached replays misplace teleported dynamic objects: a mod with props has the replay cache off while it's loaded
@@ -533,6 +540,9 @@ local function onDraw3d()
         end
     end
     local loaded = state.loaded
+    if loaded and loaded.screens and loaded.screens[1] and not loaded.video and not Runtime.mgeRunning() then
+        Video.drawScreens(nil, loaded.screens) -- videos off: black screens
+    end
     if loaded and loaded.video and not Runtime.mgeRunning() then
         local video = loaded.video
         local isSeen = view and function(screen)
@@ -578,45 +588,24 @@ function Runtime.setFlight(level)
     if loaded and loaded.dynamics then Dynamics.setLevel(loaded.dynamics, level) end
 end
 
----@return "stopped"|"playing"|"paused"|nil state nil without a video
-function Runtime.videoState()
-    local video = state.loaded and state.loaded.video
-    if not video then return nil end
-    return video:state()
+---Says how to hear a video when the game's music is muted
+function Runtime.musicHint()
+    if not get_option then return end
+    local got, volume = pcall(get_option, "musicvolume")
+    if got and tonumber(volume) == 0 then say("music volume is 0: /music volume 64 for the video's sound") end
 end
 
----@return boolean? loop nil without a video, or when the videos differ
-function Runtime.videoLoop()
-    local video = state.loaded and state.loaded.video
-    if not video then return nil end
-    return video:loop()
-end
-
----@param on boolean
-function Runtime.setVideoLoop(on)
-    local video = state.loaded and state.loaded.video
-    if not video then
-        say("this mod has no video")
-        return
+---Videos on or off (the player's): off stops them and loads nothing, on starts them from the beginning
+function Runtime.setVideo(on)
+    Runtime.settings.video = on and true or false
+    Runtime.saveSettings()
+    local loaded = state.loaded
+    if not loaded then return end
+    if loaded.video then
+        pcall(loaded.video.close, loaded.video)
+        loaded.video = nil
     end
-    video:setLoop(on)
-end
-
----Plays, pauses or stops the loaded mod's videos
----@param wanted "playing"|"paused"|"stopped"
-function Runtime.setVideo(wanted)
-    local video = state.loaded and state.loaded.video
-    if not video then
-        say("this mod has no video")
-        return
-    end
-    local call = wanted == "playing" and video.play or wanted == "paused" and video.pause or video.stop
-    local ok, err = pcall(call, video)
-    if not ok then say("video: " .. tostring(err)) end
-    if ok and wanted == "playing" and get_option then
-        local got, volume = pcall(get_option, "musicvolume")
-        if got and tonumber(volume) == 0 then say("music volume is 0: /music volume 64 for sound") end
-    end
+    if on then loaded.video = openVideo(loaded.screens, loaded.videos) end
 end
 
 ---Ghosts; off frees the predictions at once

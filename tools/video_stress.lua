@@ -40,7 +40,7 @@ local function quit()
     remove_hooks(HOOKS)
     if ATMOPLAY then
         ATMOPLAY.Video.measure = nil
-        if ATMOPLAY.Runtime.videoState() then ATMOPLAY.Runtime.setVideo("stopped") end
+
     end
     VIDEO_STRESS = nil
 end
@@ -76,8 +76,7 @@ local function step()
             say("%s: no video loaded, skipped", name)
             return following()
         end
-        Runtime.setVideoLoop(true)
-        Runtime.setVideo("playing")
+        for _, player in ipairs(loaded.video.players) do player.loop = true end
         run.phase, run.since = "warm", clock()
     elseif run.phase == "warm" and now - run.since >= WARM then
         run.phase, run.since, run.last, run.frames, run.worst, run.shown = "measure", now, nil, 0, 0, 0
@@ -97,7 +96,6 @@ local function step()
         if now - run.since >= MEASURE then
             ATMOPLAY.Video.measure = nil
             report(now - run.since)
-            Runtime.setVideo("stopped")
             following()
         end
     end
