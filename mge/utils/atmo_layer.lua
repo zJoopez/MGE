@@ -381,16 +381,15 @@ end
 ---A selected ghost as the drag in progress (AtmoLayer.live) leaves it: the moveBy / rotateBy / scaleBy
 ---math done on the cached ghost, not on copied lines (which stuttered with thousands selected)
 ---@param g AtmoGhost
----@param live table AtmoLayer.live
+---@param live table AtmoLayer.live (moves: an offset per object, instead of move)
+---@param obj FileParserEnvObj? for live.moves
 ---@return AtmoGhost
-function AtmoLayer.liveGhost(g, live)
+function AtmoLayer.liveGhost(g, live, obj)
     -- plain numbers: runs for every selected object each frame
     local x, y, z = g.pos[1], g.pos[2], g.pos[3]
     local frame, sides, radius = g.frame, g.sides, g.radius
-    if live.move then
-        local m = live.move
-        x, y, z = x + m[1], y + m[2], z + m[3]
-    end
+    local m = live.move or (live.moves and obj and live.moves[obj])
+    if m then x, y, z = x + m[1], y + m[2], z + m[3] end
     local inPlace = MGE.Transforms.inPlace
     if live.rotation then
         local c, r = live.pivot, live.rotation
@@ -447,6 +446,9 @@ function AtmoLayer.liveCopies()
         copies[obj] = { kind = obj.kind, id = obj.id, props = ModData.copy(obj.props), selected = true }
     end
     if live.move then AtmoLayer.moveBy(list, live.move, copies) end
+    for obj, offset in pairs(live.moves or {}) do
+        if copies[obj] then AtmoLayer.moveBy({ obj }, offset, copies) end
+    end
     if live.rotation then AtmoLayer.rotateBy(list, live.rotation, live.pivot, copies) end
     if live.scale then AtmoLayer.scaleBy(list, live.scale, live.pivot, live.frame, copies) end
     return copies

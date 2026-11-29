@@ -1,4 +1,4 @@
--- Core tab: Pos, Rot, Scale, Color, Mass, Shape, Visible. On the Atmo list the
+-- Core tab: Pos, Rot, Scale, Color, Mass, Shape, Visible, Align. On the Atmo list the
 -- same rows edit atmo lines only; Mass and Visible act in Atmo Play (the game's atmo ignores them)
 local Rows = MGE.EditorRows
 local ModData = MGE.ModData
@@ -232,11 +232,21 @@ local function buildCoreRest(holder, selected)
     buildLooks(holder, selected)
 end
 
+---Align: picks an object, then the Align overlay (ui/align_overlay.lua)
+---@param holder UIElement
+local function buildAlign(holder)
+    Rows.begin()
+    Rows.createToggleButtonRow("Align", holder, { { label = "Align to object", active = MGE.Align and MGE.Align.picking,
+        onClick = function() MGE.Align.pick() end } }, "Click, then click an object in the world:\na panel lines the selection up " ..
+        "with it,\npreviewed. Each or Group.")
+end
+
 ---@type EditorPanelModule
 return {
     blocks = {
         { name = "measured", build = buildMeasuredRows, panel = "core", row = 0, rows = 3 },
         { name = "coreProps", build = buildCoreRest, panel = "core", row = 3, rows = 4 },
+        { name = "align", build = buildAlign, panel = "core", row = 7, rows = 1 },
     },
     inputs = { rebuilt = { "position", "angle", "size", "color", "coreProps" } },
 }

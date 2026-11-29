@@ -312,7 +312,7 @@ local function collectAtmo(full, plain, most)
         local g = ghosts[i] or nil
         if g and moved then g = moved(i, g) end
         local selected = atmoObj.selected and not plain
-        if g and live and selected then g = AtmoLayer.liveGhost(g, live) end
+        if g and live and selected then g = AtmoLayer.liveGhost(g, live, atmoObj) end
         if g then
             if selected then
                 if onScreen(g) then
@@ -548,7 +548,8 @@ add_hook("draw3d", MGE.hookname, function()
         local boxes, anchors
         if Highlight.preview then boxes, anchors = Highlight.preview() end
         if Highlight.placement then Highlight.placement() end -- map placement, on any list
-        if not Main.window.displayed then
+        -- the Align view hides the window but shows the editing scene
+        if not Main.window.displayed and not (MGE.Align and MGE.Align.active) then
             -- window hidden (F1): the atmo as in game. The placement view draws alone
             if not MGE.isPlacing() then drawAtmo(true, true) end
             return

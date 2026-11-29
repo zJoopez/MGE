@@ -46,6 +46,7 @@ local SHORTCUTS = table.concat({
     "Wheel over a number field: + / - the step, Shift: the Shift step (one undo step a scroll)",
     "Alt + Q / W / E: Move / Rotate / Scale gizmo on / off",
     "Ctrl while dragging the gizmo: snap to the steps, Ctrl + Shift: the Shift step",
+    "Shift while dragging Move: stop against other objects",
     "Drag (off the gizmo) / wheel: orbit / zoom camera",
     "Shift + drag: box select what shows, Ctrl + Shift + drag: everything inside",
 }, "\n")
@@ -58,7 +59,7 @@ local ROW_H = Widgets.ROW_H
 local ROW_GAP = px(4)
 local SETTING_H = ROW_H + ROW_GAP
 local SECTION_H = px(26) -- section heading
-local CHOICE_ROWS = 6 -- UI size, Camera follow, Max draws, Detail, Ghosts, Distant
+local CHOICE_ROWS = 7 -- UI size, Camera follow, Max draws, Snap, Detail, Ghosts, Distant
 local SHORTCUTS_H = SECTION_H + px(4)
 local CLOSE_H = Widgets.ROW_H
 local LABEL_W = px(150)
@@ -255,6 +256,9 @@ do
 end
 
 addNumberSection("Snapping", SNAP_STEPS, SNAP_INFO)
+addChoiceRow("Objects", "Align and Shift-drag snapping.\nEach: every selected object by itself.\n" ..
+    "Group: the selection keeps its layout.", { { label = "Each", value = true }, { label = "Group", value = false } },
+    function() return Config.snapEach end, function(v) Config.snapEach = v end)
 addHelpHeading(y, "Dynamic atmo", "Playable atmo options.\nAllows disabling features to handle more dynamic atmos")
 y = y + SECTION_H
 do

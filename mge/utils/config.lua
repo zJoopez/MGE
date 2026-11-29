@@ -13,6 +13,9 @@ Config.wheelStep = 0.5
 Config.wheelFineStep = 0.05
 ---@type number
 Config.rotateStep = 15
+-- Align and Shift-drag snapping: each selected object by itself (else the selection as one)
+---@type boolean
+Config.snapEach = true
 
 ---@class MgeConfigEntry
 ---@field key string
@@ -53,6 +56,9 @@ Config.ENTRIES = {
         get = function() return MGE.Playable.ghosts end, set = function(v) MGE.Playable.setGhosts(v) end },
     { key = "propPauseFar", kind = "boolean",
         get = function() return MGE.Playable.pauseFar end, set = function(v) MGE.Playable.setPauseFar(v) end },
+    -- Align and Shift-drag snapping: every selected object by itself, or the selection as one
+    { key = "snapEach", kind = "boolean",
+        get = function() return Config.snapEach end, set = function(v) Config.snapEach = v --[[@as boolean]] end },
     -- the Players list's Mirror: applied before the UI loads, so ui/part_list.lua reads it from Config.values
     { key = "partsMirror", kind = "boolean",
         get = function() return MGE.PartList and MGE.PartList.mirror end,

@@ -772,16 +772,31 @@ local function linkPick()
     return slot and MGE.Joints and MGE.Joints.worldPick and slot or nil
 end
 
----@type { done: fun(obj: FileParserEnvObj), ended: fun()? }? a one-shot pick (color picker): the next
+---@type { done: fun(obj: FileParserEnvObj), ended: fun()?, atmo: boolean? }? a one-shot pick (color, align): the next
 ---click's object goes to done instead of selecting; nothing cancels. ended runs either way
 WorldSelect.picking = nil
 
 ---Starts a one-shot pick, replacing one in progress
 ---@param done fun(obj: FileParserEnvObj)
 ---@param ended fun()? after done, or when cancelled
-function WorldSelect.startPick(done, ended)
+---@param atmo boolean? atmo objects can be picked too
+function WorldSelect.startPick(done, ended, atmo)
     WorldSelect.cancelPick()
-    WorldSelect.picking = { done = done, ended = ended }
+    WorldSelect.picking = { done = done, ended = ended, atmo = atmo }
+end
+
+---What a one-shot pick takes at a screen point: an object, or with atmo the nearer of it and a ghost
+---@param x number
+---@param y number
+---@param atmo boolean?
+---@return FileParserEnvObj?
+local function pickTarget(x, y, atmo)
+    local obj, objT = WorldSelect.pick(x, y)
+    if atmo then
+        local ghost, ghostT = WorldSelect.pickAtmo(x, y)
+        if ghost and (not obj or ghostT < objT) then return ghost end
+    end
+    return obj
 end
 
 ---Ends a pick in progress without picking (Esc, its button)
@@ -944,7 +959,7 @@ add_hook("draw3d", HOOK_SET, function()
         -- One-shot pick: objects only
         local ok, kind, hit
         if picking then
-            ok, hit = pcall(WorldSelect.pick, pendingHover.x, pendingHover.y)
+            ok, hit = pcall(pickTarget, pendingHover.x, pendingHover.y, picking.atmo)
             kind = hit and "object"
         else
             ok, kind, hit = pcall(WorldSelect.pickAny, pendingHover.x, pendingHover.y)
@@ -957,7 +972,7 @@ add_hook("draw3d", HOOK_SET, function()
     pendingClick = nil
     if picking then
         WorldSelect.picking, WorldSelect.hover = nil, nil
-        local ok, obj = pcall(WorldSelect.pick, click.x, click.y)
+        local ok, obj = pcall(pickTarget, click.x, click.y, picking.atmo)
         if ok and obj then
             local done, err = pcall(picking.done, obj)
             if not done then MGE.say("pick error: " .. tostring(err)) end

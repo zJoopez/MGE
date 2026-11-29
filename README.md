@@ -21,7 +21,7 @@ The window has five lists, each with its own tabs.
 
 | List | Tabs |
 |---|---|
-| **Objects** | **Core**: position, rotation, scale, color, mass, shape, visibility. **Advanced**: friction, bounce, hardness, flags, model, reindexing ids, To atmo. **Thrust**: frames, direction, axes. **Generate**: rows, rings and grids of new objects, each piece turned with Rot or the Rotate gizmo. |
+| **Objects** | **Core**: position, rotation, scale, color, mass, shape, visibility, align. **Advanced**: friction, bounce, hardness, flags, model, reindexing ids, To atmo. **Thrust**: frames, direction, axes. **Generate**: rows, rings and grids of new objects, each piece turned with Rot or the Rotate gizmo. |
 | **Atmo** | **Core**: as on Objects, with To objects. **Advanced**: friction, bounce, hardness, flags (as on Objects, for Atmo Play), depth, graphics levels, kept lines. **Generate**: as on Objects. |
 | **Joints** | **Link**: the two objects a joint connects, picked in the list or, with Pick from world on, in the world. **Properties**: position, axis, range, strength, velocity, type. |
 | **Players** | **Player**: start position, rotation, scale and part averages of the selected players, model reset. **Parts**: position, rotation, sides and shape of the selected body parts. **Advanced**: density, friction, bounce, hardness, flag. **Joints**: position, radius, strength, velocity, axis, range of the selected joints. |
@@ -36,6 +36,16 @@ The window has five lists, each with its own tabs.
 - **In place** (the toggle left of the gizmo tools): Rotate and Scale, with the gizmo or the Rot / Scale rows, turn
   and size each object around itself and leave the positions. Off: the selection turns and scales as one group
   around its center. Objects and atmo objects; it stays as you left it (config.cfg).
+- **Shift** while dragging Move: the selection stops flush against other objects; drag past the middle of one
+  and it jumps to its other side. **Each** (default): every selected object stops by itself; **Group** (Settings >
+  Snapping): they keep their layout. Turned objects, spheres and pills stop where their real shapes meet (in a dense pile of them, by the boxes
+  around them). Keep Shift held until you let go.
+- **Align** (Core tab): press **Align to object** and click one; MGE's window hides and a top bar previews the
+  selection lined up with it (drag turns the camera):
+  X / Y / Z, then low to high along it: -Touch (against the reference's low side), Min, Center, Max, Touch (against its high
+  side; Z: on top). The touches take one axis.
+  Each or Group, with a line saying what will happen. Turned objects
+  and round shapes touch where they really meet. Atmo objects too.
 - **Export** saves the selected objects (or a player's model) as an asset. **Import** adds one in
   front of the camera. Assets live in `mge/mge/assets/obj` and `mge/mge/assets/player`, and a few
   examples come with the download.
@@ -153,6 +163,7 @@ each player, in fights, and the game records those moves, so replays need nothin
 |---|---|
 | F1 | Hide / show the window |
 | Alt + Q / W / E | Move / Rotate / Scale tool (press again to turn it off) |
+| Shift while dragging Move | Stop against other objects |
 | Shift + Z / Shift + Y | Undo / redo (50 steps; the selection stays as it is) |
 | Ctrl + Shift + Z / Y | Selection back / forward (Objects, Atmo, and the Players list's part tabs, 50 steps): brings back a selection a misclick replaced |
 | Ctrl + S | Save |

@@ -4,7 +4,7 @@
 -- and doesn't drift (unlike projecting handles and summing mouse deltas).
 -- Works on a GizmoTarget: selected objects, players (utils/players.lua) or joint anchors (Move only).
 -- Drags preview live; release applies once like the editor rows (one undo step). Ctrl snaps to the
--- Config steps (Shift: fine steps / 1 degree)
+-- Config steps (Shift too: fine steps / 1 degree); Shift alone stops a move against other objects
 local GizmoMath = MGE.GizmoMath
 local WorldSelect = MGE.WorldSelect
 local ModData = MGE.ModData
@@ -126,6 +126,15 @@ local function objectTarget(objects)
         restoreLive = function(baseSides)
             AtmoLayer.live = nil
             T.restoreLive(objects, baseSides)
+        end,
+        snapBoxes = function() return T.snapBoxes(objects, hasAtmo) end,
+        previewMoves = function(offsets)
+            T.previewMoves(objects, offsets)
+            if hasAtmo then AtmoLayer.live = { moves = offsets } end
+        end,
+        moveEach = function(offsets)
+            AtmoLayer.live = nil
+            T.moveEach(objects, offsets)
         end,
         moveBy = function(offset)
             AtmoLayer.live = nil
@@ -419,8 +428,25 @@ local function updateDrag(x, y)
     else
         local offset = GizmoMath.dragOffset(drag.handle, drag.center, drag.grab, o, d, step)
         if not offset then return end
+        -- Shift alone: stop against other objects (their boxes). Not Alt: the game hides the cursor with it
+        drag.offsets = nil
+        if get_keyboard_shift() ~= 0 and get_keyboard_ctrl() == 0 and drag.target.snapBoxes then
+            drag.snap = drag.snap or { drag.target.snapBoxes() } -- once per drag
+            local movers, obstacles = drag.snap[1], drag.snap[2]
+            local dirs = GizmoMath.dragDirs(drag.handle)
+            if MGE.Config.snapEach and movers[1] and movers[1].obj then -- Each: every object stops by itself
+                drag.offsets = {}
+                local near = GizmoMath.inTheWay(movers, obstacles, offset, dirs) -- once for all of them
+                local budget = { left = GizmoMath.EXACT_BUDGET }
+                for _, m in ipairs(movers) do
+                    drag.offsets[m.obj] = GizmoMath.pushOut({ m }, near, offset, dirs, budget)
+                end
+            else
+                offset = GizmoMath.pushOut(movers, obstacles, offset, dirs)
+            end
+        end
         drag.offset = offset
-        drag.target.previewMove(offset)
+        if drag.offsets then drag.target.previewMoves(drag.offsets) else drag.target.previewMove(offset) end
     end
 end
 
@@ -489,6 +515,8 @@ function Gizmo.release(x, y)
         if math.abs(f[1] - 1) > 1e-9 or math.abs(f[2] - 1) > 1e-9 or math.abs(f[3] - 1) > 1e-9 then
             target.scaleBy(f)
         end
+    elseif done.offsets then
+        target.moveEach(done.offsets)
     elseif length(done.offset) > 1e-9 then
         target.moveBy(done.offset)
     else

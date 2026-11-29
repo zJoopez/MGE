@@ -126,6 +126,208 @@ function GizmoMath.dragOffset(handle, center, grab, o, d, step)
     return offset
 end
 
+---------------------------------------------------------------- snapping (Shift while moving)
+-- Boxes along the world axes: { min = { x, y, z }, max = { x, y, z }, shape? (utils/contact.lua) }; a mover's
+-- skip: obstacles it ignores. Touching isn't overlapping
+
+local TOUCH = 1e-5
+
+---The shifts t along dir for which box a (moved by offset) overlaps box b, nil when none
+---@return number? from
+---@return number? to
+local function overlapRange(a, b, offset, dir)
+    local from, to = -math.huge, math.huge
+    for i = 1, 3 do
+        local low, high = b.min[i] - (a.max[i] + offset[i]), b.max[i] - (a.min[i] + offset[i])
+        local d = dir[i]
+        if math.abs(d) < 1e-9 then
+            if low >= -TOUCH or high <= TOUCH then return nil end
+        else
+            local t1, t2 = low / d, high / d
+            if t1 > t2 then t1, t2 = t2, t1 end
+            if t1 > from then from = t1 end
+            if t2 < to then to = t2 end
+        end
+    end
+    if to - from <= TOUCH then return nil end
+    return from, to
+end
+
+---@param a { min: number[], max: number[] }
+---@param b { min: number[], max: number[] }
+---@param offset number[]? a's move
+---@return boolean
+function GizmoMath.overlaps(a, b, offset)
+    offset = offset or { 0, 0, 0 }
+    for i = 1, 3 do
+        if b.min[i] - (a.max[i] + offset[i]) >= -TOUCH or b.max[i] - (a.min[i] + offset[i]) <= TOUCH then
+            return false
+        end
+    end
+    return true
+end
+
+-- more mover x obstacle pairs than this in the way: the movers' one box (a frame of a drag stays a few ms)
+local PAIR_LIMIT = 20000
+
+---The obstacles that could be in the way of any mover moved by offset along dirs (for many single movers)
+---@param movers table[]
+---@param obstacles table[]
+---@param offset number[]
+---@param dirs number[][]
+---@return table[]
+function GizmoMath.inTheWay(movers, obstacles, offset, dirs)
+    local hull = GizmoMath.around(movers)
+    local out = {}
+    for _, b in ipairs(obstacles) do
+        for _, dir in ipairs(dirs) do
+            if overlapRange(hull, b, offset, dir) then out[#out + 1] = b break end
+        end
+    end
+    return out
+end
+
+---@param boxes table[]
+---@return table the box around them, ignoring what any of them does
+function GizmoMath.around(boxes)
+    local min, max = { math.huge, math.huge, math.huge }, { -math.huge, -math.huge, -math.huge }
+    local skip = {}
+    for _, b in ipairs(boxes) do
+        for other in pairs(b.skip or {}) do skip[other] = true end
+        for i = 1, 3 do
+            if b.min[i] < min[i] then min[i] = b.min[i] end
+            if b.max[i] > max[i] then max[i] = b.max[i] end
+        end
+    end
+    return { min = min, max = max, skip = skip }
+end
+
+---@param ranges number[][] { from, to } overlaps along a line
+---@return number? from the joined run holding 0 strictly inside, nil when 0 is free
+---@return number? to
+local function runAround0(ranges)
+    table.sort(ranges, function(x, y) return x[1] < y[1] end)
+    local from, to = nil, nil
+    for _, r in ipairs(ranges) do
+        if from and r[1] <= to + TOUCH then
+            if r[2] > to then to = r[2] end
+        else
+            if from and from < -TOUCH and to > TOUCH then break end
+            from, to = r[1], r[2]
+        end
+    end
+    if from and from < -TOUCH and to > TOUCH then return from, to end
+    return nil
+end
+
+-- exact pair tests per frame (all pushOut calls of a drag step): past it the boxes decide
+GizmoMath.EXACT_BUDGET = 300
+
+---The run around 0 of the real shapes, grown outwards: only pairs whose box ranges reach it are tested
+---@param ranges table[] { from, to, a, b } box ranges
+---@param budget { left: integer }
+---@return number|false|nil from false: over budget, nil: 0 is free
+---@return number? to
+local function realRun(ranges, offset, dir, budget)
+    local lo, hi = 0, 0
+    local tested = {}
+    local grew = true
+    while grew do
+        grew = false
+        for i, r in ipairs(ranges) do
+            if not tested[i] and r[1] <= hi + TOUCH and r[2] >= lo - TOUCH then
+                if budget.left <= 0 then return false end
+                budget.left = budget.left - 1
+                tested[i] = true
+                local f, t = MGE.Contact.range(r[3], r[4], offset, dir, r[1], r[2])
+                if f then tested[i] = { f, t } end
+                grew = true
+            end
+        end
+        for i, real in pairs(tested) do
+            if type(real) == "table" then
+                local f, t = real[1], real[2]
+                -- the first must hold 0 strictly; others join the run
+                local holds = (f < -TOUCH and t > TOUCH) or (lo < hi and f <= hi + TOUCH and t >= lo - TOUCH)
+                if holds and (f < lo or t > hi) then
+                    lo, hi = math.min(lo, f), math.max(hi, t)
+                    grew = true
+                end
+            end
+        end
+    end
+    if lo < -TOUCH and hi > TOUCH then return lo, hi end
+    return nil
+end
+
+---The move that takes the movers, moved by offset, out of the obstacles: the shortest shift along one of the
+---directions (over all of them, so it never lands in the next one). offset as it is when nothing overlaps
+---@param movers table[] boxes
+---@param obstacles table[] boxes
+---@param offset number[]
+---@param dirs number[][] unit directions the drag may move along
+---@param budget { left: integer }? exact tests left this frame, shared by one drag step's calls
+---@return number[] offset
+function GizmoMath.pushOut(movers, obstacles, offset, dirs, budget)
+    budget = budget or { left = GizmoMath.EXACT_BUDGET }
+    local best, bestDir = nil, nil
+    if #movers == 0 then return offset end
+    local hull = GizmoMath.around(movers)
+    for _, dir in ipairs(dirs) do
+        local near = {} -- the obstacles in the way of the whole group along dir, at any distance
+        for _, b in ipairs(obstacles) do
+            if overlapRange(hull, b, offset, dir) then near[#near + 1] = b end
+        end
+        local ranges = {}
+        for _, a in ipairs(#movers * #near > PAIR_LIMIT and { hull } or movers) do
+            for _, b in ipairs(near) do
+                if not (a.skip and a.skip[b]) then
+                    local from, to = overlapRange(a, b, offset, dir)
+                    if from then ranges[#ranges + 1] = { from, to, a, b } end
+                end
+            end
+        end
+        local from, to = runAround0(ranges)
+        if from then
+            local realFrom, realTo = realRun(ranges, offset, dir, budget)
+            if realFrom ~= false then from, to = realFrom or nil, realTo end -- false: over budget, the boxes' run
+        end
+        if from then
+            local t = -from < to and from or to
+            if t > -math.huge and t < math.huge and (not best or math.abs(t) < math.abs(best)) then
+                best, bestDir = t, dir
+            end
+        end
+    end
+    if not best then return offset end
+    return { offset[1] + bestDir[1] * best, offset[2] + bestDir[2] * best, offset[3] + bestDir[3] * best }
+end
+
+---Where a, moved by offset and then further along dir, first really touches b: nil when it never does
+---@param a table snap box
+---@param b table snap box
+---@param offset number[]
+---@param dir number[]
+---@return number? t
+function GizmoMath.firstContact(a, b, offset, dir)
+    local from, to = overlapRange(a, b, offset, dir)
+    if not from then return nil end
+    from = MGE.Contact.range(a, b, offset, dir, from, to)
+    return from
+end
+
+---The directions a move handle drags along: an axis handle's, or a plane handle's two world axes
+---@param handle table
+---@return number[][]
+function GizmoMath.dragDirs(handle)
+    if handle.kind == "axis" then return { handle.dir } end
+    local out = {}
+    for k = 1, 3 do
+        if k ~= handle.index then out[#out + 1] = { k == 1 and 1 or 0, k == 2 and 1 or 0, k == 3 and 1 or 0 } end
+    end
+    return out
+end
+
 ---------------------------------------------------------------- rotate rings
 -- A ring per group axis. Face-on enough: the angle is measured on the ring's plane (full turns work).
 -- Nearly edge-on: the mouse moves along the tangent at the grab, one radius of travel = 1 radian

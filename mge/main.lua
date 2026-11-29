@@ -44,6 +44,7 @@
 ---@field BodyParts BodyParts player sections' body / joint blocks, utils/body_parts.lua
 ---@field PartTarget PartTarget the Parts list's gizmo target, utils/part_target.lua
 ---@field GizmoMath GizmoMath utils/gizmo_math.lua
+---@field Contact table utils/contact.lua
 ---@field Highlight table utils/highlight.lua
 ---@field EditorRows EditorRows ui/editor_rows.lua
 ---@field POS_ORIGIN number[] dojo center, set by utils/mod_export.lua
@@ -63,6 +64,7 @@
 ---@field saveOverlayContext table? options for the next name prompt
 ---@field pickerOverlay UIElement? ui/file_picker.lua
 ---@field colorOverlay UIElement? ui/color_picker.lua
+---@field Align Align ui/align_overlay.lua
 ---@field ColorPicker table ui/color_picker.lua
 ---@field Config table utils/config.lua
 ---@field settingsOverlay UIElement? ui/settings_overlay.lua
@@ -111,7 +113,7 @@ end
 ---The map placement view hides the window, but its gizmo and camera keep working
 ---@return boolean
 function MGE.isPlacing()
-    return MGE.MapPlace ~= nil and MGE.MapPlace.active == true
+    return (MGE.MapPlace ~= nil and MGE.MapPlace.active == true) or (MGE.Align ~= nil and MGE.Align.active == true)
 end
 
 -- map converter: pure Lua, needs mat3 / file_handler / mod_export
@@ -156,6 +158,7 @@ loadModule("utils/shape_gen.lua")
 loadModule("utils/body_parts.lua")
 loadModule("utils/players.lua") -- after highlight, history and body_parts
 loadModule("utils/part_target.lua")
+loadModule("utils/contact.lua")
 loadModule("utils/gizmo_math.lua")
 loadModule("utils/gizmo.lua") -- after world_select, highlight and transforms
 MGE.Config.apply() -- saved settings over the modules' defaults
@@ -570,6 +573,7 @@ add_hook("match_begin", MGE.hookname, function()
     MGE.updateSource()
     -- switching between the working copy's two spellings isn't a mod switch
     local switchedMod = path ~= MGE.modPath and not (isSaveOutput(path) and isSaveOutput(MGE.modPath))
+    if MGE.Align then MGE.Align.drop() end -- its objects are gone
     if switchedMod then
         set_camera_mode(0)
         MGE.Playable.loadedKey = nil
@@ -683,6 +687,11 @@ function MGE.closeTopOverlay()
         escFrame = frame
         return true
     end
+    if MGE.Align and MGE.Align.active then
+        MGE.Align.cancel()
+        escFrame = frame
+        return true
+    end
     if MGE.isPlacing() then
         MGE.MapPlace.cancel()
         escFrame = frame
@@ -712,7 +721,8 @@ local function onKeyDown(key)
     local shift, ctrl = get_keyboard_shift() ~= 0, get_keyboard_ctrl() ~= 0
     if get_keyboard_alt() ~= 0 then
         -- also in the placement view (window hidden)
-        if not shift and not ctrl and TOOL_KEYS[key] and (MGE.isPlacing() or MGE.Main.window.displayed) then
+        if not shift and not ctrl and TOOL_KEYS[key] and (MGE.isPlacing() or MGE.Main.window.displayed)
+            and not (MGE.Align and MGE.Align.active) then
             MGE.Gizmo.toggle(TOOL_KEYS[key])
             return 1
         end

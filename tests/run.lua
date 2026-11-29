@@ -17,6 +17,7 @@ local FILES = {
     "test_atmo_layer.lua",
     "test_atmo.lua",
     "test_mat3.lua",
+    "test_align.lua",
     "test_scroll_list.lua",
     "test_mapconv.lua",
     "test_bsp.lua",

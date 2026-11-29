@@ -761,6 +761,192 @@ end
 Transforms.orientationOf = orientationOf
 Transforms.scaleSidesFor = scaleSides
 Transforms.scaleSidesAlong = function(...) return scaleSidesAlong(...) end
+---------------------------------------------------------------------------------------------------- align
+
+local WORLD_AXES = { { 1, 0, 0 }, { 0, 1, 0 }, { 0, 0, 1 } }
+
+---An object's real shape for contact (utils/contact.lua), nil when its box along the world axes is the shape
+---@param obj FileParserEnvObj
+---@return table?
+local function contactShape(obj)
+    local p = positionOf(obj)
+    local sx, sy, sz = sidesOf(obj)
+    local shape, axes = shapeIdOf(obj), getLocalAxes(obj)
+    if shape == SHAPE.SPHERE then return { kind = "round", c = p, a = { 0, 0, 0 }, r = sx } end
+    if shape == SHAPE.CAPSULE then
+        local z = axes[3]
+        return { kind = "round", c = p, a = { z[1] * sy / 2, z[2] * sy / 2, z[3] * sy / 2 }, r = sx }
+    end
+    local aligned = true
+    for i = 1, 3 do
+        local a = axes[i]
+        local big = math.max(math.abs(a[1]), math.abs(a[2]), math.abs(a[3]))
+        if big < 1 - 1e-6 then aligned = false end
+    end
+    if aligned then return nil end
+    return { kind = "box", c = p, axes = axes, half = { sx / 2, sy / 2, sz / 2 } }
+end
+
+---A snap box around the objects, with the real shape when it is one object
+---@param list FileParserEnvObj[]
+---@return table?
+local function boxOf(list)
+    local min, max = groupBounds(list, WORLD_AXES)
+    if min[1] > max[1] then return nil end
+    return { min = min, max = max, shape = #list == 1 and contactShape(list[1]) or nil }
+end
+
+---The move that lines the objects (as one group) up with ref on the chosen axes, by their boxes along the world
+---axes (a turned object's outermost points). Low to high: -touch (outside, against ref's low side), min (low sides
+---line up), center, max, touch (against its high side; Z: on top). The touches on one axis meet the real shapes
+---@param objects FileParserEnvObj[]
+---@param ref FileParserEnvObj
+---@param axes boolean[] x y z
+---@param mode "-touch"|"min"|"center"|"max"|"touch"
+---@return number[]? offset nil when there's nothing to measure
+function Transforms.alignOffset(objects, ref, axes, mode)
+    local min, max = groupBounds(objects, WORLD_AXES)
+    local rmin, rmax = groupBounds({ ref }, WORLD_AXES)
+    if min[1] > max[1] or rmin[1] > rmax[1] then return nil end
+    local offset = { 0, 0, 0 }
+    for i = 1, 3 do
+        if axes[i] then
+            if mode == "min" then
+                offset[i] = rmin[i] - min[i]
+            elseif mode == "max" then
+                offset[i] = rmax[i] - max[i]
+            elseif mode == "center" then
+                offset[i] = (rmin[i] + rmax[i] - min[i] - max[i]) / 2
+            elseif mode == "touch" then
+                offset[i] = rmax[i] - min[i]
+            else
+                offset[i] = rmin[i] - max[i]
+            end
+        end
+    end
+    local lit = (axes[1] and 1 or 0) + (axes[2] and 1 or 0) + (axes[3] and 1 or 0)
+    if (mode == "touch" or mode == "-touch") and lit == 1 then
+        -- from the boxes' flush spot on towards ref: turned and round shapes reach further than their boxes meet
+        local i = axes[1] and 1 or axes[2] and 2 or 3
+        local towards = { 0, 0, 0 }
+        towards[i] = mode == "touch" and -1 or 1
+        local refBox, first = boxOf({ ref }), nil
+        for _, obj in ipairs(objects) do
+            local box = boxOf({ obj })
+            local t = box and MGE.GizmoMath.firstContact(box, refBox, offset, towards)
+            if t and (not first or t < first) then first = t end
+        end
+        if first then offset[i] = offset[i] + towards[i] * first end -- never meeting: the boxes' sides line up
+    end
+    return offset
+end
+
+local SNAP_MOVERS = 64 -- more selected: the group's one box (pairs are tested every frame of a drag)
+
+---Drag snapping's boxes (world axes, as the file has them): the moving ones (each object) and the ones to stop
+---against: every other object (withAtmo: atmo too). A mover ignores what it already overlaps (mover.skip)
+---@param selection FileParserEnvObj[]
+---@param withAtmo boolean?
+---@return table[] movers
+---@return table[] obstacles
+function Transforms.snapBoxes(selection, withAtmo)
+    local movers, selected = {}, {}
+    for _, obj in ipairs(selection) do
+        selected[obj] = true
+        if #selection <= SNAP_MOVERS then
+            local box = boxOf({ obj })
+            if box then
+                box.obj = obj -- per object snapping
+                movers[#movers + 1] = box
+            end
+        end
+    end
+    if #selection > SNAP_MOVERS then movers[1] = boxOf(selection) end
+    local obstacles = {}
+    local function collect(list)
+        for _, obj in ipairs(list or {}) do
+            local box = not selected[obj] and boxOf({ obj })
+            if box then
+                -- per pair: one selected object resting in it mustn't let the others through
+                for _, m in ipairs(movers) do
+                    if MGE.GizmoMath.overlaps(m, box) and MGE.Contact.collides(m, box, { 0, 0, 0 }) then
+                        m.skip = m.skip or {}
+                        m.skip[box] = true
+                    end
+                end
+                obstacles[#obstacles + 1] = box
+            end
+        end
+    end
+    collect(ModData.parsed.env_obj)
+    if withAtmo then collect(ModData.parsed.atmo) end
+    return movers, obstacles
+end
+
+---Align's move per object: each by itself, or (each false) the group's one offset for all
+---@param objects FileParserEnvObj[]
+---@param ref FileParserEnvObj
+---@param axes boolean[]
+---@param mode "min"|"center"|"max"|"touch"
+---@param each boolean
+---@return table<FileParserEnvObj, number[]>
+function Transforms.alignOffsets(objects, ref, axes, mode, each)
+    local out = {}
+    local group = not each and Transforms.alignOffset(objects, ref, axes, mode) or nil
+    for _, obj in ipairs(objects) do
+        out[obj] = (each and Transforms.alignOffset({ obj }, ref, axes, mode)) or group or { 0, 0, 0 }
+    end
+    return out
+end
+
+---Live-only preview of each object moved by its own offset from the file positions
+---@param objects FileParserEnvObj[]
+---@param offsets table<FileParserEnvObj, number[]>
+function Transforms.previewMoves(objects, offsets)
+    for _, v in ipairs(objects) do
+        if inWorld(v) then
+            local p, o = positionOf(v), offsets[v] or { 0, 0, 0 }
+            set_obj_pos(v.id - 1, p[1] + o[1], p[2] + o[2], p[3] + o[3])
+            applyFileRotation(v)
+        end
+    end
+end
+
+---Moves each object by its own offset, a joint between two of them by their average. One undo step
+---@param objects FileParserEnvObj[]
+---@param offsets table<FileParserEnvObj, number[]>
+function Transforms.moveEach(objects, offsets)
+    local byId, moved = {}, false
+    for _, v in ipairs(objects) do
+        local o = offsets[v]
+        if o and (math.abs(o[1]) + math.abs(o[2]) + math.abs(o[3]) > 1e-6) then
+            local p = positionOf(v)
+            local pos = { p[1] + o[1], p[2] + o[2], p[3] + o[3] }
+            if inWorld(v) then set_obj_pos(v.id - 1, pos[1], pos[2], pos[3]) end
+            applyFileRotation(v)
+            writeVectorProperty(v, "pos", pos)
+            moved = true
+        end
+        if v.kind ~= "atmo" then byId[v.id] = o or { 0, 0, 0 } end
+    end
+    if not moved then return end
+    if MGE.Camera.followMoves then MGE.Camera.focus(objects) end
+    local linked = Joints.getLinked(Joints.idSet(worldOnly(objects)))
+    for _, joint in ipairs(linked) do
+        local a, b = byId[joint.obj1], byId[joint.obj2]
+        Joints.transformPos(joint, function(x, y, z)
+            return x + (a[1] + b[1]) / 2, y + (a[2] + b[2]) / 2, z + (a[3] + b[3]) / 2
+        end)
+    end
+    History.commit()
+    if #linked > 0 then MGE.apply() end
+    Transforms.onChanged()
+end
+
+---@param objects FileParserEnvObj[]
+---@return number[] min, number[] max along the world axes, as the file has them
+function Transforms.bounds(objects) return groupBounds(objects, WORLD_AXES) end
+
 Transforms.groupExtents = groupExtents
 Transforms.rotBy = rotBy
 Transforms.scaleBy = scaleBy

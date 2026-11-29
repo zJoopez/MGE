@@ -431,6 +431,7 @@ dofile(MGE.scriptPath .. "ui/scroll_list.lua")
 MGE.ScrollList.bgColor = LIST_BG
 dofile(MGE.scriptPath .. "ui/file_picker.lua")
 dofile(MGE.scriptPath .. "ui/color_picker.lua")
+dofile(MGE.scriptPath .. "ui/align_overlay.lua")
 dofile(MGE.scriptPath .. "ui/assets.lua")
 local obj_selector = dofile(MGE.scriptPath .. "ui/obj_selector.lua")
 local joint_list = dofile(MGE.scriptPath .. "ui/joint_list.lua")
