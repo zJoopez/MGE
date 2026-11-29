@@ -213,9 +213,15 @@ function Drawer.measureView()
     return nil
 end
 
+-- onScreen's screen-radius factor for the last view (a sqrt per shape was measurable at 5k shapes)
+local scaleView, viewScale = nil, 0.0
+
 ---Whether a sphere can show on screen (with a margin); true without a view
 local function onScreen(v, x, y, z, r)
     if not v then return true end
+    if v ~= scaleView then
+        scaleView, viewScale = v, math.sqrt(v.m11 * v.m11 + v.m21 * v.m21) * 1.5
+    end
     local e, f = v.eye, v.forward
     local rx, ry, rz = x - e[1], y - e[2], z - e[3]
     local depth = rx * f[1] + ry * f[2] + rz * f[3]
@@ -225,7 +231,7 @@ local function onScreen(v, x, y, z, r)
     local a = (rx * right[1] + ry * right[2] + rz * right[3]) / depth
     local b = (rx * up[1] + ry * up[2] + rz * up[3]) / depth
     local sx, sy = v.cx + v.m11 * a + v.m12 * b, v.cy + v.m21 * a + v.m22 * b
-    local sr = r / depth * math.sqrt(v.m11 * v.m11 + v.m21 * v.m21) * 1.5 + 8
+    local sr = r / depth * viewScale + 8
     return sx + sr >= 0 and sx - sr <= v.w and sy + sr >= 0 and sy - sr <= v.h
 end
 Drawer.onScreen = onScreen
@@ -302,7 +308,7 @@ local function orderNearest(n, most)
     for k = 1, m do visible[first + k - 1] = boundary[k] end
 end
 
----draw3d: on-screen shapes nearest first, at most maxDraws. Cells go nearest first; once maxDraws are found,
+---draw3d: the nearest maxDraws on-screen shapes, drawn far to near. Cells go nearest first; once maxDraws are found,
 ---the farthest of them is a threshold past which cells and shapes are skipped (same result, less work)
 ---@param view table? Drawer.measureView's (nil: unordered, the first maxDraws)
 ---@param level integer the game's graphics level (0-2)
@@ -369,7 +375,9 @@ function Drawer.draw(d, view, level, maxDraws)
     for i = #visible, n + 1, -1 do visible[i] = nil end
     if e then orderNearest(n, cap) end
     if n > cap then n = cap end
-    for i = 1, n do
+    -- far to near: see-through shapes write depth, so drawn first they hid what's behind (max draws keeps the
+    -- count under the game's limit, so the order needn't)
+    for i = n, 1, -1 do
         local item = visible[i]
         local p = item.at
         drawItem(item, p[1], p[2], p[3], item.atRot)

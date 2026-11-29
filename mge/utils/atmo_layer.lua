@@ -13,7 +13,7 @@ local FileHandler = MGE.FileHandler
 local AtmoLayer = {
     color = { 0.75, 0.45, 1.0 }, -- ghost fill; selected ones use the selection color
     alpha = 0.15,
-    -- most atmo shapes drawn a frame, nearest first (Settings > Max draws): the game caps shapes a frame
+    -- most atmo shapes drawn a frame, the nearest (Settings > Max draws): the game caps shapes a frame
     maxDraws = 1000,
     DRAW_CHOICES = { 5000, 1000, 500 },
     MAX_GENERATE = 5000, -- most pieces one Generate adds to the atmo (no more could be drawn)

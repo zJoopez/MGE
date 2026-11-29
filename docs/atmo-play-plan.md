@@ -188,7 +188,8 @@ last, shrunk `GHOST_SHRINK` so the prop shows through.
 
 **Drawing:** both drawers (Atmo Play's and MGE's `drawAtmo`) cull to the screen and draw the nearest
 **Max draws** (default 1000; 500 safe on every setting; past ~5k fps drops) by 256 distance buckets, early
-stop by cells, colors set only on change. MGE's Atmo list draws selected ones first.
+stop by cells, colors set only on change. Drawn far to near: see-through shapes write depth, so drawn first
+they hid what's behind (max draws, not the order, keeps under the game's limit). MGE's Atmo list draws selected ones first.
 
 **Costs (offline, Lua 5.1):** 360-box pile 0.28 / 2.5 / 4.3 ms a frame (Low / Medium / High); 1.7k thrust
 boxes sliding 8.9 / 55 / 57; 2.6k rolling spheres ~11-13; 100 thrust props over 5k statics 0.4 / 1.4 / 1.4.

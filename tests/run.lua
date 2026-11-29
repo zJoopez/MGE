@@ -16,6 +16,7 @@ local FILES = {
     "test_file_handler.lua",
     "test_atmo_layer.lua",
     "test_atmo.lua",
+    "test_highlight.lua",
     "test_video.lua",
     "test_mat3.lua",
     "test_align.lua",

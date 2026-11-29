@@ -216,7 +216,7 @@ end
 
 ---------------------------------------------------------------------------------------------------- mods
 
----Draws a mod's atmo: Atmo Play draws the plain shapes (state.drawer: on screen, nearest first), the game's atmo
+---Draws a mod's atmo: Atmo Play draws the plain shapes (state.drawer: the nearest on screen, far to near), the game's atmo
 ---manager the rest (the cache atmo: models, animated shapes, the header)
 ---@param atmoLines string[]
 ---@param dynamics table? the props
@@ -522,23 +522,11 @@ local function graphicsLevel()
     return 2
 end
 
----draw3d: our own atmo drawing, then the props' ghosts (after it: a see-through ghost drawn first hid its prop)
+---draw3d: screens, our own atmo, then the props' ghosts. See-through shapes write depth, so anything drawn
+---after one is hidden behind it: opaque screens go first, ghosts after their props
 local function onDraw3d()
     local needsView = state.drawer or (state.loaded and (state.loaded.dynamics or state.loaded.video))
     local view = needsView and Drawer.measureView() or nil
-    local drawer = state.drawer
-    if drawer and not Runtime.mgeRunning() then
-        local t = Runtime.measure and os.clock()
-        local ok, drawn = pcall(Drawer.draw, drawer, view, graphicsLevel(), Runtime.settings.maxDraws)
-        if not ok then
-            if not state.drawError then -- once a mod; it tries again every frame
-                state.drawError = true
-                say("drawing failed: " .. tostring(drawn))
-            end
-        elseif Runtime.measure then
-            Runtime.measure.own((os.clock() - t) * 1000, drawn)
-        end
-    end
     local loaded = state.loaded
     if loaded and loaded.screens and loaded.screens[1] and not loaded.video and not Runtime.mgeRunning() then
         Video.drawScreens(nil, loaded.screens) -- videos off: black screens
@@ -560,6 +548,19 @@ local function onDraw3d()
         end
         if (not ok or ended) and NS.UI and NS.UI.shown and NS.UI.shown() then NS.UI.refresh() end
     end
+    local drawer = state.drawer
+    if drawer and not Runtime.mgeRunning() then
+        local t = Runtime.measure and os.clock()
+        local ok, drawn = pcall(Drawer.draw, drawer, view, graphicsLevel(), Runtime.settings.maxDraws)
+        if not ok then
+            if not state.drawError then -- once a mod; it tries again every frame
+                state.drawError = true
+                say("drawing failed: " .. tostring(drawn))
+            end
+        elseif Runtime.measure then
+            Runtime.measure.own((os.clock() - t) * 1000, drawn)
+        end
+    end
     if loaded and loaded.dynamics and Runtime.settings.ghosts and not Runtime.mgeRunning() then
         local onScreen = view and function(x, y, z, r) return Drawer.onScreen(view, x, y, z, r) end or nil
         local ok, err = pcall(Dynamics.drawGhosts, loaded.dynamics, get_world_state(), onScreen)
@@ -568,6 +569,12 @@ local function onDraw3d()
             say("prop ghosts failed: " .. tostring(err))
         end
     end
+end
+
+-- a graphics reload (changing graphics settings) gives the loaded texture ids to other textures
+local function onResolutionChanged()
+    local video = state.loaded and state.loaded.video
+    if video then pcall(video.reloadTextures, video) end
 end
 
 local function onLeaveGame()
@@ -684,6 +691,7 @@ function Runtime.start(playerAtmo)
     add_hook("draw2d", Runtime.HOOKS, onDraw2d)
     add_hook("draw3d", Runtime.HOOKS, onDraw3d)
     add_hook("leave_game", Runtime.HOOKS, onLeaveGame)
+    add_hook("resolution_changed", Runtime.HOOKS, onResolutionChanged)
     if NS.DebugLog then -- dev builds: the /atmoplay command, and hooks only logged
         add_hook("command", Runtime.HOOKS, NS.DebugLog.command)
         add_hook("end_game", Runtime.HOOKS, function() debugCall("event", "end_game") end)

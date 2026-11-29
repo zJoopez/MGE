@@ -112,6 +112,64 @@ T.test("video: the block comes out of the mod's text, LF and CRLF", function()
     T.eq(#cut, 0)
 end)
 
+T.test("video: the picture's boost: x4 without shaders; with them 1 / its light along the shader's ambient dir", function()
+    local saved = { rawget(_G, "get_option"), rawget(_G, "get_shader_option") }
+    local shaders, dir = 0, { 0, 2, 2, 0 } -- default.inc's direction, not unit
+    get_option = function(name) return name == "shaders" and shaders or 1 end
+    get_shader_option = function(id) return id == 8 and dir or { 0, 0, 0, 0 } end
+    -- pictures face -y: m's second column is the screen's back
+    local facingLight = { r1 = 0, r5 = -1, r9 = 0 } -- faces +y: 0.71 along the light
+    local sideOn = { r1 = 1, r5 = 0, r9 = 0 } -- faces -x
+    local away = { r1 = 0, r5 = 1, r9 = 0 } -- faces -y
+    local ok, err = pcall(function()
+        T.eq(Video.boost(facingLight, Video.shadedLight()), Video.BOOST, "potato: capped, x4")
+        shaders = 1
+        local light = Video.shadedLight()
+        T.near(light[2], math.sqrt(0.5), 1e-9, "unit")
+        T.near(Video.boost(facingLight, light), 1 / (0.69 + 0.31 * math.sqrt(0.5)), 1e-9, "the probe's front: 0.91")
+        T.near(Video.boost(sideOn, light), 1 / 0.69, 1e-9, "side-on (the dimmer screens)")
+        T.near(Video.boost(away, light), 1 / 0.69, 1e-9, "facing away: as side-on")
+        get_shader_option = function() error("no option") end
+        T.near(Video.boost(facingLight, Video.shadedLight()), 1 / (0.69 + 0.31 * math.sqrt(0.5)), 1e-6,
+            "unreadable: default.inc's")
+        get_option = function() error("no option") end
+        T.eq(Video.boost(facingLight, Video.shadedLight()), Video.BOOST, "no options: as before")
+    end)
+    get_option, get_shader_option = saved[1], saved[2]
+    assert(ok, err)
+end)
+
+T.test("video: after a graphics reload (every loaded texture a new id) screens keep their own frames", function()
+    withGame(function(game)
+        local video = assert(Video.new("clip", block("\n")))
+        local rot = ATMOPLAY.Driver.matrixTB(ATMOPLAY.Colliders.frameOf({ 0, 0, 0 }))
+        local screens = { { video = "clip", pos = { 0, 0, 0 }, size = { 1, 1, 1 }, rot = rot } }
+        local function frame()
+            video:update()
+            video:draw(screens)
+            return game.textures[game.texture]
+        end
+        T.eq(frame(), FRAMES[1])
+        video:play()
+        game.now = game.now + 0.15
+        T.eq(frame(), FRAMES[2])
+        -- the reload: the engine reads every loaded path again under new ids, in another order
+        local paths = {}
+        for _, path in pairs(game.loaded) do paths[#paths + 1] = path end
+        table.sort(paths, function(a, b) return a > b end)
+        local loaded, textures = {}, {}
+        for i, path in ipairs(paths) do loaded[i], textures[i] = path, game.files[path] or path end
+        game.loaded, game.textures, game.next = loaded, textures, #paths
+        T.ok(#paths >= 2 and textures[video.texture] ~= FRAMES[2], "set up: the held id names another texture")
+        video:reloadTextures()
+        T.eq(frame(), FRAMES[2], "its own frame again")
+        game.now = game.now + 0.1
+        T.eq(frame(), FRAMES[3], "plays on")
+        video:close()
+        T.eq(held(game), 0, "every texture freed")
+    end)
+end)
+
 T.test("video: plays the mod's frames in real time, pauses, ends, cleans up", function()
     withGame(function(game)
         local video = assert(Video.new("clip", block("\r\n")))
@@ -334,7 +392,7 @@ T.test("video: four frames a texture: one load for four, the box turned for each
         T.eq(game.next, 2, "two loads for six frames")
         T.eq(#backs, 6, "a black body each draw")
         local back = backs[1] -- the rest of the box (1 deep), behind the picture's slab at the front (-y)
-        T.near(back[2] - back[4] / 2, -0.499, 1e-9)
+        T.near(back[2] - back[4] / 2, -0.5 + Video.RECESS, 1e-9, "starts RECESS behind the front")
         T.near(back[2] + back[4] / 2, 0.5, 1e-9)
         T.eq(video:update(), true, "ends after the sixth")
         T.eq(video.strip, 1)

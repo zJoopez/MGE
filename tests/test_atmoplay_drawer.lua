@@ -82,7 +82,7 @@ env_obj prop
     draw_box_m = function(x) drawn[#drawn + 1] = x end
     local ok, err = pcall(function()
         T.eq(Drawer.draw(d, view, 2), 2, "ahead and the prop, not behind")
-        T.nearList(drawn, { 10, 20 }, 1e-12, "the prop where it is now")
+        T.nearList(drawn, { 20, 10 }, 1e-12, "the prop where it is now")
         prop.entry = {}
         drawn = {}
         T.eq(Drawer.draw(d, view, 2), 1, "a carried prop isn't drawn (its object shows)")
@@ -94,7 +94,7 @@ env_obj prop
     assert(ok, err)
 end)
 
-T.test("drawer: shapes on screen drawn nearest first, props among them", function()
+T.test("drawer: the nearest shapes on screen drawn far to near, props among them", function()
     local split = Drawer.split(T.lines([[
 env_obj far
    shape box
@@ -119,12 +119,46 @@ env_obj prop
     draw_box_m = function(x) drawn[#drawn + 1] = x end
     local ok, err = pcall(function()
         Drawer.draw(d, view, 2)
-        T.nearList(drawn, { 3, 20, 40, 90 }, 1e-12, "near to far, the prop where it is")
+        T.nearList(drawn, { 90, 40, 20, 3 }, 1e-12, "far to near, the prop where it is")
         drawn = {}
         T.eq(Drawer.draw(d, view, 2, 2), 2, "max draws: two")
-        T.nearList(drawn, { 3, 20 }, 1e-12, "the nearest two")
+        T.nearList(drawn, { 20, 3 }, 1e-12, "the nearest two")
         drawn = {}
         T.eq(Drawer.draw(d, view, 2, 0), 4, "0: all")
+    end)
+    set_color, draw_box_m = saved[1], saved[2]
+    assert(ok, err)
+end)
+
+T.test("drawer: see-through and opaque alike far to near; max draws still picks the nearest", function()
+    local split = Drawer.split(T.lines([[
+env_obj glassNear
+   shape box
+   pos 3 0 0
+   color 1 1 1 0.5
+env_obj solidMid
+   shape box
+   pos 40 0 0
+env_obj glassFar
+   shape box
+   pos 60 0 0
+   color 1 1 1 0.5
+env_obj solidNear
+   shape box
+   pos 10 0 0]]))
+    local d = Drawer.new(split)
+    local view = { eye = { 0, 0, 0 }, forward = { 1, 0, 0 }, right = { 0, -1, 0 }, up = { 0, 0, 1 }, cx = 500, cy = 500,
+        m11 = 1000, m12 = 0, m21 = 0, m22 = -1000, w = 1000, h = 1000 }
+    local drawn = {}
+    local saved = { set_color, draw_box_m }
+    set_color = function() end
+    draw_box_m = function(x) drawn[#drawn + 1] = x end
+    local ok, err = pcall(function()
+        Drawer.draw(d, view, 2)
+        T.nearList(drawn, { 60, 40, 10, 3 }, 1e-12, "far to near")
+        drawn = {}
+        Drawer.draw(d, view, 2, 3)
+        T.nearList(drawn, { 40, 10, 3 }, 1e-12, "max 3: the nearest three, far to near")
     end)
     set_color, draw_box_m = saved[1], saved[2]
     assert(ok, err)
@@ -154,7 +188,7 @@ T.test("drawer: max draws over many cells: the nearest ones, as sorting every sh
             drawn = {}
             local n = Drawer.draw(d, view, 2, cap)
             T.eq(n, math.min(cap, all), "max " .. cap .. ": how many")
-            -- the same ones as the nearest of all (the order is near to far by buckets, not exact)
+            -- the same ones as the nearest of all (the order is far to near by buckets, not exact)
             local got = {}
             for i, v in ipairs(drawn) do got[i] = v end
             table.sort(got)
@@ -163,7 +197,7 @@ T.test("drawer: max draws over many cells: the nearest ones, as sorting every sh
                 if math.abs(got[i] - every[i]) > 1e-9 then ok2 = false end
             end
             T.ok(ok2, "max " .. cap .. ": the nearest ones")
-            T.ok(n == 0 or drawn[1] <= every[1] * 4 + 1, "max " .. cap .. ": a near one first")
+            T.ok(n == 0 or drawn[n] <= every[1] * 4 + 1, "max " .. cap .. ": a near one last")
         end
     end)
     set_color, draw_box_m = saved[1], saved[2]

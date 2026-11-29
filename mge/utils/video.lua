@@ -14,6 +14,8 @@ local Video = {
     FOLDER = "custom/",
     HOOKS = "mge_video",
     FRONT = 0.06, -- the preview's extra thickness: in front of MGE's own box and its highlight
+    -- and this much narrower on each side: faces in the same plane as MGE's box (another color) z-fought
+    INSET = 0.01,
     SCREEN_WIDTH = 6.4, -- a new screen's (newScreen)
     SCREEN_DEPTH = 0.2,
     -- a mod's videos together: the game runs out of memory far above (1.7 GB crashed it). Mods up to ~70 MB were
@@ -433,11 +435,22 @@ local function open(names)
     if set then pcall(set.play, set) end
 end
 
----draw3d: the videos that are on play on their screens (started again when which are on changes); off ones black.
----One pass over the atmo a frame (thousands of objects on converted maps)
-function Video.draw()
+-- the screens kept per undo state: every atmo edit commits a new state (as highlight's readyGhosts), so the
+-- atmo (thousands of objects on converted maps) is read once per edit, not once a frame
+local ready = { list = nil, count = 0, state = nil }
+
+---@return table[] screens
+---@return string[] names the videos that are on
+---@return table<string, table> firsts each video's first screen's props
+local function readyScreens()
+    local list = ModData.parsed.atmo or {}
+    local History = MGE.History
+    local state = History and History.states and History.states[History.index]
+    if state and ready.list == list and ready.count == #list and ready.state == state then
+        return ready.screens, ready.names, ready.firsts
+    end
     local screens, names, firsts = {}, {}, {}
-    for _, obj in ipairs(ModData.parsed.atmo or {}) do
+    for _, obj in ipairs(list) do
         local p = obj.props
         local name = p.video and nameOf(obj)
         if name then
@@ -448,13 +461,23 @@ function Video.draw()
             local pos, s = Colliders.numbers(p.pos), Colliders.numbers(p.sides)
             screens[#screens + 1] = {
                 video = name, pos = { pos[1] or 0, pos[2] or 0, pos[3] or 0 },
-                size = { s[1] or 1, (s[2] or 1) + Video.FRONT, s[3] or 1 },
+                size = { math.max((s[1] or 1) - 2 * Video.INSET, 0.01), (s[2] or 1) + Video.FRONT,
+                    math.max((s[3] or 1) - 2 * Video.INSET, 0.01) },
                 rot = Driver.matrixTB(Colliders.frameOf(Colliders.numbers(p.rot))),
             }
         end
     end
+    ready.list, ready.count, ready.state = list, #list, state
+    ready.screens, ready.names, ready.firsts, ready.key = screens, names, firsts, table.concat(names, " ")
+    return screens, names, firsts
+end
+
+---draw3d: the videos that are on play on their screens (started again when which are on changes); off ones black.
+---Called by highlight's hook before the atmo: see-through atmo writes depth, so screens drawn after it were hidden
+function Video.draw()
+    local screens, names, firsts = readyScreens()
     if not screens[1] then return Video.close() end
-    local key = table.concat(names, " ")
+    local key = ready.key
     if not preview or preview.key ~= key then
         Video.close()
         if names[1] then open(names) else preview = { key = key } end
@@ -474,7 +497,12 @@ function Video.draw()
     end
 end
 
-add_hook("draw3d", Video.HOOKS, Video.draw)
+-- a graphics reload (changing graphics settings) gives the loaded texture ids to other textures
+remove_hooks(Video.HOOKS)
+add_hook("resolution_changed", Video.HOOKS, function()
+    local set = preview and preview.set
+    if set then pcall(set.reloadTextures, set) end
+end)
 table.insert(MGE.onQuit, function()
     Video.close()
     remove_hooks(Video.HOOKS)

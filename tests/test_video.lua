@@ -26,7 +26,7 @@ local function with(fn)
             close = function() end }
     end
     local atmo = Atmo.parse({ "env_obj a", "shape box", "pos 0 6 3", "env_obj b", "shape box", "env_obj ball", "shape sphere" })
-    ModData.parsed = { atmo = atmo.objects }
+    ModData.parsed = { atmo = atmo.objects, env_obj = {}, env_obj_joint = {} }
     local ok, err = pcall(fn, atmo.objects, convert, files)
     io.open, ModData.parsed = realOpen, parsed
     assert(ok, err)
@@ -223,21 +223,26 @@ T.test("video: MGE plays the videos that are on, from the start; off ones black"
             Video.draw()
             return drawn, blacks
         end
+        -- edits commit an undo step, as the Video tab's do (Video.draw reads the screens once per step)
+        local function edited() MGE.History.commit() end
         local ok, err = pcall(function()
             Video.attach({ a }, "clip")
             Video.attach({ b }, "two")
+            edited()
             frame()
             frame() -- one video loads a drawn frame
             local pictures = frame()
             T.eq(pictures, 2, "both play")
             T.eq(commands[1], "music play custom/clip/audio.ogg", "the first screen's heard")
             Video.setPlaying({ a }, false)
+            edited()
             frame()
             local _, black = frame()
             T.eq(commands[#commands - 1], "music stop", "started again without it")
             T.eq(commands[#commands], "music play custom/two/audio.ogg", "the first on is heard")
             T.ok(black >= 1, "off: black")
             Video.setPlaying({ b }, false)
+            edited()
             local shown
             shown, black = frame()
             T.eq(shown, 0)

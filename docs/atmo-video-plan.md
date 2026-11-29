@@ -258,6 +258,21 @@ four angles). The face is lit by its facing and only the result is capped, so th
 
 One earlier front view read 0.69 (unexplained; the boost covers anything from 0.25 up).
 
+Measured with shaders off ("potato"). With shaders on (`tools/screen_light_probe.lua`, 2026-11-30; levels 1 and 2
+read the same) nothing is capped: the face shows source x boost x light, linear (x1.25 -> 1.14, x2 -> 1.83), so x4
+washed out. Light at x2 by facing, relative to the default camera side: front 0.915, down 45 1.00, left / right 45
+0.85, up 45 0.70: exactly 0.69 + 0.31 x (face normal . (0, 0.71, 0.71)), default.inc's `ambient_light_dir` (its
+sun, 0 0.97 0.25, doesn't fit: down 45 would be darker than front). Screens side-on to it showed dimmer (user).
+`Video.boost(m, light)`: x4 with shaders off; on, 1 / (0.69 + 0.31 x facing) with the dir read from
+`get_shader_option(8)` (facing clamped 0..1: facing away not measured). Other shaders' ambient / sun colors may
+change 0.69 and 0.31: not measured.
+
+Flicker at some angles (user: two colors overlapping): the black back 0.001 behind the picture (now `RECESS`
+0.01), and in MGE the preview's faces in the same planes as MGE's own box of the screen (now `INSET` 0.01 a side).
+Not run in game.
+A graphics reload (`resolution_changed`) gives loaded texture ids to other textures (screens swapped videos, as
+MGE's icons did): players load each slot's path again (`Player:reloadTextures`), in MGE and Atmo Play.
+
 ## Open
 
 - Pad with black (the magenta test padding left a 1 px fringe).

@@ -154,12 +154,18 @@ local SELECTED_ALPHA = 0.75
 ---@type CameraProjection? this frame's view, measured at the start of draw3d
 local view = nil
 
+-- onScreen's screen-radius factor for the last view (a sqrt per shape was measurable at 5k shapes)
+local scaleView, viewScale = nil, 0.0
+
 ---Whether a ghost's bounding sphere can overlap the screen this frame (with a margin). True without a view
 ---@param g AtmoGhost
 ---@return boolean
 local function onScreen(g)
     local v = view
     if not v then return true end
+    if v ~= scaleView then
+        scaleView, viewScale = v, math.sqrt(v.m11 * v.m11 + v.m21 * v.m21) * 1.5
+    end
     local e, f = v.eye, v.forward
     local rx, ry, rz = g.pos[1] - e[1], g.pos[2] - e[2], g.pos[3] - e[3]
     local r = g.radius or 0
@@ -170,7 +176,7 @@ local function onScreen(g)
     local b = (rx * v.up[1] + ry * v.up[2] + rz * v.up[3]) / depth
     local x, y = v.cx + v.m11 * a + v.m12 * b, v.cy + v.m21 * a + v.m22 * b
     -- generous screen radius: spheres near the edge project bigger
-    local sr = r / depth * math.sqrt(v.m11 * v.m11 + v.m21 * v.m21) * 1.5 + 8
+    local sr = r / depth * viewScale + 8
     return x + sr >= 0 and x - sr <= WIN_W and y + sr >= 0 and y - sr <= WIN_H
 end
 
@@ -184,7 +190,7 @@ local function ghostOnScreen(x, y, z, r)
     return onScreen(ghostProbe)
 end
 
--- Atmo drawing: at most AtmoLayer.maxDraws on-screen ghosts a frame, nearest first (the game caps shapes).
+-- Atmo drawing: at most AtmoLayer.maxDraws on-screen ghosts a frame, the nearest, drawn far to near.
 -- Objects list: translucent ghosts in AtmoLayer.color. Atmo list: own colors, selected ones in the
 -- highlight color (color only, so thousands selected all show), where a drag has them
 
@@ -265,7 +271,7 @@ local function addVisible(g, c, alpha, grow)
     visG[n], visC[n], visA[n], visGrow[n], visOrder[n], visDist[n] = g, c, alpha, grow or 0, n, pendingDist
 end
 
--- Selected ghosts on screen (Atmo list): drawn first in list order, unsorted; the nearest others fill the rest
+-- Selected ghosts on screen (Atmo list): counted first (they always fit), drawn last in list order, unsorted
 local selG, selA, selGrow = {}, {}, {}
 local selN = 0
 
@@ -378,12 +384,17 @@ local function drawAtmo(full, plain)
             capsule(p[1], p[2], p[3], s[2], s[1] + grow / 2, rot)
         end
     end
-    local color = Highlight.color
-    for k = 1, math.min(selN, most) do draw(selG[k], color, selA[k], selGrow[k]) end
-    for k = 1, n do
+    -- see-through shapes write depth, so drawn first they hide what's behind. Atmo list and play view: far to
+    -- near, all show (max draws keeps under the game's limit). Faint ghosts (other lists): near to far, the
+    -- near ones hide the rest, else a thousand stack into fog
+    local from, to, step = n, 1, -1
+    if not full then from, to, step = 1, n, 1 end
+    for k = from, to, step do
         local i = visOrder[k]
         draw(visG[i], visC[i], visA[i], visGrow[i])
     end
+    local color = Highlight.color -- selected last: see-through, they'd hide what's behind
+    for k = 1, math.min(selN, most) do draw(selG[k], color, selA[k], selGrow[k]) end
     visN, selN = 0, 0
 end
 
@@ -539,6 +550,14 @@ local function drawLinkHighlights(slot)
 end
 
 add_hook("draw3d", MGE.hookname, function()
+    -- video screens first: opaque, and see-through atmo drawn before them hid them (it writes depth)
+    if MGE.Video then
+        local okVideo, videoErr = pcall(MGE.Video.draw)
+        if not okVideo and not Highlight.errorShown then
+            Highlight.errorShown = true
+            MGE.say("video error: " .. tostring(videoErr))
+        end
+    end
     local Main = MGE.Main -- created after this module loads
     if not Main or not Main.window then return end
     local ok, err = pcall(function()

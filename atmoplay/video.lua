@@ -10,13 +10,17 @@ local Video = {
     PER = 4, -- video frames a texture
     -- textures held: the shown one and the one before may still be queued for drawing
     SLOTS = 3,
-    -- the face shows the image's own colors only boosted: its lit color is capped at them
+    -- set_color's boost for the picture (docs/atmo-video-plan.md, Brightness). Shaders off: the lit color is capped
+    -- at the image's own, x4 fills it at any facing. Shaders on: uncapped, lit LIT_BASE + LIT_DIR x the face's
+    -- facing along the shader's ambient light dir (0..1; measured on default.inc), so each screen gets 1 / that
     BOOST = 4,
+    LIT_BASE = 0.69,
+    LIT_DIR = 0.31,
     -- the picture is a flat box at the screen's front (its back face isn't drawn: the game culls them), the rest of
     -- the screen a black box starting just behind it. A box's other faces show other parts of the texture (other
     -- frames: they flickered along the edges), so they get no area
     FLAT = 0.00001,
-    RECESS = 0.001,
+    RECESS = 0.01, -- 0.001 z-fought: the black flickered through the picture at some angles
     -- videos yield while the game is slow without them: under ~57 fps (until over ~59: a game capped at 60 isn't
     -- slow), then each loads at most twice a second
     SLOW_FRAME = 1 / 57,
@@ -160,7 +164,7 @@ function Video.new(name, mod)
     local source, err = fromMod(mod, name), nil
     if not source then source, err = fromFolder(name) end
     if not source then return nil, err or "no video " .. name .. " in the mod or in Toribash/custom/" end
-    return setmetatable({ name = name, source = source, state = "stopped", slots = {}, slot = 0, written = {},
+    return setmetatable({ name = name, source = source, state = "stopped", slots = {}, paths = {}, slot = 0, written = {},
         dir = ((NS.scriptPath .. "video/"):gsub("[^/]+/%.%./", "")) }, Player) -- the game's io.open can't do "../"
 end
 
@@ -177,7 +181,7 @@ function Player:show(i)
     -- freed first: a path still loaded would give the old texture back
     if self.slots[k] then
         unload_texture(self.slots[k])
-        self.slots[k] = nil
+        self.slots[k], self.paths[k] = nil, nil
     end
     local measure = Video.measure
     local path, t0, t1, t2
@@ -198,9 +202,9 @@ function Player:show(i)
     if measure then measure((t1 - t0) * 1000, (t2 - t1) * 1000, (os.clock_real() - t2) * 1000, i) end
     if not id or id < 0 then return end -- the last frame stays
     for j, other in pairs(self.slots) do
-        if other == id then self.slots[j] = nil end -- the same path again: one texture, one slot
+        if other == id then self.slots[j], self.paths[j] = nil, nil end -- the same path again: one texture, one slot
     end
-    self.slots[k], self.slot, self.texture = id, k, id
+    self.slots[k], self.paths[k], self.slot, self.texture = id, path, k, id
     self.loaded, self.strip = i, strip
 end
 
@@ -276,10 +280,38 @@ function Player:update(visible, mayLoad)
     return ended, false
 end
 
+-- default.inc's ambient_light_dir, when the shader's can't be read
+local DEFAULT_LIGHT = { 0, 0.70710678, 0.70710678 }
+
+---The light the pictures are boosted against: the shader's ambient light dir (unit), nil with shaders off
+---@return number[]?
+function Video.shadedLight()
+    local ok, shaders = pcall(get_option, "shaders")
+    if not ok or not tonumber(shaders) or tonumber(shaders) == 0 then return nil end
+    local got, v = pcall(get_shader_option, 8)
+    if not got or type(v) ~= "table" then return DEFAULT_LIGHT end
+    local x, y, z = tonumber(v[1] or v.r), tonumber(v[2] or v.g), tonumber(v[3] or v.b)
+    local l = x and y and z and math.sqrt(x * x + y * y + z * z) or 0
+    if l < 1e-6 then return DEFAULT_LIGHT end
+    return { x / l, y / l, z / l }
+end
+
+---set_color's boost for a screen's picture
+---@param m table the screen's rotation (MatrixTB): its picture faces -y
+---@param light number[]? Video.shadedLight()'s
+---@return number
+function Video.boost(m, light)
+    if not light then return Video.BOOST end
+    local facing = -(m.r1 * light[1] + m.r5 * light[2] + m.r9 * light[3])
+    facing = math.min(math.max(facing, 0), 1) -- facing away: not measured, kept at side-on's
+    return 1 / (Video.LIT_BASE + Video.LIT_DIR * facing)
+end
+
 ---draw3d
 ---@param screens table[] Drawer.split's
 function Player:draw(screens)
     if not self.texture then return end
+    local light = Video.shadedLight()
     for _, s in ipairs(screens) do
         if s.video == self.name then
             -- the box is thin in y, its front -y: m's second column points to the back
@@ -288,7 +320,8 @@ function Player:draw(screens)
             local front = (skin - d) / 2
             local rot = Video.slice(s, self.strip)
             local side = self.strip == 2 or self.strip == 4 -- turned onto its z face: y and z trade places
-            set_color(Video.BOOST, Video.BOOST, Video.BOOST, 1)
+            local boost = Video.boost(m, light)
+            set_color(boost, boost, boost, 1)
             draw_box_m(p[1] + m.r1 * front, p[2] + m.r5 * front, p[3] + m.r9 * front,
                 w, side and h or skin, side and skin or h, rot, self.texture, s.noDepth)
             set_color(0, 0, 0, 1)
@@ -299,11 +332,22 @@ function Player:draw(screens)
     set_color(1, 1, 1, 1)
 end
 
+---After a graphics reload (resolution_changed) the held ids name other textures: screens swapped videos. Each
+---slot's path loaded again gives its own (the old ids aren't unloaded: they're no longer ours), as MGE's icons
+function Player:reloadTextures()
+    for k, path in pairs(self.paths) do
+        local id = load_texture(path)
+        if id and id >= 0 then self.slots[k] = id else self.slots[k], self.paths[k] = nil, nil end
+    end
+    self.texture = self.slots[self.slot]
+    if not self.texture then self.shown, self.loaded = nil, nil end -- loads again when next due
+end
+
 ---Stops, frees the textures and empties the files written (scripts can't delete them)
 function Player:close()
     self:stop()
     for _, id in pairs(self.slots) do unload_texture(id) end
-    self.slots, self.texture, self.shown, self.loaded = {}, nil, nil, nil
+    self.slots, self.paths, self.texture, self.shown, self.loaded = {}, {}, nil, nil, nil
     for path in pairs(self.written) do writeFile(path, "") end
     self.written = {}
 end
@@ -470,6 +514,11 @@ end
 
 function Set:close()
     for _, player in ipairs(self.players) do player:close() end
+end
+
+---resolution_changed
+function Set:reloadTextures()
+    for _, player in ipairs(self.players) do player:reloadTextures() end
 end
 
 
