@@ -253,6 +253,7 @@ T.test("video: several videos play together, one heard, screens of one share its
         T.eq(table.concat(game.commands, "|"), "music play data/script/ap/video/two.ogg", "one sound")
         game.now = game.now + 0.15
         set:update()
+        set:update() -- one video loads a drawn frame
         set:draw(drawn)
         T.eq(game.drawn, 3)
         T.ok(game.files["ap/video/clip_1.png"] ~= nil and game.files["ap/video/two_1.png"] ~= nil, "files by name")
@@ -333,6 +334,59 @@ T.test("video: four frames a texture: one load for four, the box turned for each
         T.eq(video:update(), true, "ends after the sixth")
         T.eq(video.strip, 1)
         video:close()
+    end)
+end)
+
+T.test("video: a screen is seen from its front and on screen only", function()
+    local turned = function(z)
+        return { pos = { 0, 6, 3 }, size = { 6, 0.2, 4 },
+            rot = ATMOPLAY.Driver.matrixTB(ATMOPLAY.Colliders.frameOf({ 0, 0, z })) }
+    end
+    local radius
+    local on = function(_, _, _, r) radius = r return true end
+    T.ok(Video.isSeen(turned(0), { 0, -5, 3 }, on), "from -y")
+    T.near(radius, math.sqrt(36 + 0.04 + 16) / 2, 1e-9)
+    T.ok(not Video.isSeen(turned(0), { 0, 20, 3 }, on), "from behind")
+    T.ok(Video.isSeen(turned(180), { 0, 20, 3 }, on), "turned around")
+    T.ok(not Video.isSeen(turned(0), { 0, -5, 3 }, function() return false end), "off screen")
+end)
+
+T.test("video: unseen videos load nothing; one load a drawn frame, in turns", function()
+    withGame(function(game)
+        local two = block("\n"):gsub("name=clip", "name=two")
+        local screens = { { video = "clip" }, { video = "two" } }
+        local set = assert(Video.newSet(screens, { clip = block("\n"), two = two }))
+        local clip, other = set.players[1], set.players[2]
+        local seen = { clip = true, two = true }
+        local function step()
+            local before = game.next
+            set:update(screens, function(s) return seen[s.video] end)
+            return game.next - before
+        end
+        set:play()
+        T.eq(step(), 1, "one a frame")
+        T.eq(step(), 1)
+        T.eq(step(), 0, "both have theirs")
+        game.now = game.now + 0.15 -- both due their second
+        T.eq(step(), 1)
+        T.eq(step(), 1)
+        T.eq(clip.loaded .. " " .. other.loaded, "2 2")
+        seen.two = false
+        game.now = game.now + 0.1
+        T.eq(step(), 1, "only the seen one")
+        T.eq(step(), 0)
+        T.eq(other.loaded, 2, "kept its last")
+        T.eq(other.state, "playing")
+        seen.two = true
+        T.eq(step(), 1, "caught up when seen")
+        T.eq(other.loaded, 3)
+        set:close()
+        -- never seen: a first texture still, or the screen wouldn't be drawn at all
+        set = assert(Video.newSet(screens, { clip = block("\n"), two = two }))
+        seen.clip, seen.two = false, false
+        T.eq(step() + step() + step(), 2)
+        set:close()
+        T.eq(held(game), 0)
     end)
 end)
 

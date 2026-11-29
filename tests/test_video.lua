@@ -163,12 +163,14 @@ T.test("video: preview plays the selected screens' videos, on every screen showi
             T.eq(loads[1], "../../custom/two/f00001.png")
             Video.preview("playing", { a, b })
             T.eq(commands[#commands], "music play custom/clip/audio.ogg", "the mod's sound when selected")
+            Video.draw() -- one video loads a drawn frame: the second's next
             drawn = 0
             Video.draw()
             T.eq(drawn, 2)
             Video.preview("stopped")
             Video.preview("playing", { b })
             Video.preview("playing", { a })
+            Video.draw()
             drawn = 0
             Video.draw()
             T.eq(drawn, 2, "Play adds: both play")

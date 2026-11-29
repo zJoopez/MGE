@@ -163,6 +163,11 @@ Not checked in game: `/lm` of such a mod (`mge_tests/video_load-video.tbm`).
   converter now makes widths in steps of 16, textures 5/4 as wide, last column smeared right. Packed screens get
   a black back (its slices would play 3,4,1,2). Each frame's top and bottom row is black: filtering at a
   slice's edge mixed in the neighboring frame (a flicker). Videos converted before: convert again.
+- **Costs with several videos** (in game 2026-11-29: fps rises with screens unseen): a video with no screen seen from its front
+  and on screen loads nothing (time and sound go on; Atmo Play only, not MGE's preview); at most one video loads
+  per drawn frame, turns going round.
+- Next (user): yield video frames when the game is slow; 256-color mode (measured: 640x352 color 3.5 min 640 MB
+  -> 222, 64 colors 140; load time in game not checked).
 - Next items: match-frame timing, start hitch (may be gone), "In mod" switch, 4 frames a
   texture.
 

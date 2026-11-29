@@ -529,7 +529,8 @@ end
 
 ---draw3d: our own atmo drawing, then the props' ghosts (after it: a see-through ghost drawn first hid its prop)
 local function onDraw3d()
-    local view = (state.drawer or (state.loaded and state.loaded.dynamics)) and Drawer.measureView() or nil
+    local needsView = state.drawer or (state.loaded and (state.loaded.dynamics or state.loaded.video))
+    local view = needsView and Drawer.measureView() or nil
     local drawer = state.drawer
     if drawer and not Runtime.mgeRunning() then
         local t = Runtime.measure and os.clock()
@@ -546,8 +547,11 @@ local function onDraw3d()
     local loaded = state.loaded
     if loaded and loaded.video and not Runtime.mgeRunning() then
         local video = loaded.video
+        local isSeen = view and function(screen)
+            return Video.isSeen(screen, view.eye, function(x, y, z, r) return Drawer.onScreen(view, x, y, z, r) end)
+        end or nil
         local ok, ended = pcall(function()
-            local over = video:update()
+            local over = video:update(loaded.screens, isSeen)
             video:draw(loaded.screens)
             return over
         end)

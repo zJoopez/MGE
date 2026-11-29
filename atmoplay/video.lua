@@ -258,9 +258,12 @@ function Player:stop()
     self.state, self.music = "stopped", false
 end
 
----Once a drawn frame: the frame due now (the first while stopped)
+---Once a drawn frame: the frame due now (the first while stopped). Time runs on whether it's loaded or not
+---@param visible boolean? false: no screen of it can be seen, nothing loaded (but a first texture)
+---@param mayLoad boolean? false: another video loaded this drawn frame, wait for the next
 ---@return boolean ended the video just played out
-function Player:update()
+---@return boolean loaded a texture was loaded
+function Player:update(visible, mayLoad)
     local index, ended = 1, false
     if self.state ~= "stopped" then
         local now = self.state == "paused" and self.pausedAt or os.clock_real()
@@ -276,8 +279,14 @@ function Player:update()
             end
         end
     end
-    self:show(index)
-    return ended
+    -- a texture due: only a visible one's, one a drawn frame across the videos
+    if math.floor((index - 1) / self.source.per) + 1 ~= self.shown then
+        if (visible == false and self.texture) or mayLoad == false then return ended, false end
+        self:show(index)
+        return ended, true
+    end
+    self:show(index) -- same texture: its strip
+    return ended, false
 end
 
 ---draw3d
@@ -372,12 +381,42 @@ function Set:stop()
     for _, player in ipairs(self.players) do player:stop() end
 end
 
----Once a drawn frame
+---Once a drawn frame. At most one video loads a texture in it (their hitches don't add up; whose turn goes round),
+---and videos nobody can see load none
+---@param screens table[]? with isSeen
+---@param isSeen (fun(screen: table): boolean)? whether a screen's picture can be seen
 ---@return boolean ended the last one playing just played out
-function Set:update()
+function Set:update(screens, isSeen)
     local before = self:state()
-    for _, player in ipairs(self.players) do player:update() end
+    local count, first, used = #self.players, self.turn or 1, false
+    for k = 0, count - 1 do
+        local i = (first - 1 + k) % count + 1
+        local player = self.players[i]
+        local visible = true
+        if isSeen then
+            visible = false
+            for _, s in ipairs(screens or {}) do
+                if s.video == player.name and isSeen(s) then
+                    visible = true
+                    break
+                end
+            end
+        end
+        local _, loaded = player:update(visible, not used)
+        if loaded then used, self.turn = true, i % count + 1 end
+    end
     return before ~= "stopped" and self:state() == "stopped"
+end
+
+---Whether a screen's picture can be seen from `eye`: from its front (-y; the back is black) and on screen
+---@param screen table Drawer.split's
+---@param eye number[]
+---@param onScreen fun(x: number, y: number, z: number, radius: number): boolean
+---@return boolean
+function Video.isSeen(screen, eye, onScreen)
+    local p, m, s = screen.pos, screen.rot, screen.size
+    if (eye[1] - p[1]) * -m.r1 + (eye[2] - p[2]) * -m.r5 + (eye[3] - p[3]) * -m.r9 <= 0 then return false end
+    return onScreen(p[1], p[2], p[3], math.sqrt(s[1] * s[1] + s[2] * s[2] + s[3] * s[3]) / 2)
 end
 
 ---draw3d

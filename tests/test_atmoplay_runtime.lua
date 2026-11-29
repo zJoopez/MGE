@@ -737,6 +737,7 @@ run("video: left in the mod file, read a frame at a time; reread only when the f
         T.eq(Runtime.state.modRaw, nil, "not kept")
         local loaded = Runtime.state.loaded
         game.fire("draw3d")
+        game.fire("draw3d") -- one video loads a drawn frame
         local frames = {}
         for path, data in pairs(written) do frames[path:match("([^/]+)$")] = data end
         T.eq(frames["clip_1.png"], "abc", "the frame read from the file")
