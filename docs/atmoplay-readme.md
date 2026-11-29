@@ -56,7 +56,7 @@ With MGE (Mod Group Editor): **World → Atmo: Playable**, then Save. While it's
 solid the same way. While MGE is open, Atmo Play leaves playable mods to it. A playable mod made with an
 older MGE version must be saved again.
 
-What an atmo object needs to play, set on MGE's Atmo list (Core and Advanced tabs):
+What an atmo object needs to play, set on MGE's Atmo list (Core tab):
 - **Static** (Flags): solid and still. Static off makes it a prop.
 - **Friction, Hardness, Bounce, Weapon / Nogrip**: each combination gets pool objects of its own, written
   with those values (the game can't change them on a pool object in a way replays keep). Maps where most

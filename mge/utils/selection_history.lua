@@ -115,7 +115,8 @@ end
 function SelectionHistory.step(step)
     local Main = MGE.Main
     local tab = Main.listTab
-    local layer = (tab == "atmo" or tab == "objects") and tab or (Main.partsShown() and "parts") or nil
+    local objects = tab == "atmo" or (tab == "objects" and not Main.jointsShown())
+    local layer = objects and tab or (Main.partsShown() and "parts") or nil
     if not layer then
         MGE.say("selection back / forward: on Objects, Atmo and the Players list's part tabs")
         return

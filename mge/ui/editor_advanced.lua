@@ -1,22 +1,13 @@
--- Advanced tab: Friction, Bounce, Hardness, Flags, Model, Ids (Reindex), Atmo (To atmo / To objects).
--- On the Atmo list, the first four edit atmo lines; ui/editor_atmo.lua's rows replace Model and Ids
+-- The Core page's Flags (Physics group), Model, Ids (Reindex) and Atmo layer (To atmo / To objects) rows (Misc
+-- group). On the Atmo list Flags edits atmo lines and Model and Ids don't show
 local Rows = MGE.EditorRows
 local ModData = MGE.ModData
 local History = MGE.History
 local getSelected = ModData.getEditSelection
 local atmoShown = Rows.atmoShown
-local inwuts = Rows.inputs
 local sharedChoice = Rows.sharedChoice
 local createToggleButtonRow = Rows.createToggleButtonRow
 local function refreshProperties() Rows.refreshProperties() end
-
----Friction, bounce and hardness rows (advanced panel)
----@param holder UIElement
----@param selected FileParserEnvObj[]
-local function buildAdvancedProps(holder, selected)
-    Rows.begin()
-    inwuts.advancedProps = Rows.buildPropertyRows(holder, selected, { { "Friction", "friction" }, { "Bounce", "bounce" }, { "Hardness", "hardness" } })
-end
 
 -- flag is a bit mask (MGE.FLAGS): without a line, the game's value; atmo objects default to static
 ---@param obj FileParserEnvObj loaded object, or an atmo object
@@ -85,7 +76,6 @@ end
 ---@param holder UIElement
 ---@param selected FileParserEnvObj[]
 local function buildFlags(holder, selected)
-    Rows.begin()
     -- lit when all selected have it; a click clears it then, else sets it on all
     local FLAGS = MGE.FLAGS
     local function allHave(objects, bits)
@@ -140,8 +130,7 @@ end
 ---@param holder UIElement
 ---@param selected FileParserEnvObj[]
 local function buildModel(holder, selected)
-    Rows.begin()
-    if atmoShown() then return end -- ui/editor_atmo.lua's rows are here
+    if atmoShown() then return end
     local current = sharedChoice(selected, getModel)
     local labels = { [false] = "Pick model", mixed = "Mixed" }
     local label = current == nil and "-" or labels[current] or tostring(current)
@@ -176,10 +165,9 @@ local function reindex()
     MGE.say("reindex moved " .. moved .. " objects")
 end
 
----Ids row (rebuilt only to hide it on the Atmo list)
+---Ids row (not on the Atmo list)
 ---@param holder UIElement
 local function buildIdRow(holder)
-    Rows.begin()
     if atmoShown() then return end
     createToggleButtonRow("Ids", holder, {
         { label = "Reindex", active = false, onClick = reindex },
@@ -190,7 +178,6 @@ end
 ---Atmo row: To atmo on the Objects list, To objects on the Atmo list
 ---@param holder UIElement
 local function buildLayerRow(holder)
-    Rows.begin()
     if atmoShown() then
         createToggleButtonRow("Atmo", holder, {
             { label = "To objects", active = false, onClick = function() MGE.AtmoLayer.toObjects() end },
@@ -202,15 +189,8 @@ local function buildLayerRow(holder)
     end
 end
 
+Rows.object.flags, Rows.object.model = buildFlags, buildModel
+Rows.object.ids, Rows.object.layer = buildIdRow, buildLayerRow
+
 ---@type EditorPanelModule
-return {
-    blocks = {
-        { name = "advancedProps", build = buildAdvancedProps, panel = "advanced", row = 0, rows = 3 },
-        { name = "flags", build = buildFlags, panel = "advanced", row = 3, rows = 1 },
-        -- objects only; ui/editor_atmo.lua uses rows 4-5
-        { name = "model", build = buildModel, panel = "advanced", row = 4, rows = 1 },
-        { name = "ids", build = buildIdRow, panel = "advanced", row = 5, rows = 1 },
-        { name = "layer", build = buildLayerRow, panel = "advanced", row = 6, rows = 1 },
-    },
-    inputs = { rebuilt = { "advancedProps" } },
-}
+return {}

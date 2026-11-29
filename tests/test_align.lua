@@ -187,3 +187,18 @@ T.test("contact: drag snap stops on the real shapes; boxes overlapping while sha
     T.near(GizmoMath.pushOut({ box }, { pill }, { 2, 0, 0 }, { { 1, 0, 0 } })[1], 1.5, 1e-3, "a box against a pill's side")
 end)
 
+T.test("align: an object's surface distance follows its shape and turn", function()
+    withObjects({
+        { pos = "0 0 0", sides = { 2, 4, 6 } },
+        { pos = "0 0 0", sides = { 2, 4, 6 }, rot = "0 0 90" },
+        { pos = "0 0 0", sides = { 0.5, 0, 0 }, shape = MGE.SHAPE.SPHERE },
+        { pos = "0 0 0", sides = { 0.5, 2, 0 }, shape = MGE.SHAPE.CAPSULE },
+    }, function(o)
+        T.near(Transforms.surfaceDistance(o[1], { 1, 0, 0 }), 1, 1e-9, "box: half its x side")
+        T.near(Transforms.surfaceDistance(o[1], { 0, 0, -1 }), 3, 1e-9, "half its z side")
+        T.near(Transforms.surfaceDistance(o[2], { 1, 0, 0 }), 2, 1e-9, "turned a quarter: half its y side")
+        T.near(Transforms.surfaceDistance(o[3], { 0, 1, 0 }), 0.5, 1e-9, "sphere: its radius")
+        T.near(Transforms.surfaceDistance(o[4], { 1, 0, 0 }), 0.5, 1e-9, "pill side: the radius")
+        T.near(Transforms.surfaceDistance(o[4], { 0, 0, 1 }), 1.5, 1e-9, "pill end: half the length and the cap")
+    end)
+end)

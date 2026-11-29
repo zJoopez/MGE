@@ -513,7 +513,7 @@ function assetsView.newObject()
     assetsView.addObjects({ { kind = "env_obj", id = 1, props = assetsView.defaultProps() } }, false, true)
 end
 
----Link tab Create with nothing picked: two touching DEFAULT_OBJECTs in front of the camera, joined at
+---Link row Create with nothing picked: two touching DEFAULT_OBJECTs in front of the camera, joined at
 ---their shared face. One undo step
 ---@param jointId integer the empty slot
 ---@return boolean added

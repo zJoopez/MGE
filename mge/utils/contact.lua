@@ -1,4 +1,4 @@
--- Exact contact for drag snapping and Align's Touch. A snap box is { min, max, shape? }: without a shape it is the
+-- Exact contact for drag snapping and Align's Touch, and the joints' Align points. A snap box is { min, max, shape? }: without a shape it is the
 -- shape itself (a box along the world axes); else shape = { kind = "box", c, axes (unit, rows), half } or
 -- { kind = "round", c, a (half the straight part, 0 0 0 for a sphere), r }. Touching isn't overlapping
 
@@ -178,6 +178,52 @@ function Contact.range(a, b, offset, dir, from, to)
     local first, last = edge(from), edge(to)
     if last - first <= TOUCH then return nil end
     return max(first, from), last < to and last or to
+end
+
+---How far a shape's surface is from its center along l (unit, in the shape's own axes): box full sides, sphere x
+---radius, cylinder (pill) x radius and y length between the caps, along z
+---@param shape string "box", "sphere" or "cylinder"
+---@param s number[] sides
+---@param l number[]
+---@return number
+function Contact.exitDistance(shape, s, l)
+    if shape == "sphere" then return abs(s[1]) end
+    if shape == "cylinder" then
+        local radius, half = abs(s[1]), abs(s[2]) / 2
+        local a = abs(l[3])
+        local side = sqrt(max(1 - a * a, 0))
+        if side > 1e-9 and radius / side * a <= half then return radius / side end
+        return a * half + sqrt(max(a * a * half * half - half * half + radius * radius, 0))
+    end
+    local t = huge
+    for k = 1, 3 do
+        local h = abs(s[k]) / 2
+        if abs(l[k]) > 1e-9 then t = math.min(t, h / abs(l[k])) end
+    end
+    return t < huge and t or 0
+end
+
+---A joint's Align point on the line between its two ends' centers: start / end on them, center halfway. With
+---surface, on their surfaces facing each other instead
+---@param A number[]
+---@param B number[]
+---@param where "start"|"center"|"end"
+---@param surface (fun(i: integer, d: number[]): number)? end i's (1: A, 2: B) surface distance along unit d
+---@return number[]? point nil: surfaces wanted and the centers coincide
+function Contact.linePoint(A, B, where, surface)
+    local S, E = A, B
+    if surface then
+        local d = { B[1] - A[1], B[2] - A[2], B[3] - A[3] }
+        local len = sqrt(d[1] * d[1] + d[2] * d[2] + d[3] * d[3])
+        if len < 1e-9 then return nil end
+        for k = 1, 3 do d[k] = d[k] / len end
+        local ta, tb = surface(1, d), surface(2, { -d[1], -d[2], -d[3] })
+        S = { A[1] + d[1] * ta, A[2] + d[2] * ta, A[3] + d[3] * ta }
+        E = { B[1] - d[1] * tb, B[2] - d[2] * tb, B[3] - d[3] * tb }
+    end
+    if where == "start" then return S end
+    if where == "end" then return E end
+    return { (S[1] + E[1]) / 2, (S[2] + E[2]) / 2, (S[3] + E[3]) / 2 }
 end
 
 return Contact

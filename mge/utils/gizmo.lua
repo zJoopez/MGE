@@ -164,7 +164,7 @@ local function gizmoTarget()
     if Gizmo.targetOverride then return Gizmo.targetOverride(Gizmo.mode) end
     if Main.listTab == "misc" then return nil end
     if Main.partsShown() then return MGE.PartTarget and MGE.PartTarget.get() end
-    if Main.listTab == "joints" then
+    if Main.jointsShown() then
         if Gizmo.mode ~= "move" then return nil end
         return MGE.Joints.target(Main.selectedJointList())
     end

@@ -5,16 +5,18 @@ require("toriui.uielement")
 ---@field page integer
 ---@field pageSize integer
 ---@field activeTabs table<string, string> each list's active editor tab (panel id), by list
----@field listTab "objects"|"atmo"|"joints"|"players"|"misc" the shown list (misc: World)
+---@field listTab "objects"|"atmo"|"players"|"misc" the shown list (misc: World)
+---@field openGroups table<string, string?> the open group of the "core" and "objJoints" pages
 ---@field selectedParts table<string, boolean> selected body parts and joints (ui/part_list.lua)
 ---@field selectedPlayer integer last picked player, shown by the panel even when none is selected
 ---@field selectedPlayers table<integer, boolean>
 ---@field selectPlayer fun(id: integer, additive: boolean?)
 ---@field selectedJoints table<integer, boolean> selected joint slots (empty ones too), never empty
----@field jointSlot integer current slot (last clicked, always selected): the Link tab edits it
+---@field jointSlot integer current slot (last clicked, always selected): the Link row edits it
 local Main = { page = 1, pageSize = 66, listTab = "objects", selectedPlayer = 0,
     selectedPlayers = { [0] = true }, selectedJoints = { [1] = true }, jointSlot = 1,
-    activeTabs = { objects = "core", atmo = "core", players = "player", joints = "jointLink", misc = "misc" } }
+    activeTabs = { objects = "core", atmo = "core", players = "player", misc = "misc" },
+    openGroups = { core = "transform", objJoints = "place" } }
 MGE.Main = Main -- before the UI modules load, so they can alias it
 
 local ModData = MGE.ModData
@@ -52,12 +54,11 @@ local listH = LIST_ROWS * rowH
 local ACTIONS_H = px(18)
 local ACTIONS_GAP = Widgets.INSET + Widgets.GAP
 local panelH = BAR_H + listH + ACTIONS_GAP + ACTIONS_H + TAB_PADDING * 2 + EDITOR_TABS_H + EDITOR_H + TAB_PADDING * 2
--- big UI sizes: the list gives up rows (down to 3) so the panel ends above the footer
+-- big UI sizes: the list gives up rows (down to 2) so the panel ends above the footer
 local fitH = (WIN_H or 720) - FOOTER_H
-while panelH > fitH and LIST_ROWS > 3 do
+while panelH > fitH and LIST_ROWS > 2 do
     LIST_ROWS, listH, panelH = LIST_ROWS - 1, listH - rowH, panelH - rowH
 end
-Main.LIST_ROWS = LIST_ROWS -- the Link tab's object grid matches
 
 local BAR_COLOR = Widgets.BAR_COLOR
 local BAR_STYLE = { bg = BAR_COLOR, hover = Widgets.HOVER_COLOR, pressed = TB_MENU_DEFAULT_DARKEST_COLOR }
@@ -201,7 +202,6 @@ end
 local listTabNames = {
     { id = "objects", label = "Objects" },
     { id = "atmo", label = "Atmo" },
-    { id = "joints", label = "Joints" },
     { id = "players", label = "Players" },
     { id = "misc", label = "World" },
 }
@@ -264,18 +264,16 @@ updateContentHeight(tabRow.size.h, 0)
 -- editor tabs per list; a tab's id is the panel it shows (PANELS in ui/editor.lua)
 local OBJECT_TABS = {
     { id = "core", label = "Core" },
-    { id = "advanced", label = "Advanced" },
-    { id = "thrust", label = "Thrust" },
+    { id = "objJoints", label = "Joints" }, -- env joints (Main.jointsShown)
     { id = "generate", label = "Generate" },
 }
 local TAB_SETS = {
     objects = OBJECT_TABS,
-    atmo = OBJECT_TABS, -- the same panels, on atmo objects' lines
+    atmo = { OBJECT_TABS[1], OBJECT_TABS[3] }, -- the same panels, on atmo objects' lines
     -- Player: whole players; the others: body parts and joints (Main.partsShown)
     players = { { id = "player", label = "Player" }, { id = "parts", label = "Parts" },
         { id = "partsJoints", label = "Joints" } },
     misc = { { id = "misc", label = "Core" } },
-    joints = { { id = "jointLink", label = "Link" }, { id = "joint", label = "Properties" } },
 }
 -- tabs as wide as the objects' ones, so rows line up
 local TAB_SLOTS = #TAB_SETS.objects
@@ -455,10 +453,29 @@ function Main.applyTab()
     if Main.window and not Main.window.destroyed and not Main.window.displayed then Main.window:hide() end
 end
 
----The Players list shows a part tab (Parts, Advanced, Joints): clicks, keys and the gizmo act on parts
+---The Players list shows a part tab (Parts, Joints): clicks, keys and the gizmo act on parts
 ---@return boolean
 function Main.partsShown()
     return Main.listTab == "players" and Main.activeTabs.players ~= "player"
+end
+
+---The Objects list shows its Joints tab: list, clicks, keys and the gizmo act on env joints
+---@return boolean
+function Main.jointsShown()
+    return Main.listTab == "objects" and Main.activeTabs.objects == "objJoints"
+end
+
+---Camera follow for what just came into view
+local function followView()
+    if Main.partsShown() and next(Main.selectedParts) then
+        MGE.PartList.follow()
+    elseif Main.listTab == "players" then
+        MGE.Camera.followPlayer(Main.selectedPlayerList())
+    elseif Main.jointsShown() then
+        Main.followJoints()
+    else
+        MGE.Camera.followSelection()
+    end
 end
 
 ---Makes a tab its list's active one; a panel on several lists goes to the shown one if it has it
@@ -469,8 +486,14 @@ function Main.setTab(id)
     local before = Main.activeTabs[list]
     Main.activeTabs[list] = id
     Main.applyTab()
-    -- the Players list's buttons and info follow its tab
-    if list == "players" and list == Main.listTab and before ~= id then Main.updateWindow() end
+    if list ~= Main.listTab or before == id then return end
+    if list == "players" then
+        Main.updateWindow() -- the list's buttons and info follow its tab
+    elseif before == "objJoints" or id == "objJoints" then
+        MGE.Joints.linkPick = nil
+        Main.updateWindow()
+        followView()
+    end
 end
 
 ---Selecting on a list showing Generate switches it to Core, so the gizmo and rows work on the selection
@@ -571,14 +594,27 @@ function Main.selectedSlot()
     return Main.jointSlot
 end
 
----The slot world clicks pick objects for: the current one while the Link tab shows
+---The slot a world or list click picks an object for: the current one while a Link side is picking
 ---@return integer?
 function Main.linkSlot()
-    if Main.listTab ~= "joints" or Main.activeTabs.joints ~= "jointLink" then return nil end
+    if not Main.jointsShown() or Main.openGroups.objJoints ~= "place" or not MGE.Joints.linkPick then return nil end
     return Main.jointSlot
 end
 
----Camera follow on the Joints list: frames the objects the selected joints link
+---Opens a collapsible group of the Core or Joints page (again: closes it)
+---@param page "core"|"objJoints"
+---@param id string
+function Main.toggleGroup(page, id)
+    Main.openGroups[page] = Main.openGroups[page] ~= id and id or nil
+    if MGE.Joints.linkPick then
+        MGE.Joints.linkPick = nil
+        Main.updateWindow() -- the list goes back to joints
+    else
+        MGE.EditorRows.refreshBlocks({ page })
+    end
+end
+
+---Camera follow on the Joints tab: frames the objects the selected joints link
 local function followJoints()
     local ids = MGE.Joints.getObjectIds(Main.selectedJointList())
     local objects = {}
@@ -589,14 +625,15 @@ local function followJoints()
 end
 Main.followJoints = followJoints
 
----Drops a draft for another slot after the joint selection changed
+---After the joint selection changed: stops picking, drops a draft for another slot
 local function dropOtherDraft()
+    MGE.Joints.linkPick = nil
     local draft = MGE.Joints.draft
     if draft and draft.jointId ~= Main.jointSlot then MGE.Joints.resetDraft() end
 end
 
 ---Picks a joint slot: click selects only it, Shift toggles it; one always stays selected. An empty
----slot opens the Link tab
+---slot opens the Place group (Link)
 ---@param id integer joint id
 ---@param additive boolean?
 function Main.selectJoint(id, additive)
@@ -616,7 +653,7 @@ function Main.selectJoint(id, additive)
     dropOtherDraft()
     if Main.selectedJoints[id] then
         followJoints()
-        if not MGE.Joints.find(id) and Main.activeTabs.joints ~= "jointLink" then Main.setTab("jointLink") end
+        if not MGE.Joints.find(id) then Main.openGroups.objJoints = "place" end
     end
     Main.onSelectionChanged() -- the grid restyles its cells itself
 end
@@ -631,7 +668,7 @@ function Main.selectJointsOnly(ids)
     dropOtherDraft()
 end
 
----Ctrl + A on the Joints list: every joint, or only the current slot when all are selected
+---Ctrl + A on the Joints tab: every joint, or only the current slot when all are selected
 function Main.toggleSelectAllJoints()
     local joints = ModData.parsed.env_obj_joint
     local all = #joints > 0
@@ -648,28 +685,24 @@ function Main.toggleSelectAllJoints()
     Main.updateWindow()
 end
 
----Switches the shown list (the Atmo list makes the mod's objects see-through)
----@param id "objects"|"atmo"|"joints"|"players"|"misc"
-function Main.setListTab(id)
-    local changed = Main.listTab ~= id
+---Shows a list, on `tab` if given (the Atmo list makes the mod's objects see-through)
+---@param id "objects"|"atmo"|"players"|"misc"
+---@param tab string? panel id to make its active one
+function Main.show(id, tab)
+    local list, joints = Main.listTab, Main.jointsShown()
     Main.listTab = id
-    if id ~= "joints" then MGE.Joints.worldPick = false end
+    if tab then Main.activeTabs[id] = tab end
+    if not Main.jointsShown() then MGE.Joints.linkPick = nil end
     MGE.AtmoLayer.setObjectsSeeThrough(id == "atmo")
     applyListTab()
     Main.applyTab()
     Main.updateWindow()
-    if changed then
-        if id == "players" and Main.partsShown() and next(Main.selectedParts) then
-            MGE.PartList.follow()
-        elseif id == "players" then
-            MGE.Camera.followPlayer(Main.selectedPlayerList())
-        elseif id == "joints" then
-            followJoints()
-        else
-            MGE.Camera.followSelection()
-        end
-    end
+    if list ~= id or joints ~= Main.jointsShown() then followView() end
 end
+
+---Switches the shown list
+---@param id "objects"|"atmo"|"players"|"misc"
+function Main.setListTab(id) Main.show(id) end
 
 ---Why dynamic objects won't fully work yet, nil when they do
 ---@return string?
@@ -698,7 +731,7 @@ Main.refreshCounters = setDynamicStrings
 local function createObjSelector()
     if Main.listTab == "players" then
         part_list.create(obj_selector_container)
-    elseif Main.listTab == "joints" then
+    elseif Main.jointsShown() then
         joint_list.create(obj_selector_container)
     elseif Main.listTab == "atmo" then
         obj_selector.create(obj_selector_container, ModData.parsed.atmo, "atmo")

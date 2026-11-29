@@ -1450,35 +1450,19 @@ function BodyParts.setLink(section, joint, parent, child)
     return true, nil
 end
 
----How far a body's surface is from its center along d (player frame, unit), its shape and rot as placed:
----box sides, sphere x radius, pill along its z (x radius, y length between the caps)
+---How far a body's surface is from its center along d (player frame, unit), its shape and rot as placed
 ---@param section BodySection
 ---@param name string
 ---@param d number[] unit
 ---@return number
 local function surfaceDistance(section, name, d)
     local s = BodyParts.vector(section, "body", name, "sides") or { 0.1, 0.1, 0.1 }
-    local shape = BodyParts.shape(section, name) or "box"
-    if shape == "sphere" then return math.abs(s[1]) end
     local r = BodyParts.vector(section, "body", name, "rot")
     local l = turned(r) and Mat3.apply(Mat3.transpose(BodyParts.rotMatrix(r --[[@as number[] ]])), d) or d
-    if shape == "cylinder" then
-        local radius, half = math.abs(s[1]), math.abs(s[2]) / 2
-        local a = math.abs(l[3])
-        local side = math.sqrt(math.max(1 - a * a, 0))
-        if side > 1e-9 and radius / side * a <= half then return radius / side end
-        return a * half + math.sqrt(math.max(a * a * half * half - half * half + radius * radius, 0))
-    end
-    local t = math.huge
-    for k = 1, 3 do
-        local h = math.abs(s[k]) / 2
-        if math.abs(l[k]) > 1e-9 then t = math.min(t, h / math.abs(l[k])) end
-    end
-    return t < math.huge and t or 0
+    return MGE.Contact.exitDistance(BodyParts.shape(section, name) or "box", s, l)
 end
 
----Where Align puts a joint (player frame), on the line between its two bodies' centers A and B: start / end
----A / B (edge: their surface facing the other), center halfway between those
+---Where Align puts a joint (player frame), on the line between its two bodies (Contact.linePoint)
 ---@param section BodySection
 ---@param joint string
 ---@param where "start"|"center"|"end"
@@ -1490,17 +1474,10 @@ function BodyParts.alignPoint(section, joint, where, edge)
     if not link then return nil, joint .. " links no bodies" end
     local A, B = BodyParts.placed(section, link[1]), BodyParts.placed(section, link[2])
     if not A or not B then return nil, joint .. ": no body " .. (A and link[2] or link[1]) end
-    local S, E = A, B
-    if edge then
-        local d = unit(sub(B, A))
-        if length(d) < 1e-9 then return nil, joint .. ": its bodies share a center" end
-        local ta, tb = surfaceDistance(section, link[1], d), surfaceDistance(section, link[2], { -d[1], -d[2], -d[3] })
-        S = { A[1] + d[1] * ta, A[2] + d[2] * ta, A[3] + d[3] * ta }
-        E = { B[1] - d[1] * tb, B[2] - d[2] * tb, B[3] - d[3] * tb }
-    end
-    if where == "start" then return S, nil end
-    if where == "end" then return E, nil end
-    return { (S[1] + E[1]) / 2, (S[2] + E[2]) / 2, (S[3] + E[3]) / 2 }, nil
+    local point = MGE.Contact.linePoint(A, B, where,
+        edge and function(i, d) return surfaceDistance(section, link[i], d) end or nil)
+    if not point then return nil, joint .. ": its bodies share a center" end
+    return point, nil
 end
 
 ---Align: moves the joints (Mirror: their twins too, each by its own bodies) to BodyParts.alignPoint. Bodies

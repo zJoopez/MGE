@@ -139,7 +139,7 @@ function Joints.transformAxis(joint, fn)
     joint.props.axis = formatVector(fn(parseVector(joint.props.axis)))
 end
 
--- Joints list buttons: each is one undo step and a reload; joints stay in id order
+-- Joint list buttons: each is one undo step and a reload; joints stay in id order
 
 local function sortJoints()
     table.sort(ModData.parsed.env_obj_joint, function(a, b) return (a.id or 0) < (b.id or 0) end)
@@ -190,7 +190,7 @@ function Joints.midpoint(obj1, obj2)
     return formatVector(m[1], m[2], m[3])
 end
 
----Halfway between a joint's two objects (Recenter, and the start for joints without a pos line).
+---Halfway between a joint's two objects (where joints without a pos line start).
 ---nil when an object is gone
 ---@param joint FileParserEnvObjJoint
 ---@return number[]?
@@ -339,7 +339,7 @@ function Joints.setComponent(joints, key, index, count, value)
     end)
 end
 
--- Move gizmo on the Joints list: a drag only offsets the drawn anchors (posPreview); the release
+-- Move gizmo on the Joints tab: a drag only offsets the drawn anchors (posPreview); the release
 -- writes the pos lines
 
 ---@class JointPosPreview
@@ -420,30 +420,53 @@ function Joints.setPosAxis(joints, index, value)
     end)
 end
 
----Moves joints' anchors halfway between the two objects each links
+-- Align: true puts anchors on the objects' surfaces, false on their centers
+Joints.alignEdge = true
+
+---Where Align puts a joint, on the line between its two objects (Contact.linePoint)
+---@param joint FileParserEnvObjJoint
+---@param where "start"|"center"|"end" start: its first object
+---@param edge boolean?
+---@return number[]? point
+---@return string? why not
+function Joints.alignPoint(joint, where, edge)
+    local a, b = Joints.objectById(joint.obj1), Joints.objectById(joint.obj2)
+    if not a or not b then return nil, "joint " .. tostring(joint.id) .. ": its objects are gone" end
+    local ends, positionOf = { a, b }, MGE.Transforms.positionOf
+    local point = MGE.Contact.linePoint(positionOf(a), positionOf(b), where,
+        edge and function(i, d) return MGE.Transforms.surfaceDistance(ends[i], d) end or nil)
+    if not point then return nil, "joint " .. tostring(joint.id) .. ": its objects share a center" end
+    return point, nil
+end
+
+---Align: moves joints' anchors to Joints.alignPoint (a locked one becomes a hinge there), one undo step
 ---@param joints FileParserEnvObjJoint[]
+---@param where "start"|"center"|"end"
 ---@return boolean changed
-function Joints.centerPos(joints)
+function Joints.alignAnchors(joints, where)
     return Joints.moveAnchors(joints, function(joint)
-        local m = Joints.jointMidpoint(joint)
-        return m and formatVector(m[1], m[2], m[3]) or nil
+        local p, why = Joints.alignPoint(joint, where, Joints.alignEdge)
+        if not p then
+            MGE.say(why)
+            return nil
+        end
+        return formatVector(p[1], p[2], p[3])
     end)
 end
 
--- Link tab: a slot's two objects are picked into a draft (an unordered pair: click adds, click again
--- removes). The mod changes only on Create / Update; another slot or Reset drops the draft
+-- Link row: a slot's two objects as a draft. A side is picked (its button), then an object clicked in the world
+-- or the list. The mod changes only on Create / Update; another slot drops the draft
 
 ---@class JointDraft
 ---@field jointId integer the slot (joint id) the draft is for
----@field obj1 integer? first picked object, set whenever obj2 is
----@field obj2 integer? second picked object
+---@field obj1 integer?
+---@field obj2 integer?
 
 ---@type JointDraft?
 Joints.draft = nil
----Pick from world: world clicks pick objects for the draft. Off, a click goes to the Objects list as
----anywhere else. Turned off after Create / Update, Reset and leaving the list
-Joints.worldPick = false
----Set by ui/editor_link.lua: called when the draft changes
+---@type "obj1"|"obj2"|nil the side the next object click goes into
+Joints.linkPick = nil
+---Set by ui/editor_joints.lua: called when the draft or the picked side changes
 ---@type fun()
 Joints.onDraftChanged = function() end
 
@@ -469,7 +492,7 @@ end
 
 ---Drops the draft: the saved link shows again
 function Joints.resetDraft()
-    Joints.draft = nil
+    Joints.draft, Joints.linkPick = nil, nil
 end
 
 ---@param draft JointDraft
@@ -479,25 +502,26 @@ function Joints.draftHas(draft, objId)
     return draft.obj1 == objId or draft.obj2 == objId
 end
 
----A clicked object: added to the pair, or taken out when it's picked already
+---Picks a side (again: off)
+---@param side "obj1"|"obj2"
+function Joints.togglePick(side)
+    Joints.linkPick = Joints.linkPick ~= side and side or nil
+    Joints.onDraftChanged()
+end
+
+---An object clicked while picking: into that side of the slot's draft (the other side's object: they trade
+---places). An empty other side is picked next
 ---@param slotId integer
 ---@param objId integer
----@return boolean used false when the object can't be used (says why)
-function Joints.offerDraft(slotId, objId)
-    if not Joints.objectById(objId) then return false end
+---@return boolean used
+function Joints.pickDraft(slotId, objId)
+    local side = Joints.linkPick
+    if not side or not Joints.objectById(objId) then return false end
     local draft = Joints.editDraft(slotId)
-    if draft.obj1 == objId then
-        draft.obj1, draft.obj2 = draft.obj2, nil
-    elseif draft.obj2 == objId then
-        draft.obj2 = nil
-    elseif not draft.obj1 then
-        draft.obj1 = objId
-    elseif not draft.obj2 then
-        draft.obj2 = objId
-    else
-        MGE.say("a joint links two objects: click a picked one to take it out first")
-        return false
-    end
+    local other = side == "obj1" and "obj2" or "obj1"
+    if draft[other] == objId then draft[other] = draft[side] end
+    draft[side] = objId
+    Joints.linkPick = not draft[other] and other or nil
     Joints.onDraftChanged()
     return true
 end

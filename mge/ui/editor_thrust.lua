@@ -1,4 +1,4 @@
--- Thrust tab: Frames, Direction, Axes (World / Object / Off)
+-- The Core page's Thrust group: Frames, Direction, Axes (World / Object / Off)
 local Rows = MGE.EditorRows
 local ModData = MGE.ModData
 local History = MGE.History
@@ -120,7 +120,6 @@ end
 ---@param holder UIElement
 ---@param selected FileParserEnvObj[]
 local function buildThrust(holder, selected)
-    Rows.begin()
     local function shown(read)
         return sharedChoice(selected, function(obj) return read(getThrust(obj) or THRUST_DEFAULT) end)
     end
@@ -153,8 +152,9 @@ local function buildThrust(holder, selected)
 end
 
 
+Rows.object.thrust = buildThrust
+
 ---@type EditorPanelModule
 return {
-    blocks = { { name = "thrust", build = buildThrust, panel = "thrust", row = 0, rows = 3 } },
     inputs = { rebuilt = { "thrust" } },
 }

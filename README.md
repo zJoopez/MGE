@@ -17,14 +17,13 @@ starting a second one.
 
 ## What it does
 
-The window has five lists, each with its own tabs.
+The window has four lists, each with its own tabs. Rows are in collapsible groups, one open at a time.
 
 | List | Tabs |
 |---|---|
-| **Objects** | **Core**: position, rotation, scale, color, mass, shape, visibility, align. **Advanced**: friction, bounce, hardness, flags, model, reindexing ids, To atmo. **Thrust**: frames, direction, axes. **Generate**: rows, rings and grids of new objects, each piece turned with Rot or the Rotate gizmo. |
-| **Atmo** | **Core**: as on Objects, with To objects. **Advanced**: friction, bounce, hardness, flags (as on Objects, for Atmo Play), depth, graphics levels, kept lines. **Generate**: as on Objects. |
-| **Joints** | **Link**: the two objects a joint connects, picked in the list or, with Pick from world on, in the world. **Properties**: position, axis, range, strength, velocity, type. |
-| **Players** | **Player**: start position, rotation, scale and part averages of the selected players, model reset. **Parts**: position, rotation, sides and shape of the selected body parts. **Advanced**: density, friction, bounce, hardness, flag. **Joints**: position, radius, strength, velocity, axis, range of the selected joints. |
+| **Objects** | **Core**: Transform (position, rotation, scale, color, shape, align), Physics (mass, friction, bounce, hardness, flags), Misc (visibility, model, reindexing ids, To atmo), Thrust (frames, direction, axes). **Joints**: the 24 joint slots; Place (position, Link, Align), Motor (axis, range, strength, velocity), Other (type, visibility). **Generate**: rows, rings and grids of new objects, each piece turned with Rot or the Rotate gizmo. |
+| **Atmo** | **Core**: as on Objects, Misc has Collision and Motion (props) and To objects instead of model and ids. **Generate**: as on Objects. |
+| **Players** | **Player**: start position, rotation, scale and part averages of the selected players, model reset. **Parts**: Transform, Physics, Thrust and Scoring of the selected body parts. **Joints**: Place, Motor, Physics and Scoring of the selected joints. |
 | **World** | The mod's name (where Save writes), its message, the atmo's shader, map import, Export (Atmo, Mod), Atmo: Playable / Default (a playable atmo mod, or the atmo only drawn), Reset all (loads the classic mod). |
 
 - Number fields apply what you type when you leave them (click elsewhere) or press Enter, then show the
@@ -40,7 +39,11 @@ The window has five lists, each with its own tabs.
   and it jumps to its other side. **Each** (default): every selected object stops by itself; **Group** (Settings >
   Snapping): they keep their layout. Turned objects, spheres and pills stop where their real shapes meet (in a dense pile of them, by the boxes
   around them). Keep Shift held until you let go.
-- **Align** (Core tab): press **Align to object** and click one; MGE's window hides and a top bar previews the
+- **Joints** (Objects list): click a slot (Shift adds), or a joint's anchor in the world. **Link**: click one of
+  its two objects' buttons, then an object in the world or the list; **Create / Update** writes it to every
+  selected slot. With nothing picked in an empty slot, Create adds two joined objects. **Align** puts the anchor on
+  the line between the two objects: Start, Center or End, on their surfaces with **Edge** lit.
+- **Align** (Core > Transform): press **Align to object** and click one; MGE's window hides and a top bar previews the
   selection lined up with it (drag turns the camera):
   X / Y / Z, then low to high along it: -Touch (against the reference's low side), Min, Center, Max, Touch (against its high
   side; Z: on top). The touches take one axis.
@@ -62,7 +65,7 @@ everything acts on:
 
 - **Player tab:** whole players. P0, P1... select them (Shift adds), as do world clicks and Shift + drag; the
   list's buttons add, duplicate, import, export and delete players. A click on the map opens the part's tab.
-- **Parts, Advanced and Joints tabs:** single body parts and joints of the players' models.
+- **Parts and Joints tabs:** single body parts and joints of the players' models.
 
 On the part tabs:
 
@@ -100,14 +103,14 @@ the mod.
   - **Import** reads an `.atmo` from `assets/atmo` or `data/atmospheres` (the game's atmos and your own)
     and adds its objects where the file has them. **Export** writes the selected ones to `assets/atmo`.
   - On this list the atmo objects are drawn in their own color and the mod's objects turn see-through.
-- **Editing:** the **Core** and **Advanced** tabs are the objects' tabs, on the selected atmo objects. The
-  gizmo, clicks and Shift + drag work the same. Advanced's last row has **To objects**.
+- **Editing:** the **Core** tab is the objects' tab, on the selected atmo objects. The
+  gizmo, clicks and Shift + drag work the same. Misc's last row has **To objects**.
   Mass, Visible, Friction, Bounce, Hardness and Flags only act in a playable atmo mod (Atmo Play, below): the
   game's own atmo ignores those lines. Static off makes a prop, pushable in Atmo Play. Model and Ids aren't on
   the Atmo list; Collision and Motion (props) are. Lines MGE doesn't edit (depth, graphics levels, animation)
   are kept as written. The **Generate** tab works as on Objects, and its pieces
   go to the atmo (no joints field there: atmos have none).
-- **To atmo** (Objects → Advanced) moves the selected objects into the atmo and frees their ids. **To
+- **To atmo** (Objects → Core → Misc) moves the selected objects into the atmo and frees their ids. **To
   objects** moves atmo objects back while there are free ids. Objects joined by a joint stay.
 - **Saving:** Save keeps the atmo **inside the mod**, as `#@` comment lines the game skips (one file to
   share), and opening the mod reads it back. **Atmo Play** draws it when the mod is loaded (a playable mod: also
@@ -165,10 +168,10 @@ each player, in fights, and the game records those moves, so replays need nothin
 | Alt + Q / W / E | Move / Rotate / Scale tool (press again to turn it off) |
 | Shift while dragging Move | Stop against other objects |
 | Shift + Z / Shift + Y | Undo / redo (50 steps; the selection stays as it is) |
-| Ctrl + Shift + Z / Y | Selection back / forward (Objects, Atmo, and the Players list's part tabs, 50 steps): brings back a selection a misclick replaced |
+| Ctrl + Shift + Z / Y | Selection back / forward (Objects except its Joints tab, Atmo, and the Players list's part tabs, 50 steps): brings back a selection a misclick replaced |
 | Ctrl + S | Save |
-| Ctrl + A | Select / deselect all (objects, atmo objects, players, or on the part tabs the shown player's parts or joints) |
-| Ctrl + N / Ctrl + D | New / duplicate (an object, atmo object, player or joint, on the shown list) |
+| Ctrl + A | Select / deselect all (objects, atmo objects, players, env joints on the Joints tab, or on the part tabs the shown player's parts or joints) |
+| Ctrl + N / Ctrl + D | New / duplicate (an object, atmo object, player, or on the Joints tab a joint) |
 | Delete | Delete the selection on the shown list (asks first) |
 | Shift + drag | Box select: adds what the box shows (the front ones) |
 | Ctrl + Shift + drag | Box select through: adds everything inside the box, hidden ones too (fast on big atmos) |

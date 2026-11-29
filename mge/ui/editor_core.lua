@@ -1,5 +1,7 @@
--- Core tab: Pos, Rot, Scale, Color, Mass, Shape, Visible, Align. On the Atmo list the
--- same rows edit atmo lines only; Mass and Visible act in Atmo Play (the game's atmo ignores them)
+-- Core page (Objects and Atmo lists): the selection's rows in collapsible groups. Transform: Pos, Rot, Scale, Color,
+-- Shape, Align. Physics: Mass, Friction, Bounce, Hardness, Flags. Misc: Visible, Model, Ids, Layer (atmo: Visible,
+-- Collision, Motion, Layer). Thrust: Frames, Direction, Axes. Rows from other modules come through Rows.object. On the Atmo list the
+-- rows edit atmo lines only; Mass and Visible act in Atmo Play (the game's atmo ignores them)
 local Rows = MGE.EditorRows
 local ModData = MGE.ModData
 local History = MGE.History
@@ -28,7 +30,6 @@ local transformLabels, highlightTransformLabels = Rows.gizmoLabels()
 ---@param holder UIElement
 ---@param selected FileParserEnvObj[]
 local function buildMeasuredRows(holder, selected)
-    Rows.begin()
     local zeros = { 0, 0, 0 }
     local any = #selected > 0
     local _
@@ -142,11 +143,10 @@ local function pickColor()
     })
 end
 
----Color and Mass rows (placeholders per channel, "mixed" where objects differ)
+---Color row (placeholders per channel, "mixed" where objects differ)
 ---@param holder UIElement
 ---@param selected FileParserEnvObj[]
-local function buildCoreProps(holder, selected)
-    Rows.begin()
+local function buildColor(holder, selected)
     local colors = {}
     for _, obj in ipairs(selected) do colors[obj] = colorOf(obj) end
     local colorHints = {}
@@ -159,7 +159,6 @@ local function buildCoreProps(holder, selected)
         "RGBA 0-255 (up to 500: brighter), empty fields\nkeep each object's own. Click the name: color picker.",
         pickColor)
     Rows.setHighlighted(colorLabel, MGE.WorldSelect.picking ~= nil)
-    inwuts.coreProps = Rows.buildPropertyRows(holder, selected, { { "Mass", "mass" } })
 end
 
 -- Shape applies by reloading; visibility live
@@ -206,16 +205,20 @@ local function setVisible(visible)
     if atmo then Rows.afterAtmoEdit() else refreshProperties() end
 end
 
----Shape and Visible rows
 ---@param holder UIElement
 ---@param selected FileParserEnvObj[]
-local function buildLooks(holder, selected)
+local function buildShape(holder, selected)
     createChoiceRow("Shape", holder, {
         { label = "Box", value = "box" },
         { label = "Sphere", value = "sphere" },
         { label = "Pill", value = "cylinder" },
     }, sharedChoice(selected, getShape), function(shape) Rows.setSelectedProp("shape", shape) end,
         "Sides are kept, so the size may look different.")
+end
+
+---@param holder UIElement
+---@param selected FileParserEnvObj[]
+local function buildVisible(holder, selected)
     createChoiceRow("Visible", holder, {
         { label = "Shown", value = true },
         { label = "Hidden", value = false },
@@ -224,29 +227,57 @@ local function buildLooks(holder, selected)
             or "Hidden objects still collide.")
 end
 
----Color, Mass, Shape and Visible as one block
----@param holder UIElement
----@param selected FileParserEnvObj[]
-local function buildCoreRest(holder, selected)
-    buildCoreProps(holder, selected) -- calls Rows.begin
-    buildLooks(holder, selected)
-end
-
----Align: picks an object, then the Align overlay (ui/align_overlay.lua)
+---Align: picks an object, then the Align view (ui/align_overlay.lua)
 ---@param holder UIElement
 local function buildAlign(holder)
-    Rows.begin()
     Rows.createToggleButtonRow("Align", holder, { { label = "Align to object", active = MGE.Align and MGE.Align.picking,
-        onClick = function() MGE.Align.pick() end } }, "Click, then click an object in the world:\na panel lines the selection up " ..
-        "with it,\npreviewed. Each or Group.")
+        onClick = function() MGE.Align.pick() end } }, "Click, then click an object in the world:\na top bar lines the " ..
+        "selection up with it,\npreviewed. Each or Group.")
+end
+
+---------------------------------------------------------------------------------------------------- the page
+
+---@type RowGroup[]
+local GROUPS = {
+    { id = "transform", label = "Transform", contents = "Pos, Rot, Scale, Color, Shape, Align",
+        build = function(holder, selected)
+            buildMeasuredRows(holder, selected)
+            buildColor(holder, selected)
+            buildShape(holder, selected)
+            buildAlign(holder)
+        end },
+    { id = "physics", label = "Physics", contents = "Mass, Friction, Bounce, Hardness, Flags",
+        build = function(holder, selected)
+            inwuts.physicsProps = Rows.buildPropertyRows(holder, selected,
+                { { "Mass", "mass" }, { "Friction", "friction" }, { "Bounce", "bounce" }, { "Hardness", "hardness" } })
+            Rows.object.flags(holder, selected)
+        end },
+    { id = "misc", label = "Misc", contents = "Visible, Model, Ids, Layer\n(atmo: Visible, Collision, Motion, Layer)",
+        build = function(holder, selected)
+            buildVisible(holder, selected)
+            Rows.object.model(holder, selected) -- objects only
+            Rows.object.ids(holder, selected) -- objects only
+            Rows.object.atmo(holder, selected) -- atmo only
+            Rows.object.layer(holder, selected)
+        end },
+    { id = "thrust", label = "Thrust", contents = "Frames, Direction, Axes",
+        build = function(holder, selected) Rows.object.thrust(holder, selected) end },
+}
+
+-- the page's input lists: closed groups have none
+local INPUTS = { "position", "angle", "size", "color", "physicsProps", "thrust" }
+
+---@param holder UIElement
+---@param selected FileParserEnvObj[]
+local function buildPage(holder, selected)
+    Rows.begin()
+    for _, name in ipairs(INPUTS) do inwuts[name] = {} end
+    local Main = MGE.Main
+    Rows.groups(holder, GROUPS, Main.openGroups.core, function(id) Main.toggleGroup("core", id) end, selected)
 end
 
 ---@type EditorPanelModule
 return {
-    blocks = {
-        { name = "measured", build = buildMeasuredRows, panel = "core", row = 0, rows = 3 },
-        { name = "coreProps", build = buildCoreRest, panel = "core", row = 3, rows = 4 },
-        { name = "align", build = buildAlign, panel = "core", row = 7, rows = 1 },
-    },
-    inputs = { rebuilt = { "position", "angle", "size", "color", "coreProps" } },
+    blocks = { { name = "core", build = buildPage, panel = "core", row = 0, rows = MGE.Widgets.PANEL_ROWS } },
+    inputs = { rebuilt = { "position", "angle", "size", "color", "physicsProps" } },
 }

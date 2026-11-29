@@ -637,7 +637,7 @@ local function listAction(action)
     if tab == "players" then
         local L = MGE.PlayerList
         actions = { new = L.newPlayer, duplicate = L.duplicate, delete = L.deleteSelected }
-    elseif tab == "joints" then
+    elseif MGE.Main.jointsShown() then
         local L = MGE.JointList
         actions = { new = L.newJoint, duplicate = L.duplicate, delete = L.deleteSelected }
     elseif tab == "atmo" then
@@ -756,7 +756,7 @@ local function onKeyDown(key)
             MGE.PartList.toggleSelectAll()
         elseif tab == "players" then
             MGE.Main.toggleSelectAllPlayers()
-        elseif tab == "joints" then
+        elseif MGE.Main.jointsShown() then
             MGE.Main.toggleSelectAllJoints()
         elseif tab == "atmo" then
             MGE.Main.toggleSelectAllAtmo()

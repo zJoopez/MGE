@@ -1,5 +1,6 @@
--- Joints list: all MAX_ENV_JOINTS slots in a grid (empty ones faint). One slot is always current and
--- selected; Shift + click adds slots. An empty slot opens the Link tab, where Create makes the joint
+-- The Objects list on its Joints tab: all MAX_ENV_JOINTS slots in a grid (empty ones faint). One slot is always
+-- current and selected; Shift + click adds slots. An empty slot opens the page's Place group, where Create makes the
+-- joint. While a Link side is picking, the objects show instead
 
 local joint_list = {}
 MGE.JointList = joint_list -- for the shortcuts
@@ -30,7 +31,7 @@ local function allSelected()
     return true
 end
 
----New: the lowest empty slot on the Link tab, with up to two selected objects already picked
+---New: the lowest empty slot with up to two selected objects already picked
 function joint_list.newJoint()
     local id = Joints.nextId()
     if not id then
@@ -45,7 +46,7 @@ function joint_list.newJoint()
         draft.obj1 = objects[1].id
         draft.obj2 = objects[2] and objects[2].id or nil
     end
-    Main.setTab("jointLink")
+    Main.openGroups.objJoints = "place"
     Main.updateWindow()
 end
 
@@ -68,6 +69,41 @@ function joint_list.deleteSelected()
     end)
 end
 
+-- the object grid's page while picking
+local pickPage = 1
+
+---The objects, while a Link side is picking: a click picks into it (lit: the draft's; static ones faint)
+---@param view UIElement
+---@param slot integer
+local function createObjects(view, slot)
+    local objects = {}
+    for _, obj in ipairs(ModData.parsed.env_obj) do table.insert(objects, obj) end
+    table.sort(objects, function(a, b) return a.id < b.id end)
+    local list, page, pageCount = ScrollList.paginate(objects, pickPage, Main.pageSize)
+    pickPage = page
+    local pagerH = pageCount > 1 and ScrollList.rowHeight or 0
+    if pageCount > 1 then
+        local pagerRow = view:addChild({ pos = { 0, 0 }, size = { view.size.w, pagerH } })
+        ScrollList.createPager(pagerRow, { x = 0, y = 0, w = view.size.w, h = pagerH }, page, pageCount,
+            function(newPage)
+                pickPage = newPage
+                Main.updateWindow()
+            end)
+    end
+    local max = MGE.MAX_NONSTATIC_OBJECTS
+    MGE.ObjSelector.grid(view, { x = 0, y = pagerH, w = view.size.w, h = view.size.h - pagerH }, list, {
+        label = function(obj) return tostring(obj.id) end,
+        emptyText = "Mod has no objects\nLinking needs 2",
+        isSelected = function(obj) return Joints.draftHas(Joints.draftFor(slot), obj.id) end,
+        isDimmed = function(obj) return ModData.isStatic(obj, true) end,
+        onClick = function(obj) Joints.pickDraft(slot, obj.id) end,
+        popup = function(obj)
+            return "Object " .. obj.id .. (ModData.isStatic(obj, true) and " (static)" or "") ..
+                (obj.id > max and "\nAbove id " .. max .. ": linking it reindexes it down" or "")
+        end,
+    })
+end
+
 ---@param view UIElement list area, emptied by the caller
 function joint_list.create(view)
     -- Select all and Delete only: new joints are empty slots, joints export with their objects
@@ -79,13 +115,15 @@ function joint_list.create(view)
     })
     Main.lightWhile(barIcons[1], allSelected)
 
+    local picking = Main.linkSlot()
+    if picking then return createObjects(view, picking) end
     MGE.ObjSelector.grid(view, { x = 0, y = 0, w = view.size.w, h = view.size.h }, slots(), {
         label = function(slot) return tostring(slot.id) end,
         isSelected = function(slot) return Main.selectedJoints[slot.id] end,
         isDimmed = function(slot) return slot.joint == nil end,
         onClick = function(slot, additive) Main.selectJoint(slot.id, additive) end,
         popup = function(slot)
-            if not slot.joint then return "Joint " .. slot.id .. ": empty, link 2 objects on the Link tab" end
+            if not slot.joint then return "Joint " .. slot.id .. ": empty, link 2 objects under Place" end
             return "Joint " .. slot.id .. ": objects " .. tostring(slot.joint.obj1) .. " and " .. tostring(slot.joint.obj2)
         end,
     })

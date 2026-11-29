@@ -120,6 +120,7 @@ T.test("selection history: the Parts list's steps (Main.selectedParts keys)", fu
         local ok, err = pcall(function()
             local Main = { listTab = "players", activeTabs = { players = "parts" }, selectedParts = {}, updated = 0 }
             function Main.partsShown() return true end
+            function Main.jointsShown() return false end
             function Main.updateWindow() Main.updated = Main.updated + 1 end
             function Main.selectionMade() error("parts follow through PartList.follow, not selectionMade") end
             MGE.Main = Main

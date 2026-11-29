@@ -496,7 +496,7 @@ local function drawJointAnchor(joint, faint)
     if p then drawAnchor(p[1], p[2], p[3], faint) end
 end
 
----Joints list: selected joints' objects highlighted and anchors bright; other anchors faint (clickable)
+---Joints tab: selected joints' objects highlighted and anchors bright; other anchors faint (clickable)
 ---@param joints FileParserEnvObjJoint[] the selected ones
 local function drawJointHighlights(joints)
     local objects, selected = {}, {}
@@ -514,7 +514,7 @@ end
 
 local HOVER_COLOR = { 1.0, 1.0, 1.0 } -- what a click would pick (or take out)
 
----Link tab's draft: picked objects highlighted, the hovered one white, the anchor (a new joint's halfway
+---The Link row's draft: picked objects highlighted, the hovered one white, the anchor (a new joint's halfway
 ---between the two). Other selected joints' anchors bright, unselected faint
 ---@param slot integer
 local function drawLinkHighlights(slot)
@@ -612,10 +612,13 @@ add_hook("draw3d", MGE.hookname, function()
             end
             return
         end
-        if Main.listTab == "joints" then
-            -- Link tab: the slot's draft instead
-            local slot = Main.linkSlot()
-            if slot then drawLinkHighlights(slot) else drawJointHighlights(Main.selectedJointList()) end
+        if Main.jointsShown() then
+            -- picking or an edited draft: the draft instead
+            if Main.linkSlot() or MGE.Joints.draft then
+                drawLinkHighlights(Main.selectedSlot())
+            else
+                drawJointHighlights(Main.selectedJointList())
+            end
             return
         end
         -- the game caps shapes a frame: preview, atmo and selection each get a share

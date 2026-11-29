@@ -1,4 +1,4 @@
--- The Atmo list's rows on its Advanced tab (where objects have Model and Ids): how props behave in
+-- The Atmo list's rows in the Core page's Misc group: how props behave in
 -- Atmo Play. Collision (`prop_collide <player> <dynamic> <atmo>`): Player / Dynamic make a prop real near
 -- those (both off: never real, no pool object); Atmo: flying props hit each other. Motion
 -- (`prop_motion`): Active moves from the first frame, off waits to be reached; default: active with
@@ -65,7 +65,6 @@ end
 ---@param holder UIElement
 ---@param selected FileParserEnvObj[] the selected atmo objects
 local function buildAtmoRows(holder, selected)
-    Rows.begin()
     if not Rows.atmoShown() then return end
     -- lit when all selected have it on; a click sets all
     local items = {}
@@ -84,9 +83,7 @@ local function buildAtmoRows(holder, selected)
         "Default: on with thrust.")
 end
 
+Rows.object.atmo = buildAtmoRows
+
 ---@type EditorPanelModule
-return {
-    blocks = {
-        { name = "atmoRows", build = buildAtmoRows, panel = "advanced", row = 4, rows = 2 },
-    },
-}
+return {}

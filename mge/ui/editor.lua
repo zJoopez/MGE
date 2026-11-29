@@ -38,18 +38,17 @@ local MODULES = {
     dofile(MGE.scriptPath .. "ui/editor_generate.lua"),
     dofile(MGE.scriptPath .. "ui/editor_player.lua"),
     dofile(MGE.scriptPath .. "ui/editor_parts.lua"),
-    dofile(MGE.scriptPath .. "ui/editor_link.lua"),
-    dofile(MGE.scriptPath .. "ui/editor_joint.lua"),
+    dofile(MGE.scriptPath .. "ui/editor_joints.lua"),
     dofile(MGE.scriptPath .. "ui/editor_atmo.lua"),
     dofile(MGE.scriptPath .. "ui/editor_misc.lua"),
 }
 
 local ROW_H = MGE.Widgets.ROW_H
--- every panel is as tall as the tallest (Generate)
+-- every panel is as tall as the tallest
 local PANEL_H = MGE.Widgets.PANEL_ROWS * ROW_H
 ---@type table<string, EditorPanel> by panel id (TAB_SETS in ui/main.lua)
 local PANELS = {}
-for _, id in ipairs({ "core", "advanced", "thrust", "generate", "player", "parts", "partsJoints", "jointLink", "joint", "misc" }) do
+for _, id in ipairs({ "core", "objJoints", "generate", "player", "parts", "partsJoints", "misc" }) do
     PANELS[id] = { height = PANEL_H }
 end
 
@@ -159,7 +158,7 @@ end
 ---Rebuilds the named blocks, keeping typed text and focus (so Enter can be pressed again and again)
 ---@param names string[]
 rebuildBlocks = function(names)
-    if not blocks.measured or blocks.measured.destroyed then return end
+    if not blocks.core or blocks.core.destroyed then return end
     local now = {}
     for _, name in ipairs(names) do
         if shownPanel and BLOCKS[name].panel ~= shownPanel then
@@ -191,7 +190,9 @@ end
 Rows.refreshBlocks = rebuildBlocks
 Rows.refreshProperties = function() rebuildBlocks(BLOCK_ORDER) end
 -- after a move / rotate / scale only the measured values change
-Rows.refreshMeasured = function() rebuildBlocks({ "measured" }) end
+Rows.refreshMeasured = function()
+    if MGE.Main and MGE.Main.openGroups.core == "transform" then rebuildBlocks({ "core" }) end
+end
 MGE.Transforms.onChanged = Rows.refreshMeasured
 
 function editor.onSelectionChanged()

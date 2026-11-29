@@ -31,7 +31,7 @@ Widgets.TAB_TEXT_SCALE = 0.42 * Widgets.UI_SCALE
 Widgets.BUTTON_TEXT_SCALE = 0.45 * Widgets.UI_SCALE
 Widgets.TITLE_SCALE = 0.7 * Widgets.UI_SCALE -- overlay titles
 Widgets.ROW_H = Widgets.px(24) -- editor rows and tabs
-Widgets.PANEL_ROWS = 9 -- every editor panel's height in rows (the tallest: Generate)
+Widgets.PANEL_ROWS = 10 -- every editor panel's height in rows (the tallest: Core's Transform)
 Widgets.LIST_ROW_H = Widgets.px(20)
 -- space between cells in grids and button rows
 Widgets.GAP = 2

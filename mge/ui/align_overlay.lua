@@ -1,4 +1,4 @@
--- Align view (Core tab's Align button: pick the reference in the world first): like the map placement view, MGE's
+-- Align view (Core > Transform's Align button: pick the reference in the world first): like the map placement view, MGE's
 -- window hides and a top bar has the axes, -Touch / Min / Center / Max / Touch (low to high; the touches: one axis) and
 -- Each / Group, a line saying what
 -- will happen, previewed live in the world
@@ -230,7 +230,7 @@ function Align.pick()
     end
     if #MGE.ModData.getEditSelection() == 0 then return MGE.say("select the objects to align first") end
     local function refresh()
-        if MGE.EditorRows then MGE.EditorRows.refreshBlocks({ "align" }) end
+        if MGE.EditorRows then MGE.EditorRows.refreshBlocks({ "core" }) end
     end
     WorldSelect.startPick(function(ref) Align.open(ref) end, function()
         Align.picking = false

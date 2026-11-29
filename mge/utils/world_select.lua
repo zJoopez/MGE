@@ -290,11 +290,12 @@ end
 
 local function byId(a, b) return a.id < b.id end
 
----Atmo objects are pickable where they're drawn: the Objects and Atmo lists
+---Atmo objects are pickable where they're drawn: the Objects (not its Joints tab) and Atmo lists
 ---@return boolean
 local function atmoListed()
-    local tab = MGE.Main and MGE.Main.listTab
-    return tab == "objects" or tab == "atmo"
+    local Main = MGE.Main
+    if not Main then return false end
+    return Main.listTab == "atmo" or (Main.listTab == "objects" and not Main.jointsShown())
 end
 
 ---Atmo object whose ghost is under the screen position, nearest along the ray. Call from draw3d
@@ -346,7 +347,7 @@ end
 ---Joint whose anchor halo is under the screen position, nearest along the ray. Call from draw3d
 ---@param x number
 ---@param y number
----@param visibleOnly boolean? only joints the game draws (visible 1): MGE draws anchors only on the Joints list
+---@param visibleOnly boolean? only joints the game draws (visible 1): MGE draws anchors only on the Joints tab
 ---@return FileParserEnvObjJoint?
 function WorldSelect.pickJoint(x, y, visibleOnly)
     local origin, dir = WorldSelect.cameraRay(x, y)
@@ -446,7 +447,7 @@ end
 ---@return "joint"|"player"|"object"|nil kind
 ---@return any hit FileParserEnvObjJoint / 0-based player / FileParserEnvObj (possibly atmo)
 function WorldSelect.pickAny(x, y)
-    local joint = WorldSelect.pickJoint(x, y, MGE.Main.listTab ~= "joints")
+    local joint = WorldSelect.pickJoint(x, y, not MGE.Main.jointsShown())
     if joint then return "joint", joint end
     local obj, objT = WorldSelect.pick(x, y)
     if atmoListed() then -- the nearer of an object and a ghost
@@ -756,20 +757,13 @@ end)
 
 ---@type { x: number, y: number }? mouse position to test for the hovered object on the next draw3d
 local pendingHover = nil
----@type FileParserEnvObj? object a click would pick (Link tab pick or one-shot pick), highlighted
+---@type FileParserEnvObj? object a click would pick (Link row or one-shot pick), highlighted
 WorldSelect.hover = nil
 
----@return integer? the joint slot a world click links objects to (Main.linkSlot), nil when clicks select
+---@return integer? the joint slot a world click picks an object for (Main.linkSlot), nil when clicks select
 local function linkSlot()
     local Main = MGE.Main -- created after this module loads
     return Main and Main.linkSlot and Main.linkSlot() or nil
-end
-
----The Link tab's slot while Pick from world is on: world clicks pick objects for it
----@return integer?
-local function linkPick()
-    local slot = linkSlot()
-    return slot and MGE.Joints and MGE.Joints.worldPick and slot or nil
 end
 
 ---@type { done: fun(obj: FileParserEnvObj), ended: fun()?, atmo: boolean? }? a one-shot pick (color, align): the next
@@ -816,7 +810,7 @@ add_hook("mouse_move", HOOK_SET, function(x, y)
         local limit = WorldSelect.clickMoveLimit
         if math.abs(x - box.x) > limit or math.abs(y - box.y) > limit then box.moved = true end
     end
-    if not linkPick() and not WorldSelect.picking then return end
+    if not linkSlot() and not WorldSelect.picking then return end
     if not isActive() or isOverUI(x, y) then
         pendingHover, WorldSelect.hover = nil, nil
         return
@@ -824,8 +818,8 @@ add_hook("mouse_move", HOOK_SET, function(x, y)
     pendingHover = { x = x, y = y }
 end)
 
----A clicked object: picked for the Link draft when Pick from world is on, else click-selected on its
----own list, else its list opens with only it selected
+---A clicked object: click-selected on its own list, else its list (Objects: off the Joints tab) opens with only
+---it selected
 ---@param obj FileParserEnvObj
 ---@param additive boolean
 local function clickObject(obj, additive)
@@ -843,18 +837,14 @@ local function clickObject(obj, additive)
         end
         return
     end
-    local slot = linkPick()
-    if slot then
-        MGE.Joints.offerDraft(slot, obj.id)
-    elseif Main.listTab == "objects" then
+    if Main.listTab == "objects" and not Main.jointsShown() then
         local selected = ModData.clickSelect(obj, additive)
         Main.updateWindow()
         if selected then Main.selectionMade() end -- Generate back to Core, camera follow
     else
         for _, other in ipairs(ModData.parsed.env_obj) do other.selected = nil end
         obj.selected = true
-        Main.leaveGenerate("objects")
-        Main.setListTab("objects") -- rebuilds the window, camera follows
+        Main.show("objects", "core") -- rebuilds the window, camera follows
     end
 end
 
@@ -871,25 +861,37 @@ local function clickPlayer(player, additive)
     Main.setListTab("players")
 end
 
----A clicked joint anchor: click-selected on the Joints list, else that list opens with only it selected
+---A clicked joint anchor: click-selected on the Joints tab, else that tab opens with only it selected
 ---@param joint FileParserEnvObjJoint
 ---@param additive boolean
 local function clickJoint(joint, additive)
     local Main = MGE.Main
-    if Main.listTab == "joints" then
+    if Main.jointsShown() then
         Main.selectJoint(joint.id, additive)
         Main.updateWindow()
         return
     end
     Main.selectJointsOnly({ joint.id })
-    Main.setListTab("joints")
+    Main.show("objects", "objJoints")
 end
 
 ---A Shift + drag box adds what's in it to the current list's selection (b.through: hidden ones too)
 ---@param b { x1: number, y1: number, x2: number, y2: number, through: boolean? }
 local function boxSelect(b)
     local Main = MGE.Main
-    if Main.listTab == "objects" or Main.listTab == "atmo" then
+    if Main.jointsShown() then
+        if linkSlot() then return end -- the Link row waits for one object click
+        local last
+        for _, joint in ipairs(WorldSelect.pickJointsBox(b.x1, b.y1, b.x2, b.y2)) do
+            if not Main.selectedJoints[joint.id] then
+                if last then Main.selectedJoints[last] = true end
+                last = joint.id
+            end
+        end
+        if not last then return end -- nothing new
+        Main.selectJoint(last, true) -- the last one becomes the current slot
+        Main.updateWindow()
+    elseif Main.listTab == "objects" or Main.listTab == "atmo" then
         local atmo, any = Main.listTab == "atmo", false -- only the shown list's layer
         local pick = b.through and WorldSelect.pickBoxThrough or WorldSelect.pickBox
         for _, obj in ipairs(pick(b.x1, b.y1, b.x2, b.y2)) do
@@ -912,17 +914,6 @@ local function boxSelect(b)
         local parts = WorldSelect.pickPartsBox(b.x1, b.y1, b.x2, b.y2, b.through)
         if not parts[1] then return end
         MGE.PartList.add(parts)
-    elseif Main.listTab == "joints" and not linkPick() then -- with Pick from world, clicks pick objects
-        local last
-        for _, joint in ipairs(WorldSelect.pickJointsBox(b.x1, b.y1, b.x2, b.y2)) do
-            if not Main.selectedJoints[joint.id] then
-                if last then Main.selectedJoints[last] = true end
-                last = joint.id
-            end
-        end
-        if not last then return end -- nothing new
-        Main.selectJoint(last, true) -- the last one becomes the current slot
-        Main.updateWindow()
     end
 end
 
@@ -952,19 +943,13 @@ add_hook("draw3d", HOOK_SET, function()
         if not ok then MGE.say("box select error: " .. tostring(err)) end
     end
     local picking = WorldSelect.picking
-    if not linkPick() and not picking then
+    local linking = linkSlot()
+    if not linking and not picking then
         pendingHover, WorldSelect.hover = nil, nil
     elseif pendingHover then
-        -- Link pick: only an object a click would hit (not behind an anchor or player).
-        -- One-shot pick: objects only
-        local ok, kind, hit
-        if picking then
-            ok, hit = pcall(pickTarget, pendingHover.x, pendingHover.y, picking.atmo)
-            kind = hit and "object"
-        else
-            ok, kind, hit = pcall(WorldSelect.pickAny, pendingHover.x, pendingHover.y)
-        end
-        WorldSelect.hover = ok and kind == "object" and hit or nil
+        -- both picks take objects only
+        local ok, hit = pcall(pickTarget, pendingHover.x, pendingHover.y, picking and picking.atmo)
+        WorldSelect.hover = ok and hit or nil
         pendingHover = nil
     end
     local click = pendingClick
@@ -980,6 +965,14 @@ add_hook("draw3d", HOOK_SET, function()
             MGE.say("no object there, pick cancelled")
         end
         if picking.ended then picking.ended() end
+        return
+    end
+    if linking then -- the Link row's pick; a miss keeps picking
+        local ok, obj = pcall(pickTarget, click.x, click.y)
+        if ok and obj then
+            WorldSelect.hover = nil
+            MGE.Joints.pickDraft(linking, obj.id)
+        end
         return
     end
     if MGE.Main.partsShown() then -- body parts and joints only; a miss leaves the selection

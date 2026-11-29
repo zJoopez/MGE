@@ -163,7 +163,7 @@ local function planFromFields(factors, turn)
         if atmo then
             note = "no pieces"
         elseif MGE.ModData.freeCount() > 0 then
-            note = "no free dynamic ids 1-" .. MGE.MAX_NONSTATIC_OBJECTS .. " for joined pieces: Joints 0, or Reindex (Advanced)"
+            note = "no free dynamic ids 1-" .. MGE.MAX_NONSTATIC_OBJECTS .. " for joined pieces: Joints 0, or Reindex (Core > Misc)"
         else
             note = "no free object ids"
         end
@@ -620,7 +620,7 @@ return {
         { build = buildBend, panel = "generate", row = 2, rows = 2 },
         { build = buildRot, panel = "generate", row = 5, rows = 1 },
         { build = buildSize, panel = "generate", row = 6, rows = 2 },
-        { build = buildButtons, panel = "generate", row = 8, rows = 1 },
+        { build = buildButtons, panel = "generate", row = 9, rows = 1 },
     },
     blocks = {
         { name = "generateAlign", build = buildAlign, panel = "generate", row = 0, rows = 1 },

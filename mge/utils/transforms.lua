@@ -787,6 +787,18 @@ local function contactShape(obj)
     return { kind = "box", c = p, axes = axes, half = { sx / 2, sy / 2, sz / 2 } }
 end
 
+---How far an object's surface is from its center along d (world, unit)
+---@param obj FileParserEnvObj
+---@param d number[]
+---@return number
+function Transforms.surfaceDistance(obj, d)
+    local axes, l = getLocalAxes(obj), {}
+    for i = 1, 3 do l[i] = axes[i][1] * d[1] + axes[i][2] * d[2] + axes[i][3] * d[3] end
+    local shape = shapeIdOf(obj)
+    local name = shape == SHAPE.SPHERE and "sphere" or shape == SHAPE.CAPSULE and "cylinder" or "box"
+    return MGE.Contact.exitDistance(name, { sidesOf(obj) }, l)
+end
+
 ---A snap box around the objects, with the real shape when it is one object
 ---@param list FileParserEnvObj[]
 ---@return table?

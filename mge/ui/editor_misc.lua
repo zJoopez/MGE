@@ -200,7 +200,7 @@ return {
         { build = buildMapRow, panel = "misc", row = 3, rows = 1 },
         { build = buildExportRow, panel = "misc", row = 4, rows = 1 },
         { build = buildModRow, panel = "misc", row = 6, rows = 1 },
-        { build = buildCredits, panel = "misc", row = 8, rows = 1 },
+        { build = buildCredits, panel = "misc", row = 9, rows = 1 },
     },
     blocks = {
         { name = "miscFile", build = buildFileRows, panel = "misc", row = 0, rows = 3 },

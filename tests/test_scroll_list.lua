@@ -1,4 +1,4 @@
--- ui/scroll_list.lua: paging (the object list and the Link tab's grid)
+-- ui/scroll_list.lua: paging (the object list and the joints' pick grid)
 local T = ...
 local ScrollList = MGE.ScrollList
 

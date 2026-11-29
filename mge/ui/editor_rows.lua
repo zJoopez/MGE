@@ -12,6 +12,9 @@ local ModData = MGE.ModData
 ---@type table<string, UIElement[]> input fields by list name (pos, color, thrust...)
 Rows.inputs = {}
 
+-- row builders of the object modules (ui/editor_advanced.lua...), put together by the Core page
+Rows.object = {} ---@type table<string, fun(holder: UIElement, selected: FileParserEnvObj[])>
+
 -- set by ui/editor.lua: rebuild the rows that show current values
 Rows.refreshProperties = function() end
 Rows.refreshMeasured = function() end
@@ -433,6 +436,41 @@ function Rows.createHeaderRow(parent, label, open, onClick)
     return btn
 end
 
+---@class RowGroup
+---@field id string
+---@field label string
+---@field contents string the closed header's hover text
+---@field build fun(holder: UIElement, items: any) its rows, under its header
+
+---Collapsible groups, one open at a time: every header, the open group's rows right under its own. Call after
+---Rows.begin
+---@param holder UIElement
+---@param groups RowGroup[]
+---@param open string? id of the open one
+---@param toggle fun(id: string)
+---@param items any handed to the open group's build
+function Rows.groups(holder, groups, open, toggle, items)
+    for _, group in ipairs(groups) do
+        local isOpen = open == group.id
+        local header = Rows.createHeaderRow(holder, group.label, isOpen, function() toggle(group.id) end)
+        if isOpen then
+            group.build(holder, items)
+        else
+            Widgets.popupBelow(header, group.contents)
+        end
+    end
+end
+
+---A line of text across the panel, as a row
+---@param parent UIElement
+---@param text string
+function Rows.createNote(parent, text)
+    local pad = Widgets.px(8)
+    local row = parent:addChild({ pos = { pad, totalHeight }, size = { parent.size.w - pad * 2, Widgets.ROW_H } })
+    row:addAdaptedText(text, nil, nil, Widgets.FONT, LEFTMID, Widgets.TEXT_SCALE, nil, nil)
+    updateContentHeight(row.size.h)
+end
+
 ---Holder for a row's buttons, lined up with the number fields
 ---@return UIElement
 local function buttonHolder(row, contentX, contentW)
@@ -473,6 +511,48 @@ local function createToggleButtonRow(label, parent, toggles, help)
     for i, btn in ipairs(Widgets.buttonRow(holder, 0, holder.size.h, toggles, Widgets.GAP, nil, Widgets.PANEL_STYLE)) do
         if toggles[i].active then btn.bgColor = Widgets.ACTIVE_COLOR end
     end
+end
+
+-- Joint rows, the players' and the env joints'
+
+---@class LinkRow
+---@field ends { label: string, value: string }[] the joint's two sides
+---@field action string the third button
+---@field picking string? the side being picked, lit
+---@field changed boolean the action would do something: lit
+---@field pick fun(side: string)
+---@field write fun()
+---@field help string
+---@field actionHelp string
+
+---Link row: a joint's two ends as a draft, then the button that writes it
+---@param parent UIElement
+---@param link LinkRow
+function Rows.linkRow(parent, link)
+    local choices = { link.ends[1], link.ends[2], { label = link.action, value = "write" } }
+    local buttons = createChoiceRow("Link", parent, choices, link.picking, function(v)
+        if v == "write" then link.write() else link.pick(v) end
+    end, link.help)
+    setHighlighted(buttons[3], link.changed)
+    Widgets.popupBelow(buttons[3], link.actionHelp)
+end
+
+---Align row: a joint onto the line between its two ends. Edge (lit: on) puts it on their surfaces
+---@param parent UIElement
+---@param edge boolean
+---@param align fun(where: "start"|"center"|"end")
+---@param toggleEdge fun()
+---@param help string
+function Rows.alignRow(parent, edge, align, toggleEdge, help)
+    local buttons = createChoiceRow("Align", parent, {
+        { label = "Start", value = "start" },
+        { label = "Center", value = "center" },
+        { label = "End", value = "end" },
+        { label = "Edge", value = "edge" },
+    }, edge and "edge" or nil, function(v)
+        if v == "edge" then toggleEdge() else align(v) end
+    end, help)
+    Widgets.popupBelow(buttons[4], "Lit: on the surfaces. Off: the centers.")
 end
 
 -- Single value properties. Without a live setter (friction, hardness) they apply by reloading.

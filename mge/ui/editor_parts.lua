@@ -377,32 +377,28 @@ local function linkRows(holder)
     local L = MGE.PartList
     local d = L.linkDraftFor()
     local restores = L.linkRestores()
-    local buttons = Rows.createChoiceRow("Link", holder, {
-        { label = d and tostring(d.a or "-") or "-", value = "a" },
-        { label = d and tostring(d.b or "-") or "-", value = "b" },
-        { label = restores and "Classic" or "Update", value = "update" },
-    }, L.picking() and L.linkPick or nil, function(v)
-        if v == "update" then L.updateLink() else L.toggleLinkPick(v) end
-    end, "The selected joint's two bodies. Click one,\nthen a body on the map or in the world (the\n" ..
-        "map shows bodies, lit: the draft's). Nothing\nchanges until Update. A re-wired classic\n" ..
-        "joint: Classic puts it back.")
-    Rows.setHighlighted(buttons[3], L.linkChanged())
-    Widgets.popupBelow(buttons[3], restores and "Back to its classic bodies (Mirror: the twin too).\nOne undo step."
-        or "Writes the link (Mirror: the twin joint's too,\nwith the twin bodies). One undo step.")
-
-    local align = Rows.createChoiceRow("Align", holder, {
-        { label = "Start", value = "start" },
-        { label = "Center", value = "center" },
-        { label = "End", value = "end" },
-        { label = "Edge", value = "edge" },
-    }, L.alignEdge and "edge" or nil, function(v)
-        if v ~= "edge" then return L.alignSelected(v) end
+    Rows.linkRow(holder, {
+        ends = {
+            { label = d and tostring(d.a or "-") or "-", value = "a" },
+            { label = d and tostring(d.b or "-") or "-", value = "b" },
+        },
+        action = restores and "Classic" or "Update",
+        picking = L.picking() and L.linkPick or nil,
+        changed = L.linkChanged(),
+        pick = L.toggleLinkPick,
+        write = L.updateLink,
+        help = "The selected joint's two bodies. Click one,\nthen a body on the map or in the world (the\n" ..
+            "map shows bodies, lit: the draft's). Nothing\nchanges until Update. A re-wired classic\n" ..
+            "joint: Classic puts it back.",
+        actionHelp = restores and "Back to its classic bodies (Mirror: the twin too).\nOne undo step."
+            or "Writes the link (Mirror: the twin joint's too,\nwith the twin bodies). One undo step.",
+    })
+    Rows.alignRow(holder, L.alignEdge, L.alignSelected, function()
         L.alignEdge = not L.alignEdge
         Rows.refreshBlocks({ "partsJoints" })
     end, "The selected joints onto the line between\ntheir two bodies: the first, the middle, the\n" ..
         "second. Edge lit: the bodies' surfaces facing\neach other, else their centers. Mirror: twins\n" ..
         "too, by their own bodies. One undo step.")
-    Widgets.popupBelow(align[4], "Lit: on the bodies' surfaces. Off: their centers.")
 end
 
 ---Pos, Radius, Link, Align
@@ -470,14 +466,8 @@ end
 
 ---------------------------------------------------------------------------------------------------- pages
 
----@class PartGroup
----@field id string
----@field label string
----@field contents string the closed header's hover text
----@field build fun(holder: UIElement, items: PartItem[])
-
 -- at most PANEL_ROWS rows: every header and the open group's (5 at most)
----@type PartGroup[]
+---@type RowGroup[]
 local BODY_GROUPS = {
     { id = "transform", label = "Transform", contents = "Pos, Rot, Sides, Grip size, Shape", build = bodyTransform },
     { id = "physics", label = "Physics", contents = "Density, Friction, Bounce, Hardness, Flags",
@@ -492,7 +482,7 @@ local BODY_GROUPS = {
             onceRow(holder, parts, bodyNumber, writeBodyNumber)
         end },
 }
----@type PartGroup[]
+---@type RowGroup[]
 local JOINT_GROUPS = {
     { id = "place", label = "Place", contents = "Pos, Radius, Link, Align", build = jointPlace },
     { id = "motor", label = "Motor", contents = "Axis, Range, Strength, Velocity", build = jointMotor },
@@ -518,22 +508,13 @@ end
 ---@param holder UIElement
 ---@param tab "parts"|"partsJoints"
 ---@param kind "body"|"joint"
----@param groups PartGroup[]
+---@param groups RowGroup[]
 ---@param inputs string[]
 local function buildPage(holder, tab, kind, groups, inputs)
     Rows.begin()
     for _, name in ipairs(inputs) do inwuts[name] = {} end -- closed groups have none
     local L = MGE.PartList
-    local items = selectedParts(kind)
-    for _, group in ipairs(groups) do
-        local open = L.openGroup[tab] == group.id
-        local header = Rows.createHeaderRow(holder, group.label, open, function() L.toggleGroup(tab, group.id) end)
-        if open then
-            group.build(holder, items)
-        else
-            Widgets.popupBelow(header, group.contents)
-        end
-    end
+    Rows.groups(holder, groups, L.openGroup[tab], function(id) L.toggleGroup(tab, id) end, selectedParts(kind))
 end
 
 local REBUILT = {}
