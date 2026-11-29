@@ -15,7 +15,7 @@ local AtmoLayer = {
     alpha = 0.15,
     -- most atmo shapes drawn a frame, the nearest (Settings > Max draws): the game caps shapes a frame
     maxDraws = 1000,
-    DRAW_CHOICES = { 5000, 1000, 500 },
+    DRAW_CHOICES = { 5000, 1000, 512 }, -- 512: safe on every graphics setting
     MAX_GENERATE = 5000, -- most pieces one Generate adds to the atmo (no more could be drawn)
     -- the objects' alpha while the Atmo list shows, so the atmo stands out
     seeThroughAlpha = 0.15,

@@ -238,13 +238,40 @@ Drawer.onScreen = onScreen
 
 ---------------------------------------------------------------------------------------------------- drawing
 
-local lastColor = nil -- set_color only when it changes
+local lastColor, lastShade = nil, 1 -- set_color only when either changes
 
-local function drawItem(item, x, y, z, rot)
+-- Depth (a player setting): shapes darkened by distance from the camera, strength x (1 - e^(-d / SHADE_SCALE)), so
+-- one color's faces at different depths tell apart (the game shades a face by its facing only). In SHADE_BANDS
+-- steps: shapes go far to near, so set_color stays rare. Kept light: 0.35 / 0.6 made maps look dark (user)
+Drawer.DEPTH = 0.2 -- the strength with Depth on
+Drawer.SHADE_SCALE = 20 -- game units: 63% of the strength this far, ~95% at 60
+Drawer.SHADE_BANDS = 16
+local shadeSteps = { strength = nil } -- each band's color factor for the last strength
+
+---@param strength number 0-1
+---@return number[] factors by band 0..SHADE_BANDS - 1
+local function shadeFactors(strength)
+    if shadeSteps.strength ~= strength then
+        shadeSteps = { strength = strength }
+        for b = 0, Drawer.SHADE_BANDS - 1 do shadeSteps[b] = 1 - strength * b / (Drawer.SHADE_BANDS - 1) end
+    end
+    return shadeSteps
+end
+
+---A shape's color factor at squared distance dist
+---@param factors number[] shadeFactors'
+---@param dist number
+---@return number
+function Drawer.shadeAt(factors, dist)
+    local b = math.floor(Drawer.SHADE_BANDS * (1 - math.exp(-math.sqrt(dist) / Drawer.SHADE_SCALE)))
+    return factors[math.min(b, Drawer.SHADE_BANDS - 1)]
+end
+
+local function drawItem(item, x, y, z, rot, k)
     local c, s = item.color, item.size
-    if c ~= lastColor then
-        set_color(c[1], c[2], c[3], c[4])
-        lastColor = c
+    if c ~= lastColor or k ~= lastShade then
+        set_color(c[1] * k, c[2] * k, c[3] * k, c[4])
+        lastColor, lastShade = c, k
     end
     if item.shape == "box" then
         draw_box_m(x, y, z, s[1], s[2], s[3], rot, nil, item.noDepth)
@@ -313,9 +340,10 @@ end
 ---@param view table? Drawer.measureView's (nil: unordered, the first maxDraws)
 ---@param level integer the game's graphics level (0-2)
 ---@param maxDraws integer? nil or 0: all
+---@param shade number? Depth strength 0-1 (Drawer.DEPTH when on); nil or 0: off
 ---@return integer drawn
-function Drawer.draw(d, view, level, maxDraws)
-    lastColor = nil -- others drew in between
+function Drawer.draw(d, view, level, maxDraws, shade)
+    lastColor, lastShade = nil, 1 -- others drew in between
     local cap = (maxDraws and maxDraws > 0) and maxDraws or math.huge
     local n = 0
     local e = view and view.eye
@@ -377,10 +405,11 @@ function Drawer.draw(d, view, level, maxDraws)
     if n > cap then n = cap end
     -- far to near: see-through shapes write depth, so drawn first they hid what's behind (max draws keeps the
     -- count under the game's limit, so the order needn't)
+    local factors = e and shade and shade > 0 and shadeFactors(shade) or nil
     for i = n, 1, -1 do
         local item = visible[i]
         local p = item.at
-        drawItem(item, p[1], p[2], p[3], item.atRot)
+        drawItem(item, p[1], p[2], p[3], item.atRot, factors and Drawer.shadeAt(factors, item.dist) or 1)
     end
     d.drawn = n
     return n

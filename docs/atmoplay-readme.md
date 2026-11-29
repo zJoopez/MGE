@@ -31,8 +31,10 @@ which opens it again:
   wait where they are until someone comes near: less work on big maps. Neither starts a prop: ones the
   map's maker didn't set Active stay still until something reaches them.
   Used from the next fight; replays pause the same props at the same frames.
-- **Max draws**: at most 5000 / 1000 (default) / 500 atmo shapes a frame, the nearest. Lower keeps big
+- **Max draws**: at most 5000 / 1000 (default) / 512 atmo shapes a frame, the nearest. Lower keeps big
   maps' fps steady; low graphics settings can show more.
+- **Depth**: On / Off (default). A light fade of atmo shapes with distance from the camera, so walls and boxes of
+  one color stay apart where the game's lighting makes them look flat.
 - **Video**: On (default), a mod's video screens play from when it loads, as its maker set them (which, looping,
   the one heard). Off: none play or load, the screens stay black. Sound uses the game's music player, so it replaces your music and needs music volume above 0
   (`/music volume 64`). Keep the `atmoplay/video` folder: frames are written there while it plays.

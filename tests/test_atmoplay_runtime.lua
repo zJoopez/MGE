@@ -645,6 +645,27 @@ run("max draws: 1000 by default, a limit saved, read back and passed to the draw
     T.eq(seen, 500, "the drawer gets it")
 end)
 
+run("depth: off by default, on saved, read back and its strength passed to the drawer", function(game)
+    local Runtime = startRuntime()
+    T.eq(Runtime.settings.depth, false, "off by default")
+    Runtime.setDepth(true)
+    T.ok((game.files[Runtime.settingsPath()] or ""):find("depth on", 1, true) ~= nil, "kept in atmoplay.cfg")
+    Runtime.settings.depth = false
+    Runtime.start()
+    T.eq(Runtime.settings.depth, true, "read back")
+    local Drawer, seen = ATMOPLAY.Drawer, nil
+    local original = Drawer.draw
+    Drawer.draw = function(_, _, _, _, shade) seen = shade return 0 end
+    local ok, err = pcall(function()
+        game.lm("arena.tbm")
+        game.fire("draw3d")
+    end)
+    Drawer.draw = original
+    Runtime.setDepth(false) -- the next tests' default
+    assert(ok, err)
+    T.eq(seen, Drawer.DEPTH, "the drawer gets its strength")
+end)
+
 run("video: on videos play from the load; the player's Video off loads nothing, screens black", function(game)
     local Format = ATMOPLAY.Format
     local lines = { "env_obj 1", "    shape box", "    flag 8", "", Format.headerLine({ mode = Format.DRAW_MODE }) }

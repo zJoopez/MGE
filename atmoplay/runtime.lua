@@ -75,10 +75,11 @@ end
 ---------------------------------------------------------------------------------------------------- settings
 
 -- atmoplay.cfg next to atmoplay.lua, "key value" lines: flight simple|shapes|full, ghosts on|off,
--- farprops move|pause, maxdraws N, video on|off, ui on|off (window open at start), uipos X Y, replaycache N (the player's
+-- farprops move|pause, maxdraws N, depth on|off, video on|off, ui on|off (window open at start), uipos X Y,
+-- replaycache N (the player's
 -- value while Atmo Play has it off: given back on the next start if the game closed first)
 Runtime.settings = { flight = Dynamics.DEFAULT_LEVEL, ghosts = true, pauseFar = false, maxDraws = 1000, ui = true,
-    video = true,
+    video = true, depth = false,
     uiPos = nil, cacheBefore = nil }
 
 ---@return string data/script path
@@ -93,6 +94,7 @@ function Runtime.loadSettings()
         if key == "ghosts" and (value == "on" or value == "off") then Runtime.settings.ghosts = value == "on" end
         if key == "ui" and (value == "on" or value == "off") then Runtime.settings.ui = value == "on" end
         if key == "video" and (value == "on" or value == "off") then Runtime.settings.video = value == "on" end
+        if key == "depth" and (value == "on" or value == "off") then Runtime.settings.depth = value == "on" end
         if key == "maxdraws" and tonumber(value) and tonumber(value) >= 1 then
             Runtime.settings.maxDraws = math.floor(tonumber(value))
         end
@@ -111,7 +113,8 @@ function Runtime.saveSettings()
     local lines = { "flight " .. Runtime.settings.flight,
         "ghosts " .. (Runtime.settings.ghosts and "on" or "off"),
         "farprops " .. (Runtime.settings.pauseFar and "pause" or "move"),
-        "maxdraws " .. Runtime.settings.maxDraws, "video " .. (Runtime.settings.video and "on" or "off"),
+        "maxdraws " .. Runtime.settings.maxDraws, "depth " .. (Runtime.settings.depth and "on" or "off"),
+        "video " .. (Runtime.settings.video and "on" or "off"),
         "ui " .. (Runtime.settings.ui and "on" or "off") }
     local pos = Runtime.settings.uiPos
     if pos then lines[#lines + 1] = string.format("uipos %d %d", pos[1], pos[2]) end
@@ -551,7 +554,8 @@ local function onDraw3d()
     local drawer = state.drawer
     if drawer and not Runtime.mgeRunning() then
         local t = Runtime.measure and os.clock()
-        local ok, drawn = pcall(Drawer.draw, drawer, view, graphicsLevel(), Runtime.settings.maxDraws)
+        local ok, drawn = pcall(Drawer.draw, drawer, view, graphicsLevel(), Runtime.settings.maxDraws,
+            Runtime.settings.depth and Drawer.DEPTH or 0)
         if not ok then
             if not state.drawError then -- once a mod; it tries again every frame
                 state.drawError = true
@@ -626,6 +630,12 @@ end
 ---At most this many atmo shapes drawn a frame, the nearest; from the next frame
 function Runtime.setMaxDraws(n)
     Runtime.settings.maxDraws = math.max(1, math.floor(tonumber(n) or 1000))
+    Runtime.saveSettings()
+end
+
+---Depth: distance shading of the atmo on or off
+function Runtime.setDepth(on)
+    Runtime.settings.depth = on and true or false
     Runtime.saveSettings()
 end
 

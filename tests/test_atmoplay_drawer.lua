@@ -164,6 +164,51 @@ env_obj solidNear
     assert(ok, err)
 end)
 
+T.test("drawer: depth darkens shapes by distance in bands; off, or without a view, colors as set", function()
+    local split = Drawer.split(T.lines([[
+env_obj near
+   shape box
+   pos 1 0 0
+   color 1 0.5 0.25 0.8
+env_obj far
+   shape box
+   pos 200 0 0
+   color 1 0.5 0.25 0.8
+env_obj mid
+   shape box
+   pos 20 0 0
+   color 1 0.5 0.25 0.8]]))
+    local d = Drawer.new(split)
+    local view = { eye = { 0, 0, 0 }, forward = { 1, 0, 0 }, right = { 0, -1, 0 }, up = { 0, 0, 1 }, cx = 500, cy = 500,
+        m11 = 1000, m12 = 0, m21 = 0, m22 = -1000, w = 1000, h = 1000 }
+    local saved = { set_color, draw_box_m }
+    local colors, at = {}, nil
+    set_color = function(r, g, b, a) colors[#colors + 1] = { r, g, b, a } end
+    draw_box_m = function(x) colors[#colors].x = colors[#colors].x or x end
+    local ok, err = pcall(function()
+        Drawer.draw(d, view, 2, nil, Drawer.DEPTH)
+        T.eq(#colors, 3, "a set_color per band (three bands here)")
+        T.near(colors[1][1], 1 - Drawer.DEPTH, 1e-9, "the far one: full strength")
+        T.near(colors[1][2], 0.5 * (1 - Drawer.DEPTH), 1e-9, "every channel")
+        T.eq(colors[1][4], 0.8, "alpha kept")
+        local factors = {}
+        for b = 0, Drawer.SHADE_BANDS - 1 do factors[b] = 1 - Drawer.DEPTH * b / (Drawer.SHADE_BANDS - 1) end
+        T.near(colors[2][1], Drawer.shadeAt(factors, 400), 1e-9, "20 away")
+        local off = (1 - colors[2][1]) / Drawer.DEPTH
+        T.ok(off >= 0.55 and off <= 0.7, "20 away: ~63% of the strength off (banded)")
+        T.ok(1 - colors[3][1] < 0.1 * Drawer.DEPTH, "1 away: about as set")
+        colors = {}
+        Drawer.draw(d, view, 2, nil, 0)
+        T.eq(#colors, 1, "off: one color, set once")
+        T.eq(colors[1][1] .. " " .. colors[1][2], "1 0.5", "as set")
+        colors = {}
+        Drawer.draw(d, nil, 2, nil, Drawer.DEPTH)
+        T.eq(colors[1][1], 1, "no view: no distances, as set")
+    end)
+    set_color, draw_box_m = saved[1], saved[2]
+    assert(ok, err)
+end)
+
 T.test("drawer: max draws over many cells: the nearest ones, as sorting every shape on screen gives", function()
     local lines = {}
     for i = 0, 29 do
