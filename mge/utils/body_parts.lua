@@ -74,10 +74,20 @@ BodyParts.DEFAULTS = {
     },
 }
 
----A joint's single-number line (radius, strength, velocity), else the classic value
+-- classic scoring and contact values as the game's mod writer has them (mge_tests/body_frame.tbm): a number for
+-- every classic part, or per part name
+local BODY_POINT_HIT = { head = 100, breast = 70, chest = 50, stomach = 50, groin = 90, r_pecs = 15, l_pecs = 15,
+    r_butt = 15, l_butt = 15, r_hand = 0, l_hand = 0, r_foot = 0, l_foot = 0 } -- the others 20
+BodyParts.JOINT_NUMBER_DEFAULTS = {
+    dm_threshold = -1, frac_threshold = -1, friction = 0.3, bounce = 0.1, hardness = 1,
+    point_hit = { r_elbow = 0, l_elbow = 0, r_knee = 0, l_knee = 0, r_ankle = 10, l_ankle = 10, default = 40 },
+    point_dm = { neck = 15000, r_wrist = 2000, l_wrist = 2000, default = 5000 },
+}
+
+---A joint's single-number line, else the classic value (classic joints only)
 ---@param section BodySection
 ---@param name string
----@param key "radius"|"strength"|"velocity"
+---@param key string radius, strength, velocity or a JOINT_NUMBER_DEFAULTS key
 ---@return number?
 function BodyParts.jointNumber(section, name, key)
     name = name:lower()
@@ -85,7 +95,12 @@ function BodyParts.jointNumber(section, name, key)
     local v = part and tonumber((BodyParts.getProp(part, key) or ""):match("^(%S+)"))
     if v then return v end
     local d = BodyParts.DEFAULTS.joint[name]
-    return d and d[key] or nil
+    if not d then return nil end
+    local t = BodyParts.JOINT_NUMBER_DEFAULTS[key]
+    if type(t) == "table" then return t[name] or t.default end
+    if t ~= nil then return t end
+    local dv = d[key]
+    return type(dv) == "number" and dv or nil
 end
 
 ---A joint's range line (two numbers), else the classic one
@@ -139,6 +154,9 @@ function BodyParts.number(section, name, key)
     local v = part and tonumber((BodyParts.getProp(part, key) or ""):match("^(%S+)"))
     if v then return v end
     if key == "flag" and FLAG_DEFAULTS[name] then return FLAG_DEFAULTS[name] end
+    if key == "point_hit" then
+        return BodyParts.DEFAULTS.body[name] and (BODY_POINT_HIT[name] or 20) or nil
+    end
     return BodyParts.NUMBER_DEFAULTS[key]
 end
 
@@ -640,14 +658,16 @@ function BodyParts.setJointPlaced(section, joint, K)
 end
 
 ---The player's frame, fitted from its bodies' live positions against where the file places them (defaults
----for missing lines). Call when the bodies stand where the last load put them (after a reload, before a fight)
+---for missing lines). Call when the bodies stand where the last load put them (after a reload, before a fight).
+---Classic bodies cut off the fighter (a Link re-wire) don't count: they don't keep its layout
 ---@param player integer 0-based
 ---@param section BodySection
 ---@return BodyFrame?
 function BodyParts.measureFrame(player, section)
     local points = {}
+    local attached = BodyParts.attachedBodies(section)
     for name, id in pairs(BODYPARTS) do
-        local file = BodyParts.placed(section, name)
+        local file = attached[name:lower()] and BodyParts.placed(section, name)
         local ok, info = pcall(get_body_info, player, id)
         if file and ok and info and info.pos then
             points[#points + 1] = { file = file, live = { info.pos.x, info.pos.y, info.pos.z }, name = name }
@@ -1140,14 +1160,16 @@ local function linksOf(section)
     return out
 end
 
----Joints between the fighter's root (the groin) and each body, along the remaining links
+---Joints between the fighter's root (the groin; or the nearest of starts) and each body, along the remaining links
 ---@param links { joint: string, a: string, b: string }[]
 ---@param goneBodies table<string, boolean>?
 ---@param goneJoints table<string, boolean>?
+---@param starts string[]?
 ---@return table<string, integer> body -> joints away; missing: not attached
-local function reachable(links, goneBodies, goneJoints)
+local function reachable(links, goneBodies, goneJoints, starts)
     goneBodies, goneJoints = goneBodies or {}, goneJoints or {}
-    local hops, queue, head = { groin = 0 }, { "groin" }, 1
+    local hops, queue, head = {}, {}, 1
+    for _, body in ipairs(starts or { "groin" }) do hops[body], queue[#queue + 1] = 0, body end
     while queue[head] do
         local body = queue[head]
         head = head + 1
@@ -1162,6 +1184,23 @@ local function reachable(links, goneBodies, goneJoints)
         end
     end
     return hops
+end
+
+---The bodies joined to some classic body, the fighter's or a loose one: the game leaves out any other extra body
+---@param links { joint: string, a: string, b: string }[]
+---@param goneBodies table<string, boolean>?
+---@param goneJoints table<string, boolean>?
+---@return table<string, integer>
+local function anchored(links, goneBodies, goneJoints)
+    local classic = {}
+    for body in pairs(BodyParts.DEFAULTS.body) do classic[#classic + 1] = body end
+    return reachable(links, goneBodies, goneJoints, classic)
+end
+
+---@param section BodySection
+---@return table<string, integer> the bodies that hang from the fighter (joints from the groin); cut-off ones missing
+function BodyParts.attachedBodies(section)
+    return reachable(linksOf(section))
 end
 
 ---Joins two bodies with a new extra joint: parent the one nearer the fighter's root, else a. Its pos on
@@ -1215,6 +1254,191 @@ function BodyParts.connect(section, a, b, name)
     return name, nil
 end
 
+---@param joint string
+---@param a string
+---@param b string
+---@return boolean a classic joint's classic pair, either order (no connect line needed)
+function BodyParts.isHomeLink(joint, a, b)
+    local home = BodyParts.LINKS[joint:lower()]
+    a, b = a:lower(), b:lower()
+    return home ~= nil and ((home[1] == a and home[2] == b) or (home[1] == b and home[2] == a))
+end
+
+---Whether a joint can link a and b. Cutting bodies off the fighter is fine (they float free in game, extra limbs
+---on them too: mge_tests/limb_extra_loose.tbm), but the game leaves out an extra body joined to no classic body:
+---refused
+---@param section BodySection
+---@param joint string
+---@param a string
+---@param b string
+---@return boolean ok
+---@return string? why not
+---@return boolean? unchanged the joint already links them (this order)
+function BodyParts.linkCheck(section, joint, a, b)
+    joint, a, b = joint:lower(), a:lower(), b:lower()
+    if not BodyParts.isClassic("joint", joint) and not BodyParts.part(section, "joint", joint) then
+        return false, "no joint " .. joint
+    end
+    if a == b then return false, "a joint connects two different bodies" end
+    for _, n in ipairs({ a, b }) do
+        if not hasBody(section, n) then return false, "no body " .. n end
+    end
+    local links, after, found = linksOf(section), {}, false
+    for _, l in ipairs(links) do
+        if l.joint == joint then
+            found = true
+            if l.a == a and l.b == b then return true, nil, true end
+            after[#after + 1] = { joint = joint, a = a, b = b }
+        else
+            if (l.a == a and l.b == b) or (l.a == b and l.b == a) then
+                return false, l.joint .. " already connects " .. l.a .. " and " .. l.b
+            end
+            after[#after + 1] = l
+        end
+    end
+    if not found then after[#after + 1] = { joint = joint, a = a, b = b } end
+    local still, lost = anchored(after), {}
+    for body in pairs(anchored(links)) do
+        if still[body] == nil then lost[#lost + 1] = body end
+    end
+    if #lost > 0 then
+        table.sort(lost)
+        return false, "that would leave " .. table.concat(lost, ", ") .. " joined to no classic body (the game " ..
+            "leaves out such extra limbs)"
+    end
+    return true, nil
+end
+
+---Writes a joint's link, no checks: an extra joint's connect line; a classic joint's re-wire block (before the
+---markers), dropped again for its classic pair
+---@param section BodySection
+---@param joint string
+---@param a string
+---@param b string
+local function writeLink(section, joint, a, b)
+    if BodyParts.isHomeLink(joint, a, b) then
+        local kept = {}
+        for _, part in ipairs(section.parts) do
+            local drop = false
+            if part.kind == "joint" and part.name == joint and BodyParts.getProp(part, "connect") then
+                local props = {}
+                for _, p in ipairs(part.props) do
+                    if p.key ~= "connect" then props[#props + 1] = p end
+                end
+                part.props = props
+                drop = #props == 0 -- the re-wire block
+            end
+            if not drop then kept[#kept + 1] = part end
+        end
+        section.parts = kept
+        return
+    end
+    local value = a .. " " .. b
+    for _, part in ipairs(section.parts) do
+        if part.kind == "joint" and part.name == joint and BodyParts.getProp(part, "connect") then
+            BodyParts.setProp(part, "connect", value)
+            return
+        end
+    end
+    if BodyParts.isClassic("joint", joint) then
+        BodyParts.addPart(section, newPart("joint", joint, { { "connect", value } }))
+    else
+        BodyParts.setProp(BodyParts.part(section, "joint", joint, true) --[[@as BodyPart]], "connect", value)
+    end
+end
+
+---Re-links a joint (`connect <a> <b>`, the order doesn't matter in game); its pos stays. An extra joint's connect
+---line changes; a classic joint gets a connect block before the markers (the game's re-wire), and its classic
+---pair (either order) drops it again. Refused as BodyParts.linkCheck says
+---@param section BodySection
+---@param joint string
+---@param parent string
+---@param child string
+---@return boolean ok
+---@return string? why not
+function BodyParts.setLink(section, joint, parent, child)
+    joint, parent, child = joint:lower(), parent:lower(), child:lower()
+    local ok, why, unchanged = BodyParts.linkCheck(section, joint, parent, child)
+    if not ok then return false, why end
+    if not unchanged then writeLink(section, joint, parent, child) end
+    return true, nil
+end
+
+---How far a body's surface is from its center along d (player frame, unit), its shape and rot as placed:
+---box sides, sphere x radius, pill along its z (x radius, y length between the caps)
+---@param section BodySection
+---@param name string
+---@param d number[] unit
+---@return number
+local function surfaceDistance(section, name, d)
+    local s = BodyParts.vector(section, "body", name, "sides") or { 0.1, 0.1, 0.1 }
+    local shape = BodyParts.shape(section, name) or "box"
+    if shape == "sphere" then return math.abs(s[1]) end
+    local r = BodyParts.vector(section, "body", name, "rot")
+    local l = turned(r) and Mat3.apply(Mat3.transpose(BodyParts.rotMatrix(r --[[@as number[] ]])), d) or d
+    if shape == "cylinder" then
+        local radius, half = math.abs(s[1]), math.abs(s[2]) / 2
+        local a = math.abs(l[3])
+        local side = math.sqrt(math.max(1 - a * a, 0))
+        if side > 1e-9 and radius / side * a <= half then return radius / side end
+        return a * half + math.sqrt(math.max(a * a * half * half - half * half + radius * radius, 0))
+    end
+    local t = math.huge
+    for k = 1, 3 do
+        local h = math.abs(s[k]) / 2
+        if math.abs(l[k]) > 1e-9 then t = math.min(t, h / math.abs(l[k])) end
+    end
+    return t < math.huge and t or 0
+end
+
+---Where Align puts a joint (player frame), on the line between its two bodies' centers A and B: start / end
+---A / B (edge: their surface facing the other), center halfway between those
+---@param section BodySection
+---@param joint string
+---@param where "start"|"center"|"end"
+---@param edge boolean?
+---@return number[]? point
+---@return string? why not
+function BodyParts.alignPoint(section, joint, where, edge)
+    local link = BodyParts.linkOf(nil, joint, section)
+    if not link then return nil, joint .. " links no bodies" end
+    local A, B = BodyParts.placed(section, link[1]), BodyParts.placed(section, link[2])
+    if not A or not B then return nil, joint .. ": no body " .. (A and link[2] or link[1]) end
+    local S, E = A, B
+    if edge then
+        local d = unit(sub(B, A))
+        if length(d) < 1e-9 then return nil, joint .. ": its bodies share a center" end
+        local ta, tb = surfaceDistance(section, link[1], d), surfaceDistance(section, link[2], { -d[1], -d[2], -d[3] })
+        S = { A[1] + d[1] * ta, A[2] + d[2] * ta, A[3] + d[3] * ta }
+        E = { B[1] - d[1] * tb, B[2] - d[2] * tb, B[3] - d[3] * tb }
+    end
+    if where == "start" then return S, nil end
+    if where == "end" then return E, nil end
+    return { (S[1] + E[1]) / 2, (S[2] + E[2]) / 2, (S[3] + E[3]) / 2 }, nil
+end
+
+---Align: moves the joints (Mirror: their twins too, each by its own bodies) to BodyParts.alignPoint. Bodies
+---turning about a moved joint keep their place
+---@param section BodySection
+---@param joints string[]
+---@param where "start"|"center"|"end"
+---@param edge boolean?
+---@param mirror boolean?
+---@return string[] problems
+function BodyParts.alignJoints(section, joints, where, edge, mirror)
+    local targets, names, problems = {}, {}, {}
+    for _, n in ipairs(BodyParts.withTwins(joints, mirror, section, "joint")) do
+        local K, why = BodyParts.alignPoint(section, n, where, edge)
+        if K then
+            targets[n], names[#names + 1] = K, n
+        else
+            problems[#problems + 1] = tostring(why)
+        end
+    end
+    if #names > 0 then BodyParts.transformJoints(section, names, function(p, name) return targets[name] or p end) end
+    return problems
+end
+
 ---@param set table<string, boolean>
 ---@return string[] sorted
 local function sortedKeys(set)
@@ -1224,8 +1448,8 @@ local function sortedKeys(set)
     return out
 end
 
----What deleting extra parts takes: them, every joint touching a deleted body, then every extra limb that no
----longer hangs from the fighter (and its joints). Refused for a classic part, a body a re-wired classic joint
+---What deleting extra parts takes: them, every joint touching a deleted body, then every extra limb no longer
+---joined to any classic body (and its joints). Refused for a classic part, a body a re-wired classic joint
 ---holds, and anything that would cut a classic body off
 ---@param section BodySection
 ---@param bodies string[] extra bodies
@@ -1245,7 +1469,7 @@ function BodyParts.removePlan(section, bodies, joints)
         goneJ[n] = true
     end
     local links = linksOf(section)
-    local before = reachable(links)
+    local before, held = reachable(links), anchored(links)
     while true do
         for _, l in ipairs(links) do
             if goneB[l.a] or goneB[l.b] then
@@ -1259,12 +1483,13 @@ function BodyParts.removePlan(section, bodies, joints)
         local after = reachable(links, goneB, goneJ)
         local more = false
         for body in pairs(before) do
-            if after[body] == nil and not goneB[body] then
-                if BodyParts.isClassic("body", body) then
-                    return nil, "that would cut " .. body .. " off the fighter"
-                end
-                goneB[body], more = true, true
+            if after[body] == nil and not goneB[body] and BodyParts.isClassic("body", body) then
+                return nil, "that would cut " .. body .. " off the fighter"
             end
+        end
+        local still = anchored(links, goneB, goneJ)
+        for body in pairs(held) do
+            if still[body] == nil and not goneB[body] then goneB[body], more = true, true end
         end
         if not more then break end
     end

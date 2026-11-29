@@ -8,8 +8,9 @@ its history is in git). User-facing description: README, "Atmo".
 - **Data:** `ModData.parsed.atmo`, objects with `kind = "atmo"`. `utils/atmo.lua` reads and writes `.atmo`
   text keeping every line in order, the object's name, file lines (`shader`, `opt`...) and `player` sections;
   `size` is read as `sides` and written back as `size`, `rot` unchanged.
-- **Storage:** inside the mod as `#@ ` lines (docs/atmo-play-plan.md, "Format"). Mods saved before that open
-  with their `data/atmospheres/MGE - <mod>.atmo`. World > Export writes clean copies.
+- **Storage:** inside the mod as `#@ ` lines (docs/atmo-play-plan.md, "Format"). No fallback to the old
+  `data/atmospheres/MGE - <mod>.atmo` (dropped 2026-11-28: deleting every atmo object brought it back on the next
+  load); the Atmo list's Import reads those files. World > Export writes clean copies.
 - **One edit path:** `utils/transforms.lua` works on lines only for atmo objects (`inWorld` false, no
   `set_obj_*`); rows, gizmo, camera framing and the pivot all use it. `ModData.getEditSelection()` gives the
   selected atmo objects while the Atmo list shows.

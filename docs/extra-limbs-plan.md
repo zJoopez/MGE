@@ -153,15 +153,13 @@ classic joint (v4 chest) keeps spine_link attached.
   on both sides, so Mirror pairs them like classic twins (+Limb on l_hand with Mirror adds r_limbN on
   r_hand).
 - **Connect** (two selected bodies per fighter): a joint between them; parent the one nearer the groin
-  (else the first selected); Swap on the Link row flips it. Refused for a pair already connected.
+  (else the first selected). Refused for a pair already connected.
 - **Delete** (Del on part tabs): selected extra bodies / joints. A body takes every joint touching it, then
   every extra limb no longer connected to the groin goes too (a joint that alone holds a limb takes it);
   what wasn't selected is listed in a confirmation first. Refused: classic parts (Reset), a body a re-wired
   classic joint holds, anything that would cut a classic body off.
 - **Rows**: `Name` (one extra part selected; renames its connect mentions too): Advanced tab for bodies,
-  Joints tab for joints. Joints tab `Link`, the objects' Link tab flow (ui/editor_link.lua: a draft of two picks, nothing changes until
-  Create / Update): `parent > child` of the selected joint, `Swap`, `Pick parent` / `Pick child` (next map
-  or world click on a body), Update; a classic joint re-wired gets its connect block before the markers.
+  Joints tab for joints. Link tab: `Link` and `Align` (4B, C below).
 - Summary: `Extra 3/16 bodies, 3/16 joints` for the shown fighter.
 - Markers: the first extra limb in a section adds the comment, `env_obj 0`, and at the end the closing
   `env_obj 0` + `friction 10000` / `hardness 0` (what every Mod Maker file has).
@@ -172,15 +170,65 @@ added / dropped (tests/test_limbs.lua); `PartList.addLimbs`, `connectSelected`, 
 `renamePrompt`; action bar buttons, Ctrl + N / Del on the part tabs (main.lua `listAction`), Name rows,
 counts in the summary.
 
-**4B (Link row: Swap, Pick parent / child, re-wire classic joints): not started.** Size small-medium.
+**4B (Link, Align): done offline 2026-11-28, in-game check pending.** Link tab (was Joints rows 7-8, C):
+`Link [a] [b] [Update]`, `Align [Start] [Center] [End] [Edge]`. `BodyParts.setLink`, `isHomeLink`,
+`alignPoint`, `alignJoints` (tests/test_limbs.lua); `PartList.linkDraftFor`, `linkKind`, `picking`, `mapKind`,
+`offerLink`, `updateLink`, `alignSelected`; `WorldSelect.pickPart(x, y, bodiesOnly)`.
+- In game (user, 2026-11-28): a connect line's order doesn't matter (no Swap). Classic re-wire (r_shoulder to
+  head) first looked broken, then seemed to work: allowed again, to confirm in game.
+- Link: one joint selected; the draft is the file's link (the reload after Update comes later). Clicking a
+  side picks (map and grid show bodies, the draft's lit; world clicks pick bodies, box select off); the other
+  side's body: the two trade places. Update refused for a pair another joint has or a body cut off. A classic
+  joint on other bodies gets a connect block before the markers; its classic pair (either order) drops it. A
+  re-wired one's untouched draft shows `Classic` (one click back). Mirror: the twin joint with twin bodies
+  (Classic: its own pair), when they exist.
+- Cut off (`BodyParts.linkCheck`): a classic body left with no joint to the fighter floats free in game
+  (toribash.exe loader message; the Mod Maker itself refuses it): allowed, no confirmation (user, 2026-11-29). An
+  extra limb on a loose body stays with it (in game 2026-11-29, limb_extra_loose.tbm P1): allowed. Refused:
+  leaving an extra body joined (through any chain) to no classic body: the game drops it (in game 2026-11-29;
+  P0's jointless claw too). Delete takes such bodies along.
+  Delete still refuses cutting a classic body off. In game (2026-11-28): the floating body loads fine. No
+  cleaner cut: `connect r_triceps r_triceps` and one-body `connect r_triceps` (mge_tests/limb_selflink.tbm,
+  limb_oneend.tbm) leave r_hand on (MGE keeps refusing both).
+- Loose classic bodies (2026-11-28/29, mge_tests/limb_cut_*.tbm): only hands, feet and head parts keep a
+  proper hitbox. Others hit the other player and env objects, not the ground or their own fighter (each other
+  included); flag 32 or point_hit 0 doesn't help. So `measureFrame` fits only bodies still on the fighter
+  (`attachedBodies`).
+- A cut made with Link (joint re-wired to two other bodies) keeps working hitboxes (user, 2026-11-29), so the
+  hitbox trouble above was seen with stub cuts; which parts were tried with Link isn't recorded.
+- Cut button (re-wire each joint onto a new stub body): built, then dropped (user, 2026-11-29) for those
+  hitboxes. Not a cut either: `dm_threshold 1` (limb_dm_start.tbm: stays on at load, breaks on the first moves).
+- Align (selected joints, each by its own link): Start / End the first / second body, Center halfway. Edge
+  lit (default): their surfaces facing each other (box with its rot, sphere, pill along z), else their
+  centers. Mirror: twins by their own bodies. Bodies turning about a moved joint keep their place.
+
+**C (part rows like the object panels): done offline 2026-11-28, in-game check pending.** Players tabs: Player,
+Parts, Advanced, Joints, Link (5 tabs share the row; other lists keep the objects' tab width).
+- Parts: Pos, Rot, Sides, Density (where objects have Mass), Shape. No Color: bodies have no color option
+  in game (user, 2026-11-28).
+  Advanced: Friction, Bounce, Hardness, Flag, Hit points (point_hit, new), Name.
+- Joints: Pos, Axis, Range, Strength, Velocity, Radius (the objects' joint order), Name. Link: Link, Align,
+  Dismember (dm_threshold), Fracture (frac_threshold), Hit points, Dm points (point_dm), Friction, Bounce,
+  Hardness (all new). The map, grid, world clicks, Ctrl + A take joints on both tabs
+  (`PartList.jointTabs`); Link picks only on the Link tab.
+- Placeholders: `Rows.sharedHints` (editor_rows.lua): the shared value, "mixed" where the selection differs
+  (was the first part's value). One `numberRows` builder for the one-number rows.
+- Classic defaults from the game's writer (mge_tests/body_frame.tbm): body point_hit head 100, groin 90, breast
+  70, chest / stomach 50, pecs / butts 15, hands / feet 0, others 20; joint point_hit 40 (elbows, knees 0,
+  ankles 10), point_dm 5000 (neck 15000, wrists 2000), dm / frac_threshold -1, friction 0.3, bounce 0.1,
+  hardness 1. Extra parts without a line: "-".
+
+In game (C): every tab's rows on a classic and an extra part, "mixed" with two different parts, Link tab picks, Ctrl + A / Delete on both joint tabs, the 5 tabs fit.
 
 Checks left for after the bigger changes (combinations, not base cases): Mirror at 15/16; Mirror on an extra
 parent without a twin; several fighters at once and shared-parts mods; +Limb on jointupdate / xl_tail
 layouts; Connect making a loop, then deleting one joint; Delete / Rename on v4 with undo, save, `/lm`;
 Scale / Pos / gizmo on new limbs; MGE limbs through the Mod Maker's Import / Export and back.
 
-In game (4B): Swap, Pick parent / child, re-wire a classic joint; save, `/lm`, the Mod Maker's Import reads it
-(counts match).
+In game (4B): pick from map, grid and world, Update with Mirror; r_shoulder to head (fights, `/lm` of the
+saved file); a floating classic body (r_wrist re-wired off r_hand: what r_hand does in a fight, stderr.txt,
+upload accepted?); v4: Classic on neck (neck_base still attached by nb_j?); Align each option with Edge on / off on a classic and an extra joint, a turned body; undo;
+save, `/lm`, the Mod Maker's Import reads it (counts match).
 
 ### Body parts as objects (the model, 2026-11-27)
 
@@ -204,7 +252,6 @@ reload, 4 fighters).
 
 | | What | Size | Needs |
 |---|---|---|---|
-| C | Part rows like the object panels (same row builders; Density for Mass; a Scoring group) | medium | nothing new; mostly refactor |
 | D | Attach selected objects as a limb on a body part (objects > extra bodies, their env joints > fighter joints, one joint to the part), Detach (limb > objects); limb assets through the asset list | large | 4A; frame conversion (`BodyParts.toFile`), axis to the fighter frame, mass > density, 16 / 16 check |
 
 ### Not planned

@@ -106,8 +106,8 @@ the mod.
   `modmaker/exp_<name>.tbm`, the mod without its atmo. Both ask the name first (default: the mod's), so wip and
   final copies don't change the mod's own name. The `exp_` prefix keeps exports apart from your mods: a mod's name
   never starts with it (loading `exp_foo.tbm` and saving writes `foo.tbm`), so an export replaces only an earlier
-  export of the same name, without asking. Mods saved before atmos went inside them still open with their
-  `MGE - <mod>.atmo`.
+  export of the same name, without asking. Mods saved before atmos went inside them open without their atmo:
+  bring an old `MGE - <mod>.atmo` back with the Atmo list's Import, then Save.
 - **The game's own atmo** is unloaded when MGE starts, so the saved copy loaded in game doesn't show on
   top of the one you're editing. Your default atmo setting isn't changed.
 - **Players tab:** atmo objects remain visible as translucent ghosts, like on the Objects tab.

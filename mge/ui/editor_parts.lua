@@ -1,11 +1,15 @@
--- Parts panels: Core and Advanced act on the selected body parts' lines, Joints on the selected joints', in
--- the player frame (as the mod file has them); Mirror adds the twins (ui/part_list.lua). Every edit is one
--- undo step and a reload
+-- Parts panels, laid out like the object panels: Parts (Pos, Rot, Sides, Density for Mass, Shape) and
+-- Advanced (Friction, Bounce, Hardness, Flag, Hit points, Name) act on the selected bodies' lines; Joints (Pos,
+-- Axis, Range, Strength, Velocity, Radius, Name) and Link (Link, Align, scoring and contact values) on the
+-- selected joints'. Player frame (as the mod file has them); Mirror adds the twins (ui/part_list.lua). Placeholders:
+-- the value the selection shares, "mixed" where it differs; a typed one is set on all. Every edit is one undo step
+-- and a reload
 local Rows = MGE.EditorRows
 local inwuts = Rows.inputs
 local readInputs = Rows.readInputs
 local createInputRow = Rows.createInputRow
 local BodyParts = MGE.BodyParts
+local Widgets = MGE.Widgets
 
 local NOT_SET = { "-", "-", "-" }
 
@@ -19,10 +23,6 @@ local function hint(v)
     return { text = s, value = v }
 end
 
----@param values number[]
----@return { text: string, value: number }[]
-local function hints(values) return { hint(values[1]), hint(values[2]), hint(values[3]) } end
-
 -- Gizmo rows (Pos, Rot, Sides) as the Player tab's: 2 decimals (plain numbers: the rows' own format), Rot in
 -- whole degrees. The exact values stay for wheel steps
 
@@ -30,15 +30,18 @@ local function hints(values) return { hint(values[1]), hint(values[2]), hint(val
 ---@return number[]
 local function gizmoHints(values) return { values[1], values[2], values[3] } end
 
----@param values number[] degrees
----@return { text: string, value: number }[]
-local function degreeHints(values)
-    local out = {}
-    for i = 1, 3 do
-        local whole = math.floor(values[i] + 0.5)
-        out[i] = { text = tostring(whole == 0 and 0 or whole), value = values[i] } -- no "-0"
-    end
-    return out
+---@param v number degrees
+---@return { text: string, value: number }
+local function degreeHint(v)
+    local whole = math.floor(v + 0.5)
+    return { text = tostring(whole == 0 and 0 or whole), value = v } -- no "-0"
+end
+
+---@param v number
+---@return string
+local function gizmoText(v)
+    local s = string.format("%.2f", v)
+    return s == "-0.00" and "0.00" or s
 end
 
 ---@param edit fun(section: BodySection, player: integer, names: string[], mirrorX: number?)
@@ -56,17 +59,69 @@ local function selectedParts(kind)
     return out
 end
 
+---Edits the selected joints (Mirror: their twins too), one undo step and a reload
+---@param fn fun(section: BodySection, joints: string[], mirrorX: number?)
+local function editJoints(fn)
+    MGE.PartList.edit(function(section, _, _, mirrorX, joints)
+        if #joints > 0 then fn(section, joints, mirrorX) end
+    end)
+end
+
+---One-number rows: placeholder the shared value ("mixed"), a typed one set on all selected
+---@param holder UIElement
+---@param items { section: BodySection, name: string }[]
+---@param rows { [1]: string, [2]: string, [3]: string, [4]: number?, [5]: string, [6]: boolean? }[] input name,
+---label, line, smallest value (nil: any), help, whole numbers
+---@param read fun(item: table, key: string): number?
+---@param write fun(key: string, value: number)
+local function numberRows(holder, items, rows, read, write)
+    for _, row in ipairs(rows) do
+        local name, key, min, whole = row[1], row[3], row[4], row[6]
+        inwuts[name] = createInputRow(row[2], holder, function()
+            local typed = readInputs(inwuts[name], 1)[1]
+            if not typed or #items == 0 or (min and typed < min) then return end
+            write(key, whole and math.floor(typed + 0.5) or typed)
+        end, Rows.sharedHints(items, 1, function(it) return read(it, key) end, hint), row[5] .. "\nSet on all selected.",
+            nil, whole and { whole = true } or nil)
+    end
+end
+
+---@param it { section: BodySection, name: string }
+---@param key string
+---@return number?
+local function bodyNumber(it, key) return BodyParts.number(it.section, it.name, key) end
+
+---@param key string
+---@param value number
+local function writeBodyNumber(key, value)
+    editSelected(function(section, _, names, mirrorX)
+        BodyParts.setNumber(section, names, key, value, mirrorX ~= nil)
+    end)
+end
+
+---@param it { section: BodySection, name: string }
+---@param key string
+---@return number?
+local function jointNumber(it, key) return BodyParts.jointNumber(it.section, it.name, key) end
+
+---@param key string
+---@param value number
+local function writeJointNumber(key, value)
+    editJoints(function(section, names, mirrorX)
+        BodyParts.setJointLine(section, names, key, MGE.FileHandler.formatNumber(value), mirrorX ~= nil)
+    end)
+end
+
 -- Pos / Rot / Sides (Parts) and Pos (Joints) names, lit for the active gizmo tool
 local partLabels, highlightPartLabels = Rows.gizmoLabels()
 local jointLabels, highlightJointLabels = Rows.gizmoLabels()
 
----Pos / Rot / Sides / Shape rows
+---Parts tab: Pos / Rot / Sides / Density / Shape
 ---@param holder UIElement
 local function buildParts(holder)
     Rows.begin()
     local parts = selectedParts()
     local any = #parts > 0
-    local first = parts[1]
 
     -- Pos: the selection's center (player frame); a typed axis moves them all by the difference
     local center = { 0, 0, 0 }
@@ -89,11 +144,15 @@ local function buildParts(holder)
     end, any and gizmoHints(center) or NOT_SET,
         "Center of the selected parts in the player's\nlayout (as the mod file). Joints between two\nselected parts move too.")
 
-    -- Rot / Sides: the first part's line; a typed axis is set on all of them
+    -- Rot / Sides: the shared value per axis ("mixed"); a typed axis is set on all of them
     ---@return UIElement? label the row's name
     local function setAxisRow(label, key, help, opts)
-        local shown = first and BodyParts.vector(first.section, "body", first.name, key) or nil
         local name = key == "rot" and "partRot" or "partSides"
+        local shown = Rows.sharedHints(parts, 3, function(p)
+                return BodyParts.vector(p.section, "body", p.name, key) or (key == "rot" and { 0, 0, 0 } or nil)
+            end,
+            key == "rot" and degreeHint or function(v) return { text = gizmoText(v), value = v } end,
+            key == "rot" and { "0", "0", "0" } or NOT_SET)
         local inputs, _, labelButton = createInputRow(label, holder, function(_, i)
             local typed = readInputs(inwuts[name], i)[i]
             if not typed or not any or (key == "sides" and typed <= 0) then return end
@@ -104,16 +163,18 @@ local function buildParts(holder)
                     return q
                 end }, mirrorX)
             end)
-        end, shown and (key == "rot" and degreeHints(shown) or gizmoHints(shown))
-            or (key == "rot" and { "0", "0", "0" } or NOT_SET), help, nil, opts)
+        end, shown, help, nil, opts)
         inwuts[name] = inputs
         return labelButton
     end
-    partLabels.rotate = setAxisRow("Rot", "rot", "Rotation in degrees (the first part's shown),\nset on all selected.",
-        { angle = true })
+    partLabels.rotate = setAxisRow("Rot", "rot", "Rotation in degrees, set on all selected.", { angle = true })
     partLabels.scale = setAxisRow("Sides", "sides",
-        "Size (the first part's shown), set on all:\nbox X Y Z, sphere X radius,\npill X radius Y length.")
+        "Size, set on all: box X Y Z, sphere X radius,\npill X radius Y length.")
     highlightPartLabels()
+
+    numberRows(holder, parts, {
+        { "partDensity", "Density", "density", 0.0001, "Mass per size (classic 0.25)." },
+    }, bodyNumber, writeBodyNumber)
 
     -- Shape: lit when the selection shares one
     local shared = nil
@@ -137,51 +198,29 @@ local function buildParts(holder)
     end, "Sides are converted to keep about the same size.\nThe head stays a sphere.")
 end
 
--- Advanced rows: input name, label, line, smallest value (nil: any), help
-local NUMBER_ROWS = {
-    { "partDensity", "Density", "density", 0.0001, "Mass per size (classic 0.25)." },
+-- Advanced rows (bodies): input name, label, line, smallest value (nil: any), help, whole numbers
+local BODY_ROWS = {
     { "partFriction", "Friction", "friction", nil, "Grip (classic 0.3)." },
     { "partBounce", "Bounce", "bounce", nil, "Bounciness (classic 0.1)." },
     { "partHardness", "Hardness", "hardness", 0, "Classic 1." },
-    { "partFlag", "Flag", "flag", 0, "The line's number as the mod writes it\n(classic 0, hands 1)." },
+    { "partFlag", "Flag", "flag", 0, "The line's number as the mod writes it\n(classic 0, hands 1).", true },
+    { "partPointHit", "Hit points", "point_hit", nil, "Points for a hit on it (point_hit; classic\nhead 100, " ..
+        "groin 90, breast 70, hands\nand feet 0, most others 20).", true },
 }
 
----Density / Friction / Bounce / Hardness / Flag: the first part's value shown, a typed one set on all
 ---@param holder UIElement
 local function buildAdvanced(holder)
     Rows.begin()
-    local parts = selectedParts()
-    local first = parts[1]
-    for _, row in ipairs(NUMBER_ROWS) do
-        local name, key, min = row[1], row[3], row[4]
-        local shown = first and BodyParts.number(first.section, first.name, key)
-        inwuts[name] = createInputRow(row[2], holder, function()
-            local typed = readInputs(inwuts[name], 1)[1]
-            if not typed or not first or (min and typed < min) then return end
-            editSelected(function(section, _, names, mirrorX)
-                BodyParts.setNumber(section, names, key, typed, mirrorX ~= nil)
-            end)
-        end, { shown and hint(shown) or "-" }, row[5] .. "\nSet on all selected.", nil,
-            key == "flag" and { whole = true } or nil)
-    end
+    numberRows(holder, selectedParts(), BODY_ROWS, bodyNumber, writeBodyNumber)
 end
 
----Edits the selected joints (Mirror: their twins too), one undo step and a reload
----@param fn fun(section: BodySection, joints: string[], mirrorX: number?)
-local function editJoints(fn)
-    MGE.PartList.edit(function(section, _, _, mirrorX, joints)
-        if #joints > 0 then fn(section, joints, mirrorX) end
-    end)
-end
-
----Pos / Radius / Strength / Velocity / Axis / Range rows for the selected joints (player frame). Mirror: twins'
----pos mirrored, their other lines the same (as the classic body's twins have them)
+---Joints tab: Pos / Axis / Range / Strength / Velocity / Radius, the objects' joint order (player frame). Mirror:
+---twins' pos mirrored, their other lines the same (as the classic body's twins have them)
 ---@param holder UIElement
 local function buildJoints(holder)
     Rows.begin()
     local joints = selectedParts("joint")
     local any = #joints > 0
-    local first = joints[1]
     local fmt = MGE.FileHandler.formatNumbers
 
     local center = { 0, 0, 0 }
@@ -203,26 +242,7 @@ local function buildJoints(holder)
         end)
     end, any and gizmoHints(center) or NOT_SET, "Center of the selected joints in the player's\nlayout (as the mod file).")
 
-    -- one number each: the first joint's shown, a typed one set on all
-    local NUMBERS = {
-        { "jointPartRadius", "Radius", "radius", 0.0001, "Joint ball size (classic 0.11-0.18)." },
-        { "jointPartStrength", "Strength", "strength", 0, "Muscle strength (classic 1-4)." },
-        { "jointPartVelocity", "Velocity", "velocity", 0, "Muscle speed (classic 5-60)." },
-    }
-    for _, row in ipairs(NUMBERS) do
-        local name, key, min = row[1], row[3], row[4]
-        local shown = first and BodyParts.jointNumber(first.section, first.name, key)
-        inwuts[name] = createInputRow(row[2], holder, function()
-            local typed = readInputs(inwuts[name], 1)[1]
-            if not typed or not any or typed < min then return end
-            editJoints(function(section, names, mirrorX)
-                BodyParts.setJointLine(section, names, key, MGE.FileHandler.formatNumber(typed), mirrorX ~= nil)
-            end)
-        end, { shown and hint(shown) or "-" }, row[5] .. "\nSet on all selected.")
-    end
-
-    -- Axis / Range: the first joint's; a typed number set on all (each keeps its other numbers)
-    local axis = first and BodyParts.vector(first.section, "joint", first.name, "axis")
+    -- Axis / Range: shared per number ("mixed"); a typed number set on all (each keeps its other numbers)
     inwuts.jointPartAxis = createInputRow("Axis", holder, function(_, i)
         local typed = readInputs(inwuts.jointPartAxis, i)[i]
         if not typed or not any then return end
@@ -233,8 +253,8 @@ local function buildJoints(holder)
                 BodyParts.setJointLine(section, { n }, "axis", fmt(a[1], a[2], a[3]), mirrorX ~= nil)
             end
         end)
-    end, axis and hints(axis) or NOT_SET, "The hinge's axis in the player's layout.\nSet on all selected.")
-    local range = first and BodyParts.range(first.section, first.name)
+    end, Rows.sharedHints(joints, 3, function(j) return BodyParts.vector(j.section, "joint", j.name, "axis") end, hint),
+        "The hinge's axis in the player's layout.\nSet on all selected.")
     inwuts.jointPartRange = createInputRow("Range", holder, function(_, i)
         local typed = readInputs(inwuts.jointPartRange, i)[i]
         if not typed or not any then return end
@@ -245,8 +265,13 @@ local function buildJoints(holder)
                 BodyParts.setJointLine(section, { n }, "range", fmt(r[1], r[2]), mirrorX ~= nil)
             end
         end)
-    end, range and { hint(range[1]), hint(range[2]) } or { "-", "-" },
+    end, Rows.sharedHints(joints, 2, function(j) return BodyParts.range(j.section, j.name) end, hint),
         "How far it bends: its two limits as the mod\nwrites them (classic elbow 2.3, 0.05).\nSet on all selected.")
+    numberRows(holder, joints, {
+        { "jointPartStrength", "Strength", "strength", 0, "Muscle strength (classic 1-4)." },
+        { "jointPartVelocity", "Velocity", "velocity", 0, "Muscle speed (classic 5-60)." },
+        { "jointPartRadius", "Radius", "radius", 0.0001, "Joint ball size (classic 0.11-0.18)." },
+    }, jointNumber, writeJointNumber)
     highlightJointLabels()
 end
 
@@ -271,20 +296,80 @@ local function buildName(holder, kind)
     end, function() MGE.PartList.deleteSelected() end, "Delete the selected extra limbs (Del)")
 end
 
+---Link and Align rows (Link tab). Link: the one selected joint's two bodies as a draft; a side's button picks it
+---(next map, extras grid or world click on a body); nothing changes until Update. A re-wired classic joint's
+---untouched draft: Classic puts it back. Align: the selected joints onto the line between their bodies
+---@param holder UIElement
+local function buildLink(holder)
+    Rows.begin()
+    local L = MGE.PartList
+    local d = L.linkDraftFor()
+    local restores = L.linkRestores()
+    local buttons = Rows.createChoiceRow("Link", holder, {
+        { label = d and tostring(d.a or "-") or "-", value = "a" },
+        { label = d and tostring(d.b or "-") or "-", value = "b" },
+        { label = restores and "Classic" or "Update", value = "update" },
+    }, L.picking() and L.linkPick or nil, function(v)
+        if v == "update" then L.updateLink() else L.toggleLinkPick(v) end
+    end, "The selected joint's two bodies. Click one,\nthen a body on the map or in the world (the\n" ..
+        "map shows bodies, lit: the draft's). Nothing\nchanges until Update. A re-wired classic\n" ..
+        "joint: Classic puts it back.")
+    Rows.setHighlighted(buttons[3], L.linkChanged())
+    Widgets.popupBelow(buttons[3], restores and "Back to its classic bodies (Mirror: the twin too).\nOne undo step."
+        or "Writes the link (Mirror: the twin joint's too,\nwith the twin bodies). One undo step.")
+
+    local align = Rows.createChoiceRow("Align", holder, {
+        { label = "Start", value = "start" },
+        { label = "Center", value = "center" },
+        { label = "End", value = "end" },
+        { label = "Edge", value = "edge" },
+    }, L.alignEdge and "edge" or nil, function(v)
+        if v ~= "edge" then return L.alignSelected(v) end
+        L.alignEdge = not L.alignEdge
+        Rows.refreshBlocks({ "jointsLink" })
+    end, "The selected joints onto the line between\ntheir two bodies: the first, the middle, the\n" ..
+        "second. Edge lit: the bodies' surfaces facing\neach other, else their centers. Mirror: twins\n" ..
+        "too, by their own bodies. One undo step.")
+    Widgets.popupBelow(align[4], "Lit: on the bodies' surfaces. Off: their centers.")
+end
+
+-- Link tab's joint lines: scoring, then contact (the joint ball touching things)
+local JOINT_ROWS = {
+    { "jointDismember", "Dismember", "dm_threshold", nil, "The joint's own dismember threshold\n(dm_threshold; classic -1)." },
+    { "jointFracture", "Fracture", "frac_threshold", nil, "The joint's own fracture threshold\n(frac_threshold; classic -1)." },
+    { "jointPointHit", "Hit points", "point_hit", nil, "Points for a hit on it (point_hit; classic\n40, elbows " ..
+        "and knees 0, ankles 10).", true },
+    { "jointPointDm", "Dm points", "point_dm", nil, "Points for dismembering it (point_dm;\nclassic 5000, neck " ..
+        "15000, wrists 2000).", true },
+    { "jointFriction", "Friction", "friction", nil, "The joint ball's grip (classic 0.3)." },
+    { "jointBounce", "Bounce", "bounce", nil, "The joint ball's bounciness (classic 0.1)." },
+    { "jointHardness", "Hardness", "hardness", 0, "Classic 1." },
+}
+
+---@param holder UIElement
+local function buildJointLines(holder)
+    Rows.begin()
+    numberRows(holder, selectedParts("joint"), JOINT_ROWS, jointNumber, writeJointNumber)
+end
+
+local REBUILT = { "partPos", "partRot", "partSides", "jointPartPos", "jointPartAxis", "jointPartRange" }
+for _, rows in ipairs({ BODY_ROWS, JOINT_ROWS, { { "partDensity" }, { "jointPartStrength" }, { "jointPartVelocity" },
+    { "jointPartRadius" } } }) do
+    for _, row in ipairs(rows) do REBUILT[#REBUILT + 1] = row[1] end
+end
+
 ---@type EditorPanelModule
 return {
     blocks = {
-        { name = "parts", build = buildParts, panel = "parts", row = 0, rows = 4 },
-        { name = "partsAdvanced", build = buildAdvanced, panel = "partsAdvanced", row = 0, rows = #NUMBER_ROWS },
+        { name = "parts", build = buildParts, panel = "parts", row = 0, rows = 5 },
+        { name = "partsAdvanced", build = buildAdvanced, panel = "partsAdvanced", row = 0, rows = #BODY_ROWS },
         { name = "partsName", build = function(holder) buildName(holder, "body") end, panel = "partsAdvanced",
-            row = #NUMBER_ROWS, rows = 1 },
+            row = #BODY_ROWS, rows = 1 },
         { name = "partsJoints", build = buildJoints, panel = "partsJoints", row = 0, rows = 6 },
         { name = "jointsName", build = function(holder) buildName(holder, "joint") end, panel = "partsJoints",
             row = 6, rows = 1 },
+        { name = "jointsLink", build = buildLink, panel = "partsLink", row = 0, rows = 2 },
+        { name = "jointsLines", build = buildJointLines, panel = "partsLink", row = 2, rows = #JOINT_ROWS },
     },
-    inputs = {
-        rebuilt = { "partPos", "partRot", "partSides", "partDensity", "partFriction", "partBounce", "partHardness",
-            "partFlag", "jointPartPos", "jointPartRadius", "jointPartStrength", "jointPartVelocity", "jointPartAxis",
-            "jointPartRange" },
-    },
+    inputs = { rebuilt = REBUILT },
 }

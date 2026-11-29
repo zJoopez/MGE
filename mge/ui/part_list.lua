@@ -1,10 +1,11 @@
 -- The Players list (docs/body-parts-plan.md): a map of the classic tori seen from behind (its left on the left),
--- every body part a clickable shape (the Joints tab: the joints, bodies faint), and a player switch. The tab
+-- every body part a clickable shape (the Joints and Link tabs: the joints, bodies faint; bodies while the Link row picks),
+-- and a player switch. The tab
 -- decides what acts on what: Player
--- (whole players: switch, world clicks, keys, gizmo), Parts / Advanced / Joints (parts and joints; Shift adds,
+-- (whole players: switch, world clicks, keys, gizmo), Parts / Advanced / Joints / Link (parts and joints; Shift adds,
 -- selections can span players). The map keeps the classic proportions whatever the mod's layout: a picker
 -- (custom layouts like a car body overlap too much to click). A mod's extra limbs (5.78+) are a grid of boxes
--- beside it (Joints tab: the extra joints). Mirror: edits also change the l_ / r_ twins
+-- beside it (Joints and Link tabs: the extra joints). Mirror: edits also change the l_ / r_ twins
 
 local PartList = {
     mirror = true, -- Mirror on the action bar (config.cfg: partsMirror)
@@ -30,6 +31,12 @@ Main.selectedParts = Main.selectedParts or {}
 ---@return string
 local function key(player, name, kind)
     return player .. (kind == "joint" and ":j:" or ":") .. name
+end
+
+---@return boolean the Joints or Link tab: the map, grid, world clicks and Ctrl + A take joints
+function PartList.jointTabs()
+    local tab = Main.activeTabs.players
+    return tab == "partsJoints" or tab == "partsLink"
 end
 
 ---Sort key: the game's index, extra limbs after the classic parts
@@ -160,7 +167,7 @@ end
 ---Ctrl + A: all of the shown player's bodies (on the Joints tab: joints), extra limbs too, or none when all
 ---are selected
 function PartList.toggleSelectAll()
-    local kind = Main.activeTabs.players == "partsJoints" and "joint" or "body"
+    local kind = PartList.jointTabs() and "joint" or "body"
     local player, all = Main.selectedPlayer, true
     local names = {}
     for name in pairs(kind == "joint" and BodyParts.DEFAULTS.joint or BodyParts.DEFAULTS.body) do names[name] = true end
@@ -436,9 +443,181 @@ function PartList.renamePrompt(part)
     dofile(MGE.scriptPath .. "ui/save_overlay.lua")
 end
 
+---------------------------------------------------------------------------------------------------- Link row
+
+---@class LinkDraft
+---@field player integer
+---@field joint string
+---@field a string? the connect line's bodies (their order doesn't matter in game)
+---@field b string?
+---@field now string[]? the joint's link when the draft started
+
+-- the Link tab's Link row: a draft of the one selected joint's two bodies; nothing changes until Update. A
+-- re-wired classic joint can also go straight back to its classic bodies (Classic)
+PartList.linkDraft = nil ---@type LinkDraft?
+-- "a" / "b": the next map, extras grid or world click on a body picks it into the draft
+PartList.linkPick = nil ---@type "a"|"b"|nil
+-- Align: true puts joints on the bodies' surfaces, false on their centers
+PartList.alignEdge = true
+
+---The draft of the one selected joint (a new one when the joint changed), nil without exactly one
+---@return LinkDraft?
+function PartList.linkDraftFor()
+    local list = PartList.selected("joint")
+    local one = #list == 1 and list[1] or nil
+    if not one then
+        PartList.linkDraft, PartList.linkPick = nil, nil
+        return nil
+    end
+    local d = PartList.linkDraft
+    if d and d.player == one.player and d.joint == one.name then return d end
+    -- the file's link (else the classic layout), not the game's: right after Update the reload hasn't run yet
+    local now = BodyParts.linkOf(nil, one.name, BodyParts.section(ModData.parsed, one.player))
+    PartList.linkDraft = { player = one.player, joint = one.name, a = now and now[1], b = now and now[2], now = now }
+    PartList.linkPick = nil
+    return PartList.linkDraft
+end
+
+---@param d LinkDraft
+---@return "extra"|"rewired"|"classic" an extra joint, a classic one on other bodies, a classic one on its own
+function PartList.linkKind(d)
+    if not BodyParts.isClassic("joint", d.joint) then return "extra" end
+    local now = d.now
+    return (now and not BodyParts.isHomeLink(d.joint, now[1], now[2])) and "rewired" or "classic"
+end
+
+---@return boolean a body click goes to the Link draft (Link tab, Pick on)
+function PartList.picking()
+    return PartList.linkPick ~= nil and PartList.linkDraft ~= nil and Main.activeTabs.players == "partsLink"
+end
+
+---What the map and the extras grid show and click: bodies on the part tabs and while picking, else joints
+---@return "body"|"joint"
+function PartList.mapKind()
+    if PartList.jointTabs() and not PartList.picking() then return "joint" end
+    return "body"
+end
+
+---Lit on the map / grid: the selection, or the draft's two bodies while picking
+---@return boolean
+local function isLit(player, name, kind)
+    if PartList.picking() and kind == "body" then
+        local d = PartList.linkDraft --[[@as LinkDraft]]
+        return d.player == player and (d.a == name or d.b == name)
+    end
+    return Main.selectedParts[key(player, name, kind)] == true
+end
+
+---Pick a side on (again: off); the map and grid switch to bodies
+---@param side "a"|"b"
+function PartList.toggleLinkPick(side)
+    local d = PartList.linkDraftFor()
+    if not d then return MGE.say("select one joint to link") end
+    PartList.linkPick = PartList.linkPick ~= side and side or nil
+    Main.updateWindow()
+end
+
+---A body clicked while picking: into the draft (the other side's body: the two trade places)
+---@param player integer
+---@param name string
+function PartList.offerLink(player, name)
+    local d, side = PartList.linkDraft, PartList.linkPick
+    if not d or not side then return end
+    if player ~= d.player then return MGE.say("pick a body of P" .. d.player) end
+    name = name:lower()
+    local other = side == "a" and "b" or "a"
+    if d[other] == name then d[other] = d[side] end
+    d[side] = name
+    PartList.linkPick = nil
+    Main.updateWindow()
+end
+
+---@param d LinkDraft
+---@return boolean the draft names another pair than the joint has (either order)
+local function draftDiffers(d)
+    local now = d.now
+    return d.a ~= nil and d.b ~= nil and not (now and ((now[1] == d.a and now[2] == d.b) or
+        (now[1] == d.b and now[2] == d.a)))
+end
+
+---@return boolean the Update button reads Classic: a re-wired classic joint, its draft untouched
+function PartList.linkRestores()
+    local d = PartList.linkDraft
+    return d ~= nil and PartList.linkKind(d) == "rewired" and not draftDiffers(d)
+end
+
+---@return boolean Update would act: the draft on another pair, or Classic
+function PartList.linkChanged()
+    local d = PartList.linkDraft
+    return d ~= nil and (draftDiffers(d) or PartList.linkRestores())
+end
+
+---Update: writes the draft (Classic: a re-wired classic joint back to its classic bodies). Mirror: the twin joint
+---too (with the twin bodies; Classic: its own classic pair), when they exist. One undo step
+function PartList.updateLink()
+    local d = PartList.linkDraftFor()
+    if not d then return MGE.say("select one joint to link") end
+    if PartList.linkRestores() then
+        local home = BodyParts.LINKS[d.joint]
+        d.a, d.b = home[1], home[2]
+    end
+    if not (d.a and d.b) then return MGE.say("pick the joint's two bodies") end
+    if not draftDiffers(d) then return MGE.say(d.joint .. " already links " .. d.a .. " and " .. d.b) end
+    local restoring = BodyParts.isHomeLink(d.joint, d.a, d.b)
+    local ok0, why0 = BodyParts.linkCheck(BodyParts.section(ModData.parsed, d.player), d.joint, d.a, d.b)
+    if not ok0 then return MGE.say(tostring(why0)) end
+    local saved = Main.selectedParts
+    Main.selectedParts = { [key(d.player, d.joint, "joint")] = true } -- only this joint's fighter
+    local done, problems = false, {}
+    PartList.edit(function(section, _, _, mirrorX)
+        local ok, why = BodyParts.setLink(section, d.joint, d.a, d.b)
+        if not ok then
+            problems[#problems + 1] = tostring(why)
+            return
+        end
+        done = true
+        local twin = mirrorX and BodyParts.twin(d.joint, section, "joint")
+        if not twin then return end
+        local home = restoring and BodyParts.LINKS[twin]
+        local function twinBody(n) return n:match("^[lr]_") and BodyParts.twin(n, section, "body") or n end
+        local ta, tb
+        if home then ta, tb = home[1], home[2] else ta, tb = twinBody(d.a), twinBody(d.b) end
+        if not (ta and tb) then
+            problems[#problems + 1] = "Mirror: " .. twin .. " left as it is (no twin body)"
+            return
+        end
+        local tok, twhy = BodyParts.setLink(section, twin, ta, tb)
+        if not tok then problems[#problems + 1] = "Mirror: " .. twin .. ": " .. tostring(twhy) end
+    end)
+    Main.selectedParts = saved
+    sayProblems(problems)
+    if done then
+        PartList.linkDraft, PartList.linkPick = nil, nil -- the next build reads the new link
+        MGE.say(restoring and (d.joint .. " connects its classic bodies again")
+            or (d.joint .. " now connects " .. d.a .. " and " .. d.b))
+    end
+    Main.updateWindow()
+end
+
+---Align (Link tab): the selected joints' pos on the line between their two bodies, at its start, center or
+---end (PartList.alignEdge: the bodies' surfaces, else their centers). Mirror: twins by their own bodies
+---@param where "start"|"center"|"end"
+function PartList.alignSelected(where)
+    if not next(PartList.byPlayer("joint")) then return MGE.say("select the joints to align") end
+    local problems = {}
+    PartList.edit(function(section, _, _, mirrorX, joints)
+        if #joints == 0 then return end
+        for _, p in ipairs(BodyParts.alignJoints(section, joints, where, PartList.alignEdge, mirrorX ~= nil)) do
+            problems[#problems + 1] = p
+        end
+    end)
+    sayProblems(problems)
+end
+
 ---A new mod: nothing selected, player 0 shown
 function PartList.reset()
     Main.selectedParts = {}
+    PartList.linkDraft, PartList.linkPick = nil, nil
 end
 
 ---------------------------------------------------------------------------------------------------- the map
@@ -566,8 +745,8 @@ local function buildMap(el, player)
     local toScreen, scale = fit(items, rect)
     local hovered = nil ---@type PartMapItem?
     -- joints only on the Joints tab (on top they made some parts hard to click), bodies faint behind them there
-    local jointsTab = Main.activeTabs.players == "partsJoints"
-    local pickKind = jointsTab and "joint" or "body"
+    local jointsTab = PartList.jointTabs()
+    local pickKind = PartList.mapKind() -- bodies while the Link row picks
 
     ---The nearest part of the tab's kind under a screen point (absolute), near to far
     ---@return PartMapItem?
@@ -617,7 +796,7 @@ local function buildMap(el, player)
                 local c
                 if it.kind ~= pickKind then
                     c = FAINT
-                elseif Main.selectedParts[key(player, it.name, it.kind)] then
+                elseif isLit(player, it.name, it.kind) then
                     c = { sel[1], sel[2], sel[3], 0.9 }
                 elseif it == hovered then
                     c = HOVER
@@ -636,6 +815,7 @@ local function buildMap(el, player)
     el:addMouseHandlers(nil, function(_, x, y)
         local it = partAt(x, y)
         if not it then return end
+        if PartList.picking() then return PartList.offerLink(player, it.name) end
         local onPlayerTab = Main.activeTabs.players == "player"
         PartList.select(player, it.name, get_keyboard_shift() ~= 0 and not onPlayerTab, it.kind)
         if onPlayerTab then Main.setTab("parts") end -- from the Player tab: the Parts tab opens with it
@@ -711,7 +891,7 @@ local function buildActions(playerTab)
         Main.lightWhile(icons[1], L.allSelected)
         return
     end
-    local jointsTab = Main.activeTabs.players == "partsJoints"
+    local jointsTab = PartList.jointTabs()
     local items = {
         { label = "Select / deselect all of the shown player's parts (Ctrl + A; on Joints: its joints)",
             icon = MGE.scriptPath .. "textures/selectall.tga", wide = true, onClick = PartList.toggleSelectAll },
@@ -765,8 +945,11 @@ local function buildExtraGrid(side, rect, player, kind, names, section)
     MGE.ObjSelector.grid(side, rect, names, {
         columns = extraColumns(rect.w),
         label = function(name) return tostring(number[name]) end,
-        isSelected = function(name) return Main.selectedParts[key(player, name, kind)] == true end,
-        onClick = function(name, additive) PartList.select(player, name, additive, kind, true) end,
+        isSelected = function(name) return isLit(player, name, kind) end,
+        onClick = function(name, additive)
+            if PartList.picking() then return PartList.offerLink(player, name) end
+            PartList.select(player, name, additive, kind, true)
+        end,
         popup = function(name)
             local link
             if kind == "body" then
@@ -807,7 +990,7 @@ function PartList.create(view)
         return
     end
     -- part tabs: the shown fighter's extra limbs of the tab's kind as squares, the counts at the bottom
-    local kind = Main.activeTabs.players == "partsJoints" and "joint" or "body"
+    local kind = PartList.mapKind()
     local section = ModData.parsed and BodyParts.section(ModData.parsed, Main.selectedPlayer) or nil
     if not section then return end
     local extras = BodyParts.extraNames(section, kind)

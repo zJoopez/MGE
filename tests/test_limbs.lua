@@ -128,3 +128,93 @@ T.test("limbs: Rename changes the block and the connect lines naming it", functi
     T.ok(not BodyParts.rename(section, "body", "head", "noggin"), "classic: refused")
     T.ok(not BodyParts.rename(section, "body", "l_claw", "l_limb2"), "taken: refused")
 end)
+
+T.test("limbs: Link re-links an extra joint; refused for a taken pair or a cut-off body", function()
+    local section = BodyParts.parseSection({})
+    BodyParts.addLimb(section, "l_hand")
+    BodyParts.addLimb(section, "l_limb1")
+    T.ok(BodyParts.setLink(section, "l_limb2_j", "r_hand", "l_limb2"), "re-linked")
+    T.eq(connectOf(section, "l_limb2_j"), "r_hand l_limb2", "its connect line")
+    T.ok(BodyParts.setLink(section, "l_limb2_j", "r_hand", "l_limb2"), "unchanged: ok")
+    local _, taken = BodyParts.setLink(section, "l_limb2_j", "l_limb1", "l_hand")
+    T.eq(taken, "l_limb1_j already connects l_hand and l_limb1", "a pair another joint has")
+    local _, cut = BodyParts.setLink(section, "l_limb1_j", "l_hand", "l_limb2")
+    T.eq(cut, "that would leave l_limb1 joined to no classic body (the game leaves out such extra limbs)",
+        "l_limb1 hung only from it")
+    T.eq(connectOf(section, "l_limb1_j"), "l_hand l_limb1", "refused: unchanged")
+    T.ok(select(2, BodyParts.setLink(section, "l_limb1_j", "head", "head")) ~= nil, "the same body twice")
+    T.ok(select(2, BodyParts.setLink(section, "nope", "head", "breast")) ~= nil, "a joint the fighter hasn't")
+end)
+
+T.test("limbs: Link re-wires a classic joint with a block before the markers; its classic pair drops it", function()
+    local section = BodyParts.parseSection({ "   joint neck", "      radius 0.2", "   joint neck", "      connect nb head",
+        "   env_obj 0", "   body nb", "      pos 1 0.9 2.44", "   joint nb_j", "      connect breast nb", "   env_obj 0" })
+    T.ok(BodyParts.setLink(section, "r_shoulder", "head", "r_biceps"), "r_shoulder re-wired to the head")
+    local lines = linesOf(section)
+    local at, open = find(lines, "   joint r_shoulder"), find(lines, "   env_obj 0")
+    T.ok(at and open and at < open, "its block before the opening marker")
+    T.eq(lines[at + 1], "      connect head r_biceps", "with only connect")
+    T.ok(BodyParts.setLink(section, "r_shoulder", "r_biceps", "r_pecs"), "back, either order")
+    T.eq(find(linesOf(section), "   joint r_shoulder"), nil, "its block gone")
+    T.ok(BodyParts.setLink(section, "r_wrist", "r_triceps", "nb"), "a classic body cut off: allowed")
+    T.eq(table.concat(BodyParts.linkOf(nil, "r_wrist", section) or {}, " "), "r_triceps nb", "r_hand left floating")
+    T.ok(BodyParts.setLink(section, "r_wrist", "r_triceps", "r_hand"), "back: nothing floats")
+    -- an extra limb on a body that floats stays with it (mge_tests/limb_extra_loose.tbm)
+    BodyParts.addLimb(section, "r_hand", "claw", "claw_j")
+    BodyParts.addLimb(section, "claw", "tip", "tip_j")
+    T.ok(BodyParts.setLink(section, "r_wrist", "r_triceps", "nb"), "the hand floats with its claw")
+    local _, pair = BodyParts.setLink(section, "claw_j", "nb", "r_foot")
+    T.ok(pair ~= nil and pair:find("claw, tip", 1, true) ~= nil, "claw and tip joined only to each other: refused")
+    -- deleting on the loose piece takes what no classic body holds any more
+    local plan = BodyParts.removePlan(section, {}, { "claw_j" }) --[[@as table]]
+    T.eq(table.concat(plan.bodies, " "), "claw tip", "both go with their only way to a classic body")
+    plan = BodyParts.removePlan(section, { "claw" }, {}) --[[@as table]]
+    T.eq(table.concat(plan.bodies, " ") .. " / " .. table.concat(plan.joints, " "), "claw tip / claw_j tip_j",
+        "tip would be jointless: taken along")
+    plan = BodyParts.removePlan(section, {}, { "tip_j" }) --[[@as table]]
+    T.eq(table.concat(plan.bodies, " "), "tip", "a joint that alone holds a loose limb takes it")
+    BodyParts.removeParts(section, BodyParts.removePlan(section, { "claw" }, {}) --[[@as table]])
+    BodyParts.setLink(section, "r_wrist", "r_triceps", "r_hand")
+    T.ok(BodyParts.setLink(section, "neck", "breast", "head"), "v4's neck back to its classic pair")
+    lines = linesOf(section)
+    T.eq(lines[1] .. "|" .. lines[2] .. "|" .. lines[3], "   joint neck|      radius 0.2|   env_obj 0",
+        "the re-wire block gone, the first block kept")
+    T.eq(table.concat(BodyParts.linkOf(nil, "neck", section) or {}, " "), "head breast", "the classic layout")
+    T.ok(BodyParts.isHomeLink("neck", "BREAST", "head") and not BodyParts.isHomeLink("neck", "nb", "head"),
+        "isHomeLink")
+end)
+
+T.test("limbs: Align puts a joint at its bodies' centers or surfaces: start, center, end", function()
+    local section = BodyParts.parseSection({ "   env_obj 0",
+        "   body ba", "      shape box", "      sides 0.2 0.2 0.2", "      pos 0 0 1",
+        "   body bb", "      shape sphere", "      sides 0.1 0 0", "      pos 1 0 1",
+        "   joint jab", "      connect ba bb", "      pos 0.3 0 1",
+        "   body bc", "      shape cylinder", "      sides 0.1 0.4 0", "      pos 0 0 3",
+        "   body bd", "      shape box", "      sides 0.2 0.2 0.2", "      pos 0 0 4", "      rot 0 0 45",
+        "   joint jcd", "      connect bc bd", "      pos 0 0 3.5", "   env_obj 0" })
+    local function at(joint, where, edge) return BodyParts.alignPoint(section, joint, where, edge) end
+    T.nearList(at("jab", "start"), { 0, 0, 1 }, 1e-9, "start: the first body's center")
+    T.nearList(at("jab", "end"), { 1, 0, 1 }, 1e-9, "end: the second's")
+    T.nearList(at("jab", "center"), { 0.5, 0, 1 }, 1e-9, "center: halfway")
+    T.nearList(at("jab", "start", true), { 0.1, 0, 1 }, 1e-9, "edge start: the box's face")
+    T.nearList(at("jab", "end", true), { 0.9, 0, 1 }, 1e-9, "edge end: the sphere's surface")
+    T.nearList(at("jab", "center", true), { 0.5, 0, 1 }, 1e-9, "edge center: between the surfaces")
+    T.nearList(at("jcd", "start", true), { 0, 0, 3.3 }, 1e-9, "a pill along its axis: the cap's tip")
+    T.nearList(at("jcd", "end", true), { 0, 0, 3.9 }, 1e-9, "a box turned about z: same face along z")
+    local problems = BodyParts.alignJoints(section, { "jab" }, "end", true)
+    T.eq(#problems, 0, "aligned")
+    T.nearList(BodyParts.vector(section, "joint", "jab", "pos"), { 0.9, 0, 1 }, 1e-6, "its pos line")
+    local _, none = BodyParts.alignPoint(BodyParts.parseSection({ "   joint jx", "      pos 0 0 0" }), "jx", "start")
+    T.ok(none ~= nil, "a joint without bodies: refused")
+end)
+
+T.test("limbs: Align on a turned box: the face along the diagonal", function()
+    local section = BodyParts.parseSection({ "   env_obj 0",
+        "   body ba", "      shape box", "      sides 0.2 0.2 0.2", "      pos 0 0 1", "      rot 0 0 45",
+        "   body bb", "      shape sphere", "      sides 0.1 0 0", "      pos 1 0 1",
+        "   joint jab", "      connect ba bb", "      pos 0.5 0 1", "   env_obj 0" })
+    local A = BodyParts.placed(section, "ba") --[[@as number[] ]]
+    local S = BodyParts.alignPoint(section, "jab", "start", true) --[[@as number[] ]]
+    local d = math.sqrt((S[1] - A[1]) ^ 2 + (S[2] - A[2]) ^ 2 + (S[3] - A[3]) ^ 2)
+    T.near(d, 0.1 * math.sqrt(2), 1e-6, "the half side over cos 45")
+end)

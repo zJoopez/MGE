@@ -83,6 +83,45 @@ local function sharedChoice(objects, read)
 end
 
 
+---Per-field placeholders for a selection: the value all share, "mixed" where they differ (compared as shown,
+---so float noise doesn't count), fallback without a value
+---@param items any[]
+---@param count integer fields
+---@param read fun(item: any): number|number[]|nil one number, or one per field; nil: not set
+---@param format fun(v: number, i: integer): InputPlaceholder
+---@param fallback InputPlaceholder[]? per field, default "-"
+---@return InputPlaceholder[]
+function Rows.sharedHints(items, count, read, format, fallback)
+    local function textOf(p)
+        if type(p) == "table" then return tostring(p.text) end
+        return tostring(p)
+    end
+    local values = {}
+    for k, item in ipairs(items) do
+        local v = read(item)
+        values[k] = type(v) == "table" and v or (v ~= nil and { v } or false)
+    end
+    local out = {}
+    for i = 1, count do
+        local shown, text = nil, nil
+        for k = 1, #items do
+            local v = nil
+            if values[k] then v = values[k][i] end
+            local p = v ~= nil and format(v, i) or "-"
+            local t = textOf(p)
+            if text == nil then
+                shown, text = p, t
+            elseif t ~= text then
+                shown = "mixed"
+                break
+            end
+        end
+        if shown == nil or shown == "-" then shown = fallback and fallback[i] or "-" end
+        out[i] = shown
+    end
+    return out
+end
+
 ---Placeholder text: two decimals, never "-0.00"
 ---@param value number
 ---@return string

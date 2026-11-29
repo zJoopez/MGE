@@ -228,7 +228,7 @@ MGE_SOURCE = MGE_SOURCE
 ---the atmo layer, kept over a script restart like MGE_SOURCE; functions so they give the old instance's latest
 MGE_ATMO = MGE_ATMO
 
----The mod's atmo: from inside it (playable or drawn mod), else its legacy MGE - <mod>.atmo; and whether it's playable
+---The mod's atmo, from inside it (playable or drawn mod); and whether it's playable
 local function loadSourceAtmo()
     local loaded = ModData.loadedPlayable
     ModData.parsed.playable = loaded and {
@@ -625,7 +625,7 @@ local function listAction(action)
     if tab == "misc" then return end
     if MGE.Main.partsShown() then -- part tabs: extra limbs (+Limb takes bodies: not on the Joints tab)
         local L = MGE.PartList
-        local jointsTab = MGE.Main.activeTabs.players == "partsJoints"
+        local jointsTab = L.jointTabs()
         actions = { new = not jointsTab and L.addLimbs or nil, delete = L.deleteSelected }
         if actions[action] then actions[action]() end
         return

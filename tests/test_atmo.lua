@@ -96,8 +96,7 @@ end)
 T.test("a Default mod's Save: the atmo inside the mod (a drawn mod), read back; no atmo: the mod as it is", function()
     local Format = MGE.AtmoPlay.Format
     ModData.parsed = { env_obj = {}, env_obj_joint = {}, atmo = {}, ignores = {} }
-    T.files["../data/atmospheres/MGE - lamp.atmo"] = SAMPLE
-    Atmo.load("modmaker/lamp.tbm") -- two objects
+    Atmo.load("modmaker/lamp.tbm", lines(SAMPLE)) -- two objects
     local modText = "gamerule\n   numplayers 2\nenv_obj 1\n   pos 0 0 0"
     local text = Atmo.bundledText(modText)
     local lines = {}
@@ -117,8 +116,7 @@ end)
 
 T.test("opening a drawn mod reads its atmo from inside it, and it isn't playable", function()
     ModData.parsed = { env_obj = {}, env_obj_joint = {}, atmo = {}, ignores = {} }
-    T.files["../data/atmospheres/MGE - lamp.atmo"] = SAMPLE
-    Atmo.load("modmaker/lamp.tbm")
+    Atmo.load("modmaker/lamp.tbm", lines(SAMPLE))
     local text = Atmo.bundledText("env_obj 1\n   pos 0 0 0")
     T.files["drawn.tbm"] = text
     MGE.modFolder, MGE.modPath = "", "drawn.tbm"
@@ -131,16 +129,20 @@ end)
 
 T.test("opening a mod reads its atmo, edits count as changes", function()
     ModData.parsed = { env_obj = {}, env_obj_joint = {}, atmo = {}, ignores = {} }
-    T.files["../data/atmospheres/MGE - lamp.atmo"] = SAMPLE
-    Atmo.load("modmaker/lamp.tbm")
+    Atmo.load("modmaker/lamp.tbm", lines(SAMPLE))
     T.eq(#ModData.parsed.atmo, 2, "the layer is the file's objects")
     T.eq(Atmo.state.name, "MGE - lamp.atmo", "its file")
     T.ok(not Atmo.hasChanges(), "just read: no changes")
     ModData.parsed.atmo[1].props.pos = "5 5 5"
     T.ok(Atmo.hasChanges(), "an edit is a change")
     Atmo.load("modmaker/nothing.tbm")
-    T.eq(#ModData.parsed.atmo, 0, "a mod without an atmo file: an empty layer")
+    T.eq(#ModData.parsed.atmo, 0, "a mod without an atmo inside: an empty layer")
     T.ok(not Atmo.hasChanges(), "empty and no file: no changes")
+    -- every atmo object deleted and saved: the old MGE - <mod>.atmo must not come back
+    T.files["../data/atmospheres/MGE - lamp.atmo"] = SAMPLE
+    Atmo.load("modmaker/lamp.tbm")
+    T.eq(#ModData.parsed.atmo, 0, "no fallback to the old data/atmospheres file")
+    T.files["../data/atmospheres/MGE - lamp.atmo"] = nil
 end)
 
 T.test("reloads keep the layer: mod files have none", function()

@@ -115,6 +115,13 @@ T.test("body parts: measureFrame from the live bodies", function()
         local frame = BodyParts.measureFrame(1, BodyParts.parseSection({})) --[[@as BodyFrame]]
         T.near(frame.worst, 0, 1e-9, "fits")
         T.nearList(frame.t, { 2, 0.25, -0.06 }, 1e-9, "t")
+        -- a cut-off hand that fell through the ground doesn't spoil the fit
+        live[BODYPARTS.R_HAND] = { 0, 0, -50 }
+        local cut = BodyParts.parseSection({})
+        BodyParts.setLink(cut, "r_wrist", "r_triceps", "groin")
+        local fit = BodyParts.measureFrame(1, cut) --[[@as BodyFrame]]
+        T.near(fit.worst, 0, 1e-9, "the loose hand left out")
+        T.ok(BodyParts.measureFrame(1, BodyParts.parseSection({})).worst > 1, "attached, it would count")
     end)
     BODYPARTS, get_body_info = saved.BODYPARTS, saved.get_body_info
     if not ok then error(err, 0) end
@@ -751,3 +758,28 @@ T.test("parts edit: a head edit on a turned fighter goes through Players.editKee
     if not ok then error(err, 0) end
 end)
 
+
+T.test("body parts: classic scoring defaults as the game writes them; extras have none", function()
+    local section = BodyParts.parseSection({ "   body head", "      point_hit 7", "   joint neck", "      point_dm 3" })
+    T.eq(BodyParts.number(section, "head", "point_hit"), 7, "a line wins")
+    T.eq(BodyParts.number(section, "groin", "point_hit"), 90, "groin")
+    T.eq(BodyParts.number(section, "r_thigh", "point_hit"), 20, "most others 20")
+    T.eq(BodyParts.number(section, "claw", "point_hit"), nil, "an extra body without the line")
+    T.eq(BodyParts.jointNumber(section, "neck", "point_dm"), 3, "a joint line wins")
+    T.eq(BodyParts.jointNumber(section, "r_wrist", "point_dm"), 2000, "wrists 2000")
+    T.eq(BodyParts.jointNumber(section, "l_knee", "point_hit"), 0, "knees 0")
+    T.eq(BodyParts.jointNumber(section, "abs", "dm_threshold"), -1, "dm_threshold -1")
+    T.eq(BodyParts.jointNumber(section, "abs", "radius"), 0.14, "the classic layout's numbers still")
+    T.eq(BodyParts.jointNumber(section, "claw_j", "friction"), nil, "an extra joint without the line")
+end)
+
+T.test("body parts: shared placeholders show mixed where the selection differs", function()
+    local Rows = MGE.EditorRows or dofile(MGE.scriptPath .. "ui/editor_rows.lua")
+    local function fmt(v) return string.format("%.2f", v) end
+    local items = { { 1, 2, 3 }, { 1, 5, 3.0001 } }
+    local out = Rows.sharedHints(items, 3, function(v) return v end, fmt)
+    T.eq(table.concat(out, " "), "1.00 mixed 3.00", "per field; float noise below the shown digits counts as equal")
+    T.eq(table.concat(Rows.sharedHints({ 1, false }, 1, function(v) return v or nil end, fmt), " "), "mixed",
+        "one set, one not")
+    T.eq(table.concat(Rows.sharedHints({}, 2, function(v) return v end, fmt, { "0", "0" }), " "), "0 0", "fallback")
+end)

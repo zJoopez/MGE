@@ -414,10 +414,11 @@ end
 ---Body part or joint under the screen position, nearest along the ray. Call from draw3d
 ---@param x number
 ---@param y number
+---@param bodiesOnly boolean? skip joints (the Link row's body picks)
 ---@return integer? player 0-based
 ---@return string? name lower case
 ---@return "body"|"joint"|nil kind
-function WorldSelect.pickPart(x, y)
+function WorldSelect.pickPart(x, y, bodiesOnly)
     local origin, dir = WorldSelect.cameraRay(x, y)
     if not origin or not dir or not MGE.Players then return nil end
     local bestPlayer, bestName, bestKind, bestT = nil, nil, nil, math.huge
@@ -427,7 +428,7 @@ function WorldSelect.pickPart(x, y)
                 local t = hitBody(origin, dir, player, part.id)
                 if t and t < bestT then bestPlayer, bestName, bestKind, bestT = player, part.name, "body", t end
             end
-            for _, part in ipairs(MGE.Players.parts(player, "joint")) do
+            for _, part in ipairs(bodiesOnly and {} or MGE.Players.parts(player, "joint")) do
                 local id = part.id
                 local jx, jy, jz = get_joint_pos(player, id)
                 local t = jx and hitSphere(origin, dir, { jx, jy, jz }, get_joint_radius(player, id) or 0.1)
@@ -892,6 +893,7 @@ local function boxSelect(b)
         Main.updateWindow()
         MGE.Camera.followPlayer(Main.selectedPlayerList())
     elseif Main.partsShown() then
+        if MGE.PartList.picking() then return end -- the Link row waits for one body click
         local parts = WorldSelect.pickPartsBox(b.x1, b.y1, b.x2, b.y2, b.through)
         if not parts[1] then return end
         MGE.PartList.add(parts)
@@ -966,9 +968,12 @@ add_hook("draw3d", HOOK_SET, function()
         return
     end
     if MGE.Main.partsShown() then -- body parts and joints only; a miss leaves the selection
-        local okPart, player, name, kind = pcall(WorldSelect.pickPart, click.x, click.y)
+        local bodyPick = MGE.PartList.picking()
+        local okPart, player, name, kind = pcall(WorldSelect.pickPart, click.x, click.y, bodyPick)
         if not okPart then
             MGE.say("world select error: " .. tostring(player))
+        elseif player and name and bodyPick then
+            MGE.PartList.offerLink(player, name)
         elseif player and name then
             MGE.PartList.select(player, name, click.additive, kind)
         end

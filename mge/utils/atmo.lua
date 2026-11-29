@@ -1,5 +1,6 @@
 -- Atmo files. Save writes the atmo layer inside the mod, behind Atmo Play's header (the game skips it).
--- Older mods keep it in data/atmospheres/MGE - <mod>.atmo; World > Export still writes that file.
+-- A mod without one opens with an empty layer (no fallback to the old data/atmospheres/MGE - <mod>.atmo: Import
+-- reads those). World > Export writes MGE - exp_<name>.atmo for the game's atmo menu.
 -- The working copy carries no atmo: reloads keep it in memory, restarts take it from MGE_ATMO.
 -- Parsing keeps every line, object name and header line, so a game atmo round-trips losslessly.
 -- MGE calls size "sides" like objects; files get size. rot reads the same as in mod files.
@@ -249,12 +250,12 @@ function Atmo.applyShader(restore)
     runCmd("lws " .. file)
 end
 
----Replaces the layer with the mod's atmo (empty without one)
+---Replaces the layer with the mod's atmo, the lines from inside it (empty without)
 ---@param modPath string? under data/mod
----@param embedded string[]? atmo lines from inside the mod, read instead of the file
+---@param embedded string[]? atmo lines from inside the mod
 function Atmo.load(modPath, embedded)
     local name = Atmo.fileName(modPath)
-    local lines = embedded or (name and FileHandler.readLines(Atmo.folder .. name))
+    local lines = embedded
     if not lines then
         ModData.parsed.atmo = {}
         Atmo.state = { name = name, text = nil, header = {} }
@@ -264,7 +265,7 @@ function Atmo.load(modPath, embedded)
     ModData.parsed.atmo = file.objects
     Atmo.state = { name = name, header = file.header }
     Atmo.state.text = Atmo.currentText()
-    MGE.say("atmo: " .. #file.objects .. " objects from " .. (embedded and "the mod file" or ("data/atmospheres/" .. name)))
+    MGE.say("atmo: " .. #file.objects .. " objects from the mod file")
 end
 
 ---A Default mod's file: the mod plus its atmo behind Atmo Play's draw header and "#@ " lines (the game
