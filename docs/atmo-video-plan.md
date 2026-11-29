@@ -1,6 +1,6 @@
 # Atmo video screens (idea)
 
-**Status:** player, MGE controls and the raw-bytes block work in game. Test videos and mods cleared 2026-11-29 (the probe and
+**Status:** player, MGE save and the raw-bytes block work in game; MGE's video controls and Loop too. Test videos and mods cleared 2026-11-29 (the probe and
 stress mods in `mge_tests/` need making again for `tools/video_stress.lua`).
 The probe scripts named below were deleted after their results were written here.
 
@@ -137,6 +137,25 @@ Not checked in game: `/lm` of such a mod (`mge_tests/video_load-video.tbm`).
 
   Decoding is solved; the mod's remaining gap is a slower load of the just-written file (cause inferred).
   Extraction isn't worth it. Left: load time, by texture size.
+
+### Released with MGE (2026-11-29)
+
+- mge.zip carries `tools/video_convert.ps1` and `.cmd` (drag a video on it; asks name, color, height). README
+  section "Video screens". Checked from an unzipped mge.zip in a scratch game folder (questions with a stand-in
+  `Read-Host`); a real Explorer drag not tried.
+- MGE's controls are the Atmo list's **Video** tab (`ui/editor_video.lua`): Add screen, Selected (box's video),
+  then the mod's Loop and Preview, shown without a selection. Not run in game.
+- **Add screen**: picks a video, adds a 6.4-wide box in its shape facing the camera\n  (`Video.newScreen`), one undo step. Not run in game.\n- **Several videos a mod** (user, 2026-11-29; supersedes "one video a mod" above): a `#atmovideo` block each;
+  `atmoplay/video.lua` `newSet` plays a player per name together, files `<name>_<k>.png` / `<name>.ogg`. Screens
+  of one video share playback and loop; `video_sound 1` picks the one heard (else the first screen's). MGE's tab
+  acts on the selection; preview plays the selected screens' videos. Not run in game.
+- Size (2026-11-29): a 3.5 min color video, 15 fps: 1.9 GB at 720, 625 MB at 360, 230 MB at 192 (gray 192: 19).
+  Saving a mod with the 1.7 GB one crashed the game: MGE now packs at most 80 MB per mod (`Video.MAX_PACK`); the
+  converter estimates from three samples and asks. Color uses PNG level 4 (720p: 215 s -> 40 s, +9%).
+- MGE's preview: Play adds the selected screens' videos (in game: both play). Not confirmed: saving a two-video mod
+  and Atmo Play playing it.
+- Next items: match-frame timing, start hitch (may be gone), "In mod" switch, 4 frames a
+  texture.
 
 ## Design sketch
 

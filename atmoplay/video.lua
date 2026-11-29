@@ -117,6 +117,7 @@ end
 ---@field name string
 ---@field state "stopped"|"playing"|"paused"
 ---@field loop boolean? starts over at the end
+---@field silent boolean? its sound isn't played (another video's is)
 local Player = {}
 Player.__index = Player
 
@@ -150,7 +151,7 @@ function Player:show(i)
         t1 = t0
     else
         if not hasFolder(self.dir) then error("the folder " .. self.dir .. " is missing (unzip Atmo Play again)", 0) end
-        path = self.dir .. "frame" .. k .. ".png"
+        path = self.dir .. self.name .. "_" .. k .. ".png"
         local data = self.source.frame(i)
         if measure then t1 = os.clock_real() end
         if not writeFile(path, data) then error("can't write " .. path, 0) end
@@ -171,7 +172,7 @@ function Player:musicPath()
     local source = self.source
     if source.folder then return source.hasAudio and source.folder .. "audio.ogg" or nil end
     if not source.audio then return nil end
-    local path = self.dir .. "audio.ogg"
+    local path = self.dir .. self.name .. ".ogg"
     if not self.written[path] then
         if not hasFolder(self.dir) then return nil end
         if not writeFile(path, source.audio()) then return nil end
@@ -186,7 +187,8 @@ function Player:play()
         if self.music then run_cmd("music resume") end
         self.start = self.start + (os.clock_real() - self.pausedAt)
     else
-        local path = self:musicPath()
+        local path = nil
+        if not self.silent then path = self:musicPath() end
         if path then run_cmd("music play " .. path) end
         self.music, self.musicFile = path ~= nil, path
         self.start = os.clock_real()
@@ -248,6 +250,99 @@ function Player:close()
     self.slots, self.texture, self.shown = {}, nil, nil
     for path in pairs(self.written) do writeFile(path, "") end
     self.written = {}
+end
+
+---------------------------------------------------------------------------------------------------- a mod's videos
+
+---@class AtmoPlayVideoSet one player a video, played, paused and stopped together; one of them has the sound
+---@field players AtmoPlayVideo[]
+local Set = {}
+Set.__index = Set
+
+---@param screens { video: string, loop: boolean?, sound: boolean? }[]
+---@param mods table<string, string|table>? each video's data in the mod (Video.new)
+---@param sound string? whose sound plays: default the first screen marked for it, else the first screen's
+---@return AtmoPlayVideoSet? set nil when none can play
+---@return string[] errors
+function Video.newSet(screens, mods, sound)
+    for _, s in ipairs(screens) do
+        if not sound and s.sound then sound = s.video end
+    end
+    sound = sound or (screens[1] and screens[1].video)
+    local players, seen, errors = {}, {}, {}
+    for _, s in ipairs(screens) do
+        if not seen[s.video] then
+            seen[s.video] = true
+            local player, err = Video.new(s.video, mods and mods[s.video])
+            if player then
+                player.loop, player.silent = s.loop, s.video ~= sound
+                players[#players + 1] = player
+            else
+                errors[#errors + 1] = err
+            end
+        end
+    end
+    if #players == 0 then return nil, errors end
+    return setmetatable({ players = players }, Set), errors
+end
+
+---@return "stopped"|"playing"|"paused"
+function Set:state()
+    local state = "stopped"
+    for _, player in ipairs(self.players) do
+        if player.state == "playing" then return "playing" end
+        if player.state == "paused" then state = "paused" end
+    end
+    return state
+end
+
+function Set:play()
+    local state = self:state()
+    if state == "playing" then return end
+    for _, player in ipairs(self.players) do
+        -- resuming leaves the ones that had played out
+        if state == "stopped" or player.state == "paused" then player:play() end
+    end
+end
+
+function Set:pause()
+    for _, player in ipairs(self.players) do player:pause() end
+end
+
+function Set:stop()
+    for _, player in ipairs(self.players) do player:stop() end
+end
+
+---Once a drawn frame
+---@return boolean ended the last one playing just played out
+function Set:update()
+    local before = self:state()
+    for _, player in ipairs(self.players) do player:update() end
+    return before ~= "stopped" and self:state() == "stopped"
+end
+
+---draw3d
+function Set:draw(screens)
+    for _, player in ipairs(self.players) do player:draw(screens) end
+end
+
+function Set:close()
+    for _, player in ipairs(self.players) do player:close() end
+end
+
+---@return boolean? loop of all of them, nil when they differ
+function Set:loop()
+    local loop = nil
+    for _, player in ipairs(self.players) do
+        local this = player.loop == true
+        if loop == nil then loop = this elseif loop ~= this then return nil end
+    end
+    return loop
+end
+
+---@param on boolean
+function Set:setLoop(on)
+    for _, player in ipairs(self.players) do player.loop = on end
 end
 
 NS.Video = Video

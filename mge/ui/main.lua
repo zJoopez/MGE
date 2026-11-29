@@ -269,7 +269,8 @@ local OBJECT_TABS = {
 }
 local TAB_SETS = {
     objects = OBJECT_TABS,
-    atmo = { OBJECT_TABS[1], OBJECT_TABS[3] }, -- the same panels, on atmo objects' lines
+    -- the same panels, on atmo objects' lines, and the atmo's video screens
+    atmo = { OBJECT_TABS[1], OBJECT_TABS[3], { id = "video", label = "Video" } },
     -- Player: whole players; the others: body parts and joints (Main.partsShown)
     players = { { id = "player", label = "Player" }, { id = "parts", label = "Parts" },
         { id = "partsJoints", label = "Joints" } },

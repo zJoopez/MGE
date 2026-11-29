@@ -679,7 +679,7 @@ run("video: a mod with a screen and video opens a player, draws, plays from the 
         T.eq(drawn, 1, "the screen shows the first frame")
         Runtime.setVideo("playing")
         T.eq(Runtime.videoState(), "playing")
-        T.ok(commands[1]:match("^music play data/script/.*video/audio%.ogg$"), commands[1])
+        T.ok(commands[1]:match("^music play data/script/.*video/clip%.ogg$"), commands[1])
         Runtime.setVideo("stopped")
         game.lm("plain.tbm")
         T.eq(Runtime.videoState(), nil)
@@ -694,8 +694,10 @@ end)
 run("video: left in the mod file, read a frame at a time; reread only when the file changes", function(game)
     local Format = ATMOPLAY.Format
     local head = table.concat({ "env_obj 1", "    flag 8", "", Format.headerLine({ mode = Format.DRAW_MODE }),
-        "#@ env_obj screen", "#@ shape box", "#@ pos 0 6 3", "#@ sides 6.4 0.2 4.8", "#@ video clip" }, "\r\n") .. "\r\n"
+        "#@ env_obj screen", "#@ shape box", "#@ pos 0 6 3", "#@ sides 6.4 0.2 4.8", "#@ video clip",
+        "#@ env_obj second", "#@ shape box", "#@ pos 3 6 3", "#@ video two" }, "\r\n") .. "\r\n"
     local block = "#atmovideo 2 name=clip fps=10 frames=1\r\n#vf\r\n#v abc\r\n#atmovideo end\r\n"
+    block = block .. "#atmovideo 2 name=two fps=10 frames=1\r\n#vf\r\n#v xyz\r\n#atmovideo end\r\n"
     local text = head .. block
     game.files["../data/mod/tv.tbm"] = text
 
@@ -735,8 +737,10 @@ run("video: left in the mod file, read a frame at a time; reread only when the f
         T.eq(Runtime.state.modRaw, nil, "not kept")
         local loaded = Runtime.state.loaded
         game.fire("draw3d")
-        local _, frame = next(written)
-        T.eq(frame, "abc", "the frame read from the file")
+        local frames = {}
+        for path, data in pairs(written) do frames[path:match("([^/]+)$")] = data end
+        T.eq(frames["clip_1.png"], "abc", "the frame read from the file")
+        T.eq(frames["two_1.png"], "xyz", "the second video's")
         game.lm("tv.tbm")
         T.eq(reads, 1, "unchanged: not read again")
         T.ok(Runtime.state.loaded == loaded)
@@ -759,7 +763,8 @@ run("video timing (dev): starts, reports after 5 s of playing, stops", function(
         local Video, Runtime = ATMOPLAY.Video, ATMOPLAY.Runtime
         Runtime.command("atmoplay video")
         T.ok(Video.measure ~= nil, "measuring")
-        Runtime.state.loaded = { name = "tv", video = { state = "playing", source = { fps = 15 } } }
+        Runtime.state.loaded = { name = "tv", video = { state = function() return "playing" end,
+            players = { { source = { fps = 15 } } } } }
         local hook = game.hooks["draw2d/atmoplay_video_time"]
         for _ = 1, 70 do
             Video.measure(1, 2, 3, 1)

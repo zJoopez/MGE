@@ -59,7 +59,7 @@ local function report(seconds)
     local n = math.max(run.shown, 1)
     local function ms(p) return string.format("%.2f (%.1f)", p.sum / n, p.max) end
     say("%s: game %.0f fps (worst frame %.0f ms); %d of %d video frames; ms avg (worst): read %s, write %s, load %s",
-        MODS[run.at], run.frames / seconds, run.worst, run.shown, math.floor(seconds * video.source.fps + 0.5),
+        MODS[run.at], run.frames / seconds, run.worst, run.shown, math.floor(seconds * video.players[1].source.fps + 0.5),
         ms(run.read), ms(run.write), ms(run.load))
 end
 

@@ -40,6 +40,7 @@ local MODULES = {
     dofile(MGE.scriptPath .. "ui/editor_parts.lua"),
     dofile(MGE.scriptPath .. "ui/editor_joints.lua"),
     dofile(MGE.scriptPath .. "ui/editor_atmo.lua"),
+    dofile(MGE.scriptPath .. "ui/editor_video.lua"),
     dofile(MGE.scriptPath .. "ui/editor_misc.lua"),
 }
 
@@ -48,7 +49,7 @@ local ROW_H = MGE.Widgets.ROW_H
 local PANEL_H = MGE.Widgets.PANEL_ROWS * ROW_H
 ---@type table<string, EditorPanel> by panel id (TAB_SETS in ui/main.lua)
 local PANELS = {}
-for _, id in ipairs({ "core", "objJoints", "generate", "player", "parts", "partsJoints", "misc" }) do
+for _, id in ipairs({ "core", "objJoints", "generate", "video", "player", "parts", "partsJoints", "misc" }) do
     PANELS[id] = { height = PANEL_H }
 end
 

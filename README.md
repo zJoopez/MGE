@@ -160,6 +160,30 @@ each player, in fights, and the game records those moves, so replays need nothin
   to MGE.
 - **Hiding the window (F1)** now always draws the atmo as it looks in game (its own colors, no selection).
 
+### Video screens (experimental)
+
+A box in the atmo can show a video, with sound, for players running **Atmo Play**.
+
+1. **Convert** (on your PC, needs ffmpeg: `winget install Gyan.FFmpeg`): drag a video file onto
+   `data/script/mge/tools/video_convert.cmd` and answer its questions. It lands in `Toribash/custom/<name>/`.
+2. **Add a screen:** on the Atmo list's **Video** tab, **Add screen** and pick the video: a box in its shape
+   appears facing you. Or select a box you have and give it one with **Selected**. **Loop** repeats it,
+   **Preview** plays it in the editor.
+3. **Save.** The video is packed into the mod, so the `.tbm` is all you share.
+
+- The picture is on the box's front (its -y side). Keep it thin along y; width and height are x and z, best
+  in the video's shape (4:3: 6.4 and 4.8; 16:9: 6.4 and 3.6).
+- Screens can show different videos. Screens with the same one play in step and cost little more than one;
+  each **different** video costs its own frame time, so keep those to a few.
+- Players press Play in Atmo Play's window, for all of them. Only one video is heard (**Sound** on the Video
+  tab): the game's music player plays one track.
+- Size and speed: the default (192 pixels high, gray) is about 3.5 MB a minute for black and white footage.
+  Up to 360 high keeps every frame; 720 costs a lot of fps. **Color is many times bigger** (a 3.5 minute music
+  video: about 230 MB at 192 high, 1.9 GB at 720).
+- A mod takes up to 80 MB of video. The converter tells the size before it starts; MGE won't pack more (the
+  screen then plays only where the `custom/` folder is).
+- While MGE is open the video only shows in Preview.
+
 ## Keyboard shortcuts
 
 | Keys | Action |

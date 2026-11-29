@@ -282,10 +282,12 @@ local video = nil
 local function videoReport(now)
     local v, seconds = video, now - (video.started or now)
     local loaded = Runtime.state.loaded
-    local player = loaded and loaded.video
-    if (v.shown or 0) > 0 and player then
+    local players = loaded and loaded.video and loaded.video.players
+    if (v.shown or 0) > 0 and players then
+        local player = players[1]
         local function part(p) return string.format("%.2f (%.1f)", p.sum / v.shown, p.max) end
-        local due = math.floor(seconds * player.source.fps + 0.5)
+        local due = 0
+        for _, each in ipairs(players) do due = due + math.floor(seconds * each.source.fps + 0.5) end
         local line = string.format("%s %s: game %.0f fps (worst frame %.0f ms); %d of %d video frames; ms avg (worst): " ..
             "read %s, write %s, load %s", loaded.name, player.source.folder and "from folder" or "from mod",
             v.frames / seconds, v.worst, v.shown, due, part(v.read), part(v.write), part(v.load))
@@ -320,8 +322,8 @@ function DebugLog.videoTiming()
     add_hook("draw2d", VIDEO_HOOKS, function()
         local now = os.clock_real()
         local loaded = Runtime.state.loaded
-        local player = loaded and loaded.video
-        if not (player and player.state == "playing") then
+        local videos = loaded and loaded.video
+        if not (videos and videos:state() == "playing") then
             video.started, video.last, video.frames, video.shown, video.worst = now, nil, 0, 0, 0
             return
         end

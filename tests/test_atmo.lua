@@ -260,18 +260,19 @@ end)
 
 T.test("a saved mod keeps its source's video block: LF, read from the file", function()
     local Format = MGE.AtmoPlay.Format
-    local block = "#atmovideo 1 name=clip fps=10 frames=1\n#vf\n#v YWJj\n#atmovideo end"
+    local block = "#atmovideo 2 name=clip fps=10 frames=1\n#vf\n#v YWJj\n#atmovideo end"
     local folder = MGE.modFolder
     MGE.modFolder = ""
     T.files["tv.tbm"] = ("env_obj 1\n    pos 0 0 0\n" .. block .. "\n"):gsub("\n", "\r\n")
-    local kept = Atmo.videoBlock("tv.tbm")
+    local kept = Atmo.videoBlocks("tv.tbm")
     T.files["plain.tbm"] = "env_obj 1"
-    local none, missing = Atmo.videoBlock("plain.tbm"), Atmo.videoBlock(nil)
+    local none, missing = Atmo.videoBlocks("plain.tbm"), Atmo.videoBlocks(nil)
     MGE.modFolder = folder
-    T.eq(kept, block)
-    T.eq(none, nil)
-    T.eq(missing, nil)
-    T.eq(select(2, Format.extractVideo("env_obj 1\n" .. kept .. "\n")), block .. "\n")
+    T.eq(#kept, 1)
+    T.eq(kept[1].name .. "\n" .. kept[1].block, "clip\n" .. block)
+    T.eq(#none + #missing, 0)
+    local _, again = Format.extractVideos("env_obj 1\n" .. kept[1].block .. "\n")
+    T.eq(again[1], block .. "\n")
 end)
 
 T.test("an atmo box keeps its video line through read and write", function()

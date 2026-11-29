@@ -40,6 +40,7 @@
 ---@field Atmo Atmo the atmo layer's file state, utils/atmo.lua
 ---@field Playable Playable playable atmo mods, utils/playable.lua
 ---@field AtmoPlay table MGE's own copy of Atmo Play's modules (../atmoplay/)
+---@field Video MGEVideo video screens, utils/video.lua
 ---@field Players Players start positions (engageplayerpos), utils/players.lua
 ---@field BodyParts BodyParts player sections' body / joint blocks, utils/body_parts.lua
 ---@field PartTarget PartTarget the Parts list's gizmo target, utils/part_target.lua
@@ -402,13 +403,12 @@ local function writeMod(path)
     else
         text = Atmo.bundledText(FileHandler.modText(parsed)) -- the mod with its atmo inside
     end
-    -- the source's video, read before path is written (it may be the source). An export has none: then the
+    -- the source's videos, read before path is written (it may be the source). An export has none: then the
     -- replaced project's
-    local video = Atmo.videoBlock(MGE.sourcePath)
+    local videos = Atmo.videoBlocks(MGE.sourcePath)
     local _, sourceName = splitModPath(MGE.sourcePath)
-    if not video and sourceName ~= MGE.projectName(sourceName) then video = Atmo.videoBlock(path) end
-    local videoNote
-    video, videoNote = MGE.Video.saveBlock(video)
+    if #videos == 0 and sourceName ~= MGE.projectName(sourceName) then videos = Atmo.videoBlocks(path) end
+    local video, videoNotes = MGE.Video.saveBlocks(videos)
     if video then text = text .. "\n" .. video end
     if not writeText(path, text) then
         MGE.say("couldn't save " .. path)
@@ -425,7 +425,7 @@ local function writeMod(path)
         MGE.say("saved " .. path .. (count > 0 and (" (+" .. count .. " atmo objects)") or ""))
     end
     Atmo.markSaved()
-    if videoNote then MGE.say(videoNote) end
+    for _, note in ipairs(videoNotes) do MGE.say(note) end
     local warning = MGE.Main and MGE.Main.dynamicWarning()
     if warning then MGE.say("saved with " .. warning) end
     MGE.apply()

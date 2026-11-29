@@ -32,7 +32,7 @@ local Runtime = {
 ---@field missing integer pool objects not in the world (the file changed since /lm)
 ---@field dynamics table? nil without props
 ---@field screens table[]? the atmo's video screens (Drawer.split's)
----@field video AtmoPlayVideo?
+---@field video AtmoPlayVideoSet?
 
 local state = {
     modName = nil, ---@type string? the mod gamerule last seen
@@ -237,19 +237,16 @@ local function drawModAtmo(atmoLines, dynamics)
     return drawn, split.screens
 end
 
----The player of the atmo's first screen's video (one video a mod), nil without screens
+---The players of the atmo's screens' videos, nil without screens. Loop and sound are the map maker's; the window
+---changes loop till the mod changes
 ---@param screens table[]?
----@param block string|table|nil the mod's video (Video.new)
----@return AtmoPlayVideo?
-local function openVideo(screens, block)
+---@param mods table<string, string|table>? the mod's videos (Video.new)
+---@return AtmoPlayVideoSet?
+local function openVideo(screens, mods)
     if not (screens and screens[1]) then return nil end
-    local video, err = Video.new(screens[1].video, block)
-    if not video then
-        say(tostring(err))
-        return nil
-    end
-    video.loop = screens[1].loop -- the map maker's; the window changes it till the mod changes
-    return video
+    local set, errors = Video.newSet(screens, mods)
+    for _, err in ipairs(errors) do say(err) end
+    return set
 end
 
 ---The lines Files:readAll gives for a text: CRs dropped, split at LF, the last empty line dropped
@@ -265,9 +262,9 @@ end
 ---Reads a playable mod and draws its atmo; nil when it isn't playable
 ---@param path string under data/mod
 ---@param raw string? its text when already read (a 5k atmo's mod: ~6 MB, read once), the video block taken out
----@param videoBlock string|table|nil the mod's video (Video.new)
+---@param videos table<string, string|table>? the mod's videos by name (Video.new)
 ---@return AtmoPlayLoaded?
-local function loadPlayable(path, raw, videoBlock)
+local function loadPlayable(path, raw, videos)
     local lines = raw and splitLines(raw) or readLines(Runtime.MOD_FOLDER .. path)
     if not lines then return nil end
     local file = Format.read(lines)
@@ -277,7 +274,7 @@ local function loadPlayable(path, raw, videoBlock)
     if Format.isDrawOnly(file.header) then
         local drawn, screens = drawModAtmo(file.atmo)
         return { path = path, name = name, file = file, drawn = drawn, drawOnly = true, screens = screens,
-            video = openVideo(screens, videoBlock) }
+            video = openVideo(screens, videos) }
     end
     -- pool objects the world lacks (the file changed since /lm) are left out
     local missing = 0
@@ -312,7 +309,7 @@ local function loadPlayable(path, raw, videoBlock)
     end
     return { path = path, name = name, file = file, colliders = colliders, stats = stats, pool = pool,
         driver = driver, missing = missing, drawn = drawn, dynamics = dynamics, screens = screens,
-        video = openVideo(screens, videoBlock) }
+        video = openVideo(screens, videos) }
 end
 
 ---Cached replays misplace teleported dynamic objects: a mod with props has the replay cache off while it's loaded
@@ -403,22 +400,25 @@ local function switchMod(name, raw, path, exact)
     if state.loaded then leavePlayable() end
     path = path or resolveModPath(name)
     if path then
-        local rest, video = raw, nil
-        local from, to
-        if raw then from, to = Format.videoRange(raw) end
-        if from then
-            rest = raw:sub(1, from - 1) .. (to and raw:sub(to + 1) or "")
-            if exact then -- left in the file; only its frames' places are kept
-                local file = "data/mod/" .. path
-                video = { path = file, index = Video.index(raw, from) }
-                state.signature = { path = file, size = #raw, head = raw:sub(1, from - 1),
+        local rest, videos = raw, {}
+        local ranges = raw and Format.videoRanges(raw) or {}
+        if ranges[1] then
+            rest = Format.withoutVideos(raw, ranges) -- no copies of the blocks
+            local file = "data/mod/" .. path
+            for _, range in ipairs(ranges) do
+                if range.name and range.to then
+                    -- read byte for byte: left in the file, only its frames' places kept
+                    videos[range.name] = exact and { path = file, index = Video.index(raw, range.from) }
+                        or raw:sub(range.from, range.to)
+                end
+            end
+            if exact then
+                state.signature = { path = file, size = #raw, head = raw:sub(1, ranges[1].from - 1),
                     tail = raw:sub(-SIGNATURE_TAIL) }
                 state.modRaw = nil
-            elseif to then
-                video = raw:sub(from, to)
             end
         end
-        state.loaded = loadPlayable(path, rest, video)
+        state.loaded = loadPlayable(path, rest, videos)
     end
     if state.signature then
         raw = nil
@@ -589,14 +589,15 @@ end
 ---@return "stopped"|"playing"|"paused"|nil state nil without a video
 function Runtime.videoState()
     local video = state.loaded and state.loaded.video
-    return video and video.state or nil
+    if not video then return nil end
+    return video:state()
 end
 
----@return boolean? loop nil without a video
+---@return boolean? loop nil without a video, or when the videos differ
 function Runtime.videoLoop()
     local video = state.loaded and state.loaded.video
     if not video then return nil end
-    return video.loop == true
+    return video:loop()
 end
 
 ---@param on boolean
@@ -606,10 +607,10 @@ function Runtime.setVideoLoop(on)
         say("this mod has no video")
         return
     end
-    video.loop = on
+    video:setLoop(on)
 end
 
----Plays, pauses or stops the loaded mod's video
+---Plays, pauses or stops the loaded mod's videos
 ---@param wanted "playing"|"paused"|"stopped"
 function Runtime.setVideo(wanted)
     local video = state.loaded and state.loaded.video

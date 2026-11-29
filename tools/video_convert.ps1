@@ -1,21 +1,60 @@
-# Converts a video for an Atmo Play screen (docs/atmo-video-plan.md). Needs ffmpeg and ffprobe on PATH.
-#   .\video_convert.ps1 "C:\clip.webm" -Name badapple                      folder Toribash\custom\badapple
-#   .\video_convert.ps1 "C:\clip.webm" -Name badapple -Mod my.tbm          also my-video.tbm, video inside
+# Converts a video for an Atmo Play screen. Needs ffmpeg and ffprobe (winget install Gyan.FFmpeg).
+# Easiest: drag a video onto video_convert.cmd. From PowerShell:
+#   .\video_convert.ps1 "C:\clip.webm"                                     folder Toribash\custom\clip
+#   .\video_convert.ps1 "C:\clip.webm" -Name tv -Height 360 -Color         full color, sharper, bigger
+#   .\video_convert.ps1 "C:\clip.webm" -Mod my.tbm                         also my-video.tbm, video inside
+# Then in MGE: Atmo list, Video tab, Add screen, pick it; Save puts it in the mod.
 # Frames are PNGs with the picture in the top left of a padded texture (a box face shows u 0-0.796, v 0-0.25).
 param(
-    [Parameter(Mandatory = $true)][string]$Source,
-    [Parameter(Mandatory = $true)][ValidatePattern('^[a-z0-9_-]{1,32}$')][string]$Name,
+    [string]$Source,
+    [ValidatePattern('^[a-z0-9_-]{1,32}$')][string]$Name, # default: from the file's name
     [ValidateRange(36, 720)][int]$Height = 192,
     [ValidateRange(1, 30)][int]$Fps = 15,
     [ValidateRange(0, 64)][int]$Levels = 8,   # gray levels; 0 = all 256
     [switch]$Color,                           # full color (several times bigger)
     [string]$Mod,                             # a .tbm to pack a copy of with the video
-    [string]$Out                              # output folder (default Toribash\custom\<Name>)
+    [string]$Out,                             # output folder (default Toribash\custom\<Name>)
+    [switch]$Ask                              # ask for what isn't given (video_convert.cmd)
 )
 $ErrorActionPreference = 'Stop'
 
+foreach ($tool in 'ffmpeg', 'ffprobe') {
+    if (-not (Get-Command $tool -ErrorAction SilentlyContinue)) {
+        throw "$tool not found. Install ffmpeg (winget install Gyan.FFmpeg), then open a new window"
+    }
+}
+if (-not $Source -and $Ask) { $Source = (Read-Host 'Video file').Trim().Trim('"') }
+if (-not $Source) { throw 'no video file given' }
 $source = (Resolve-Path -LiteralPath $Source).Path
-if (-not $Out) { $Out = Join-Path $PSScriptRoot "..\..\..\..\custom\$Name" }
+
+$suggested = ([IO.Path]::GetFileNameWithoutExtension($source).ToLowerInvariant() -replace '[^a-z0-9_-]+', '_').Trim('_')
+if ($suggested.Length -gt 32) { $suggested = $suggested.Substring(0, 32) }
+if (-not $suggested) { $suggested = 'video' }
+if (-not $Name -and $Ask) {
+    do {
+        $typed = (Read-Host "Name [$suggested]").Trim()
+        if (-not $typed) { $typed = $suggested }
+        $good = $typed -match '^[a-z0-9_-]{1,32}$'
+        if (-not $good) { Write-Host 'letters, digits, _ and - only, up to 32' }
+    } until ($good)
+    $Name = $typed
+}
+if (-not $Name) { $Name = $suggested }
+if ($Ask) {
+    if (-not $PSBoundParameters.ContainsKey('Color')) { $Color = [switch]((Read-Host 'Full color? Much bigger [y/N]') -match '^\s*y') }
+    if (-not $PSBoundParameters.ContainsKey('Height')) {
+        $typed = (Read-Host "Height in pixels, 36-720; above 360 can stutter [$Height]").Trim()
+        if ($typed) { $Height = [int]$typed }
+    }
+}
+
+if (-not $Out) {
+    # the Toribash folder is above wherever this script was put in data\script
+    $game = $PSScriptRoot
+    while ($game -and -not (Test-Path -LiteralPath (Join-Path $game 'data\script'))) { $game = Split-Path -Parent $game }
+    if (-not $game) { throw "keep this script in Toribash's data\script folder, or give -Out" }
+    $Out = Join-Path $game "custom\$Name"
+}
 $Out = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($Out)
 if ($Mod) { $Mod = (Resolve-Path -LiteralPath $Mod).Path }
 
@@ -31,6 +70,49 @@ $width = [int][Math]::Max(4, [Math]::Round($Height * [double]$size[1] / [double]
 $texWidth = [int][Math]::Round($width / 0.796 / 4) * 4
 $texHeight = $Height * 4
 
+$filters = "fps=$Fps,scale=${width}:${Height}:flags=area"
+if ($Color) {
+    $filters += ",format=rgb24"
+} else {
+    $filters += ",format=gray"
+    if ($Levels -ge 2) { $filters += ",lutyuv=y='round(val/255*$($Levels - 1))*255/$($Levels - 1)'" }
+}
+$filters += ",pad=${texWidth}:${texHeight}:0:0:black"
+$pix = if ($Color) { 'rgb24' } else { 'gray' }
+# color is mostly incompressible detail: 4 is several times faster for a few percent more; gray gains 20% at 9
+$level = if ($Color) { 4 } else { 9 }
+
+# How big it will be, from three one-second samples (before anything is overwritten)
+$length = 0.0
+$probed = & ffprobe -v error -show_entries format=duration -of csv=p=0 $source
+[void][double]::TryParse([string]$probed, [Globalization.NumberStyles]::Float, [Globalization.CultureInfo]::InvariantCulture, [ref]$length)
+if ($length -gt 0) {
+    $samples = Join-Path ([IO.Path]::GetTempPath()) ('atmovideo-' + [guid]::NewGuid())
+    New-Item -ItemType Directory -Path $samples | Out-Null
+    try {
+        $index = 0
+        foreach ($share in 0.2, 0.5, 0.8) {
+            $index++
+            $at = ($length * $share).ToString([Globalization.CultureInfo]::InvariantCulture)
+            & ffmpeg -v error -ss $at -t 1 -i $source -an -vf $filters -pix_fmt $pix -c:v png -compression_level $level (Join-Path $samples "s$index-%03d.png")
+        }
+        $sample = Get-ChildItem -LiteralPath $samples -File | Measure-Object Length -Average
+    } finally {
+        Remove-Item -LiteralPath $samples -Recurse -Force -Confirm:$false
+    }
+    if ($sample.Count) {
+        $mb = ($sample.Average * $length * $Fps + $(if ($hasAudio) { $length * 12000 } else { 0 })) / 1MB
+        Write-Host ("about {0:N0} MB" -f $mb)
+        if ($mb -gt 80) {
+            Write-Warning 'too big to put in a mod (MGE packs up to 80 MB): try gray, a smaller height or fewer -Fps'
+            if ($Ask -and (Read-Host 'Convert anyway? [y/N]') -notmatch '^\s*y') {
+                Write-Host 'nothing converted'
+                return
+            }
+        }
+    }
+}
+
 # only a folder this script made is overwritten
 $info = Join-Path $Out 'info.txt'
 if (Test-Path -LiteralPath $Out) {
@@ -43,17 +125,8 @@ if (Test-Path -LiteralPath $Out) {
 }
 Set-Content -LiteralPath $info -Value 'atmovideo 1' -Encoding Ascii
 
-$filters = "fps=$Fps,scale=${width}:${Height}:flags=area"
-if ($Color) {
-    $filters += ",format=rgb24"
-} else {
-    $filters += ",format=gray"
-    if ($Levels -ge 2) { $filters += ",lutyuv=y='round(val/255*$($Levels - 1))*255/$($Levels - 1)'" }
-}
-$filters += ",pad=${texWidth}:${texHeight}:0:0:black"
-$pix = if ($Color) { 'rgb24' } else { 'gray' }
 Write-Host "frames ${width}x$Height at $Fps fps ($(if ($Color) { 'color' } else { 'gray' }))..."
-& ffmpeg -v error -i $source -an -vf $filters -pix_fmt $pix -c:v png -compression_level 9 -start_number 1 (Join-Path $Out 'f%05d.png')
+& ffmpeg -v error -i $source -an -vf $filters -pix_fmt $pix -c:v png -compression_level $level -start_number 1 (Join-Path $Out 'f%05d.png')
 if ($LASTEXITCODE) { throw 'ffmpeg failed on the frames' }
 $audio = Join-Path $Out 'audio.ogg'
 if ($hasAudio) {
@@ -70,6 +143,7 @@ Set-Content -LiteralPath $info -Value $lines -Encoding Ascii
 $bytes = ($frames | Measure-Object Length -Sum).Sum
 if ($hasAudio) { $bytes += (Get-Item -LiteralPath $audio).Length }
 Write-Host ("{0}: {1} frames, {2:N1} MB" -f $Out, $frames.Count, ($bytes / 1MB))
+Write-Host "In MGE: Atmo list, Video tab, Add screen, pick $Name; Save puts it in the mod."
 
 if (-not $Mod) { return }
 
@@ -80,7 +154,8 @@ if (-not $Mod) { return }
 #   #atmovideo end
 $latin = [Text.Encoding]::GetEncoding(28591) # every byte of the mod survives
 $text = [IO.File]::ReadAllText($Mod, $latin)
-$text = [regex]::Replace($text, '(?ms)^#atmovideo \d.*?^#atmovideo end\r?\n?', '')
+# replaces this video's block; other videos' stay
+$text = [regex]::Replace($text, '(?ms)^#atmovideo \d+ name=' + [regex]::Escape($Name) + ' .*?^#atmovideo end\r?\n?', '')
 $eol = if ($text.Contains("`r`n")) { "`r`n" } else { "`n" }
 if ($text.Length -and -not $text.EndsWith("`n")) { $text += $eol }
 

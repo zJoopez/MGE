@@ -93,20 +93,26 @@ end)
 T.test("video: the block comes out of the mod's text, LF and CRLF", function()
     for _, eol in ipairs({ "\n", "\r\n" }) do
         local mod = "gamerule" .. eol .. "#@ env_obj a" .. eol
-        local rest, found = Format.extractVideo(mod .. block(eol) .. "after")
+        local rest, found = Format.extractVideos(mod .. block(eol) .. "after")
         T.eq(rest, mod .. "after")
-        T.eq(found, block(eol))
-        T.eq((Format.extractVideo(mod)), mod)
+        T.eq(found[1], block(eol))
+        T.eq((Format.extractVideos(mod)), mod)
+        local other = block(eol):gsub("name=clip", "name=two")
+        rest, found = Format.extractVideos(mod .. block(eol) .. other .. "after" .. eol)
+        T.eq(rest, mod .. "after" .. eol, "both out")
+        T.eq(#found, 2)
+        T.eq(found[2], other)
+        local ranges = Format.videoRanges(block(eol) .. other)
+        T.eq(ranges[1].name .. " " .. ranges[2].name, "clip two")
     end
-    local rest, cut = Format.extractVideo("a\n#atmovideo 1 name=x\n#vf\n")
+    local rest, cut = Format.extractVideos("a\n#atmovideo 2 name=x\n#vf\n")
     T.eq(rest, "a\n")
-    T.eq(cut, nil)
+    T.eq(#cut, 0)
 end)
 
 T.test("video: plays the mod's frames in real time, pauses, ends, cleans up", function()
     withGame(function(game)
-        local _, found = Format.extractVideo(block("\r\n"))
-        local video = assert(Video.new("clip", found))
+        local video = assert(Video.new("clip", block("\r\n")))
         local screens = { { video = "clip", pos = { 0, 0, 0 }, size = { 1, 1, 1 } },
             { video = "other", pos = { 0, 0, 0 }, size = { 1, 1, 1 } } }
         local function frame()
@@ -117,8 +123,8 @@ T.test("video: plays the mod's frames in real time, pauses, ends, cleans up", fu
         T.eq(frame(), FRAMES[1])
         T.eq(game.drawn, 1)
         video:play()
-        T.eq(game.commands[1], "music play data/script/ap/video/audio.ogg")
-        T.eq(game.files["ap/video/audio.ogg"], AUDIO)
+        T.eq(game.commands[1], "music play data/script/ap/video/clip.ogg")
+        T.eq(game.files["ap/video/clip.ogg"], AUDIO)
         game.now = game.now + 0.15
         T.eq(frame(), FRAMES[2])
         video:pause()
@@ -196,15 +202,14 @@ end)
 
 T.test("video: looping starts the picture and the sound over", function()
     withGame(function(game)
-        local _, found = Format.extractVideo(block("\n"))
-        local video = assert(Video.new("clip", found))
+        local video = assert(Video.new("clip", block("\n")))
         video.loop = true
         video:play()
         game.now = game.now + 0.35 -- past the 3 frames
         T.eq(video:update(), false)
         T.eq(video.state, "playing")
         T.eq(game.textures[video.texture], FRAMES[1])
-        T.eq(game.commands[2], "music play data/script/ap/video/audio.ogg")
+        T.eq(game.commands[2], "music play data/script/ap/video/clip.ogg")
         game.now = game.now + 0.15
         video:update()
         T.eq(game.textures[video.texture], FRAMES[2])
@@ -216,19 +221,55 @@ T.test("video: the write folder without ../ (MGE's copy of the modules)", functi
     withGame(function(game)
         ATMOPLAY.scriptPath = "mgeDev/mge/../atmoplay/"
         game.files["mgeDev/atmoplay/video/readme.txt"] = "shipped"
-        local _, found = Format.extractVideo(block("\n"))
-        T.eq(Video.new("clip", found).dir, "mgeDev/atmoplay/video/")
+        T.eq(Video.new("clip", block("\n")).dir, "mgeDev/atmoplay/video/")
     end)
 end)
 
 T.test("video: nothing written without the write folder", function()
     withGame(function(game)
         game.files["ap/video/readme.txt"] = nil
-        local _, found = Format.extractVideo(block("\n"))
-        local video = assert(Video.new("clip", found))
+        local video = assert(Video.new("clip", block("\n")))
         local ok, err = pcall(video.update, video)
         T.ok(not ok and tostring(err):find("missing", 1, true) ~= nil, tostring(err))
         T.eq(video:musicPath(), nil)
         T.eq(next(game.files), nil, "no file written")
     end)
 end)
+
+T.test("video: several videos play together, one heard, screens of one share its player", function()
+    withGame(function(game)
+        local two = block("\n"):gsub("name=clip", "name=two")
+        local screens = { { video = "clip" }, { video = "two", sound = true, loop = true }, { video = "clip" },
+            { video = "missing" } }
+        local set, errors = Video.newSet(screens, { clip = block("\n"), two = two })
+        T.eq(#set.players, 2)
+        T.eq(#errors, 1, "the missing one")
+        T.eq(set:loop(), nil, "they differ")
+        local drawn = {}
+        for i, s in ipairs(screens) do
+            drawn[i] = { video = s.video, pos = { 0, 0, 0 }, size = { 1, 1, 1 } }
+        end
+        set:play()
+        T.eq(table.concat(game.commands, "|"), "music play data/script/ap/video/two.ogg", "one sound")
+        game.now = game.now + 0.15
+        set:update()
+        set:draw(drawn)
+        T.eq(game.drawn, 3)
+        T.ok(game.files["ap/video/clip_1.png"] ~= nil and game.files["ap/video/two_1.png"] ~= nil, "files by name")
+        set:pause()
+        T.eq(set:state(), "paused")
+        set:play()
+        T.eq(set:state(), "playing")
+        game.now = game.now + 0.3 -- past the end: "two" loops, "clip" plays out
+        T.eq(set:update(), false, "one still plays")
+        T.eq(set.players[1].state, "stopped")
+        T.eq(set.players[2].state, "playing")
+        set:setLoop(false)
+        T.eq(set:loop(), false)
+        game.now = game.now + 1
+        T.eq(set:update(), true)
+        set:close()
+        T.eq(held(game), 0)
+    end)
+end)
+

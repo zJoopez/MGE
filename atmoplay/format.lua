@@ -59,27 +59,62 @@ function Format.isSectionStart(line)
     return word ~= nil and SECTION_WORDS[word] == true
 end
 
----Where a mod's video block (docs/atmo-video-plan.md) is
+---Where a mod's video block (docs/atmo-video-plan.md) is: one a video
 ---@param raw string
+---@param init integer? where to look from
 ---@return integer? from
 ---@return integer? to its last byte, nil when it's cut short
-function Format.videoRange(raw)
-    local from = raw:sub(1, 11) == "#atmovideo " and 1 or raw:find("\n#atmovideo %d")
-    if not from then return nil, nil end
-    if from > 1 then from = from + 1 end
+function Format.videoRange(raw, init)
+    init = init or 1
+    local from = init == 1 and raw:sub(1, 11) == "#atmovideo " and 1 or nil
+    if not from then
+        from = raw:find("\n#atmovideo %d", math.max(init - 1, 1)) -- the line break before counts
+        if not from then return nil, nil end
+        from = from + 1
+    end
     local _, to = raw:find("\n#atmovideo end[^\n]*\n?", from)
     return from, to
 end
 
----Takes the video block out of a mod's text: its 60k lines aren't worth splitting
+---@param raw string
+---@return { from: integer, to: integer?, name: string? }[] every video block, in order
+function Format.videoRanges(raw)
+    local ranges = {}
+    local from, to = Format.videoRange(raw)
+    while from do
+        ranges[#ranges + 1] = { from = from, to = to, name = raw:match("^#atmovideo %d+ name=([%w_-]+)", from) }
+        if not to then break end
+        from, to = Format.videoRange(raw, to + 1)
+    end
+    return ranges
+end
+
+---A mod's text without its video blocks (their lines aren't worth splitting; a cut one goes with all after it)
+---@param raw string
+---@param ranges table[] Format.videoRanges(raw)
+---@return string
+function Format.withoutVideos(raw, ranges)
+    if not ranges[1] then return raw end
+    local parts, at = {}, 1
+    for _, range in ipairs(ranges) do
+        parts[#parts + 1] = raw:sub(at, range.from - 1)
+        at = range.to and range.to + 1 or #raw + 1
+    end
+    parts[#parts + 1] = raw:sub(at)
+    return table.concat(parts)
+end
+
+---Takes the video blocks out of a mod's text
 ---@param raw string
 ---@return string rest
----@return string? block
-function Format.extractVideo(raw)
-    local from, to = Format.videoRange(raw)
-    if not from then return raw, nil end
-    if not to then return raw:sub(1, from - 1), nil end -- cut short: no video
-    return raw:sub(1, from - 1) .. raw:sub(to + 1), raw:sub(from, to)
+---@return string[] blocks whole ones
+function Format.extractVideos(raw)
+    local ranges = Format.videoRanges(raw)
+    local blocks = {}
+    for _, range in ipairs(ranges) do
+        if range.to then blocks[#blocks + 1] = raw:sub(range.from, range.to) end
+    end
+    return Format.withoutVideos(raw, ranges), blocks
 end
 
 ---Lines Atmo Play writes: header, note, markers and atmo lines

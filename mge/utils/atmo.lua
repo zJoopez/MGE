@@ -280,14 +280,19 @@ function Atmo.bundledText(modText)
     return table.concat(out, "\n")
 end
 
----A saved mod's video block (docs/atmo-video-plan.md). MGE doesn't hold it: Save copies it from the file
+---A saved mod's video blocks (docs/atmo-video-plan.md). MGE doesn't hold them: Save copies them from the file
 ---@param path string? under data/mod
----@return string? block LF, without the last newline
-function Atmo.videoBlock(path)
+---@return { name: string, block: string }[] blocks LF, without the last newline
+function Atmo.videoBlocks(path)
+    local out = {}
     local raw = path and FileHandler.readRaw(MGE.modFolder .. path)
-    if not raw then return nil end
-    local _, block = MGE.AtmoPlay.Format.extractVideo(raw)
-    return block and (block:gsub("\r", ""):gsub("\n+$", ""))
+    if not raw then return out end
+    local _, blocks = MGE.AtmoPlay.Format.extractVideos(raw)
+    for _, block in ipairs(blocks) do
+        local name = block:match("^#atmovideo %d+ name=([%w_-]+)")
+        if name then out[#out + 1] = { name = name, block = (block:gsub("\r", ""):gsub("\n+$", "")) } end
+    end
+    return out
 end
 
 ---Appends an atmo text's lines as Atmo Play's "#@ " comment lines (the game skips them)

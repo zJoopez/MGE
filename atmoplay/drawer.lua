@@ -82,7 +82,8 @@ function Drawer.split(atmoLines, props)
         if p.video and p.pos then
             local s, pos = numbers(p.sides), numbers(p.pos)
             screens[#screens + 1] = {
-                video = p.video:match("^%S+"), loop = p.video_loop ~= nil and p.video_loop:match("^1") ~= nil, pos = { pos[1] or 0, pos[2] or 0, pos[3] or 0 },
+                video = p.video:match("^%S+"), loop = p.video_loop ~= nil and p.video_loop:match("^1") ~= nil,
+                sound = p.video_sound ~= nil and p.video_sound:match("^1") ~= nil, pos = { pos[1] or 0, pos[2] or 0, pos[3] or 0 },
                 size = { s[1] or 1, s[2] or 1, s[3] or 1 }, rot = Driver.matrixTB(Colliders.frameOf(numbers(p.rot))),
                 noDepth = p.no_depth ~= nil and p.no_depth:match("^1") ~= nil or nil,
             }

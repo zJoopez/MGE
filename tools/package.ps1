@@ -1,6 +1,7 @@
 # Builds the release zips:
-#   mge.zip:      mge/ with the script, LICENSE, README and the sample assets. Unzipped into data/script it
-#                 gives data/script/mge/mge.lua, loaded with /ls mge/mge.lua.
+#   mge.zip:      mge/ with the script, LICENSE, README, the sample assets and the video converter
+#                 (tools/video_convert.*). Unzipped into data/script it gives data/script/mge/mge.lua, loaded
+#                 with /ls mge/mge.lua.
 #   atmoplay.zip: Atmo Play, the small player script for playable atmo mods ($AtmoPlayModules below), next
 #                 to mge.zip. Unzipped: data/script/atmoplay/atmoplay.lua, loaded with /ls atmoplay/atmoplay.lua.
 #
@@ -41,7 +42,7 @@ $repo = Split-Path -Parent $PSScriptRoot # mge/ (the repo), tools/ is in it
 if (-not $Out) { $Out = Join-Path (Split-Path -Parent $repo) "mge.zip" } # next to the repo, in data/script
 
 # tracked, but only for working on MGE
-$DevOnly = @("^\.gitignore$", "^docs/", "^tests/", "^tools/", "^atmoplay/debuglog\.lua$")
+$DevOnly = @("^\.gitignore$", "^docs/", "^tests/", "^tools/(?!video_convert\.)", "^atmoplay/debuglog\.lua$")
 # examples shipped with the release (assets/ isn't tracked)
 $SampleAssets = @(
     "mge/assets/obj/katana.tbm", "mge/assets/obj/paddle.tbm", "mge/assets/obj/scooter.tbm",

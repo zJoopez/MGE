@@ -2,6 +2,6 @@ mge/assets/*
 !mge/assets/.gitkeep
 mge/config.cfg
 atmoplay.cfg
-atmoplay/video/frame*.png
-atmoplay/video/audio.ogg
+atmoplay/video/*.png
+atmoplay/video/*.ogg
 tools/*_probe.lua
