@@ -8,6 +8,7 @@
 ---@field extension string types without the dot, space separated: "obj", "vmf bsp"
 ---@field keepExtension boolean? picked paths keep the extension
 ---@field selected string? path relative to root, opened in its folder selected
+---@field list (fun(dir: string): string[], string[])? folders and file names to show instead of the disk's
 ---@field confirmLabel string?
 ---@field emptyText string? shown in an empty folder
 ---@field roots { root: string, label: string }[]? switchable roots instead of root / rootLabel
@@ -185,7 +186,8 @@ function FilePicker.open(options)
 
         local dir = folder == "" and root() or root() .. "/" .. folder
         local prefix = folder == "" and "" or folder .. "/"
-        local folders, files = listFolder(dir, options.extension)
+        local folders, files
+        if options.list then folders, files = options.list(dir) else folders, files = listFolder(dir, options.extension) end
         local items = {}
         for _, name in ipairs(folders) do table.insert(items, { label = name, folder = prefix .. name }) end
         for _, name in ipairs(files) do

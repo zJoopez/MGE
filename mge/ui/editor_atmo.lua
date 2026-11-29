@@ -61,6 +61,64 @@ local function setActive(on)
     Rows.afterAtmoEdit()
 end
 
+local Video = MGE.Video
+
+---An edit of the screens' lines: one undo step
+---@param changed boolean
+local function videoEdited(changed)
+    if not changed then return Rows.refreshProperties() end
+    History.commit()
+    Rows.afterAtmoEdit()
+end
+
+local function pickVideo()
+    local current = Video.current()
+    MGE.FilePicker.open({
+        title = "Pick Video",
+        root = "custom",
+        rootLabel = "custom",
+        extension = "",
+        keepExtension = true,
+        list = function() return {}, Video.list() end,
+        selected = current,
+        confirmLabel = "Use video",
+        emptyText = "No videos: make one with tools/video_convert.ps1",
+        onConfirm = function(name) videoEdited(Video.attach(ModData.getSelectedAtmo(), name)) end,
+    })
+end
+
+---Video rows on selected boxes: the video, Loop, Preview
+---@param holder UIElement
+---@param selected FileParserEnvObj[]
+local function buildVideoRows(holder, selected)
+    local boxes = {}
+    for _, obj in ipairs(selected) do
+        if Video.canShow(obj) then boxes[#boxes + 1] = obj end
+    end
+    if #boxes == 0 then return end
+    local shared = sharedChoice(boxes, function(obj) return obj.props.video or false end)
+    Rows.createPickRow("Video", holder, "Shows a converted video on the box's front (-y)\nwith Atmo Play. " ..
+        "One video a mod; Save puts it\nin the file.", shared == "mixed" and "mixed" or shared or "Pick video",
+        pickVideo, function() videoEdited(Video.detach(boxes)) end, "No video (remove)")
+    local any = false
+    for _, obj in ipairs(boxes) do any = any or obj.props.video ~= nil end
+    if not any then return end
+    local _, loop = Video.current()
+    Rows.createToggleButtonRow("Repeat", holder, {
+        { label = "Loop", active = loop, onClick = function() videoEdited(Video.setLoop(not loop)) end },
+    }, "The video starts over at its end.\nPlayers can change it in Atmo Play.")
+    local state = Video.previewState()
+    local items = {}
+    for i, choice in ipairs({ { "Play", "playing" }, { "Pause", "paused" }, { "Stop", "stopped" } }) do
+        items[i] = { label = choice[1], active = state == choice[2], onClick = function()
+            Video.preview(choice[2])
+            Rows.refreshProperties()
+        end }
+    end
+    Rows.createToggleButtonRow("Preview", holder, items,
+        "Plays the video here. Sound uses the game's\nmusic player (/music volume).")
+end
+
 ---Collision and Motion rows (nothing on the Objects list)
 ---@param holder UIElement
 ---@param selected FileParserEnvObj[] the selected atmo objects
@@ -81,6 +139,7 @@ local function buildAtmoRows(holder, selected)
         { label = "Active", active = active, onClick = function() setActive(not active) end },
     }, "Props in Atmo Play. Active: moves from the first\nframe. Off: still until something reaches it.\n" ..
         "Default: on with thrust.")
+    buildVideoRows(holder, selected)
 end
 
 Rows.object.atmo = buildAtmoRows

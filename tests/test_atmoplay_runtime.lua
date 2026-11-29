@@ -651,7 +651,7 @@ run("video: a mod with a screen and video opens a player, draws, plays from the 
     for _, line in ipairs({ "env_obj screen", "shape box", "pos 0 6 3", "sides 6.4 0.2 4.8", "video clip" }) do
         lines[#lines + 1] = Format.ATMO_PREFIX .. line
     end
-    for _, line in ipairs({ "#atmovideo 1 name=clip fps=10 frames=1", "#vf", "#v YWJj", "#va", "#v ZGVm", "#atmovideo end" }) do
+    for _, line in ipairs({ "#atmovideo 2 name=clip fps=10 frames=1", "#vf", "#v abc", "#va", "#v def", "#atmovideo end" }) do
         lines[#lines + 1] = line
     end
     game.files["../data/mod/tv.tbm"] = table.concat(lines, "\n")
@@ -662,7 +662,7 @@ run("video: a mod with a screen and video opens a player, draws, plays from the 
     local realOpen, realClock = io.open, os.clock_real
     os.clock_real = function() return 1 end
     io.open = function(path, mode)
-        if mode ~= "wb" then return nil end
+        if mode ~= "wb" then return path:match("readme%.txt$") and { close = function() end } or nil end
         return { write = function(_, d) written[path] = d end, close = function() written[path] = written[path] or "" end }
     end
     load_texture = function() loaded = loaded + 1 return loaded end
@@ -688,5 +688,91 @@ run("video: a mod with a screen and video opens a player, draws, plays from the 
     end)
     io.open, os.clock_real = realOpen, realClock
     for _, name in ipairs(names) do rawset(_G, name, saved[name]) end
+    assert(ok, err)
+end)
+
+run("video: left in the mod file, read a frame at a time; reread only when the file changes", function(game)
+    local Format = ATMOPLAY.Format
+    local head = table.concat({ "env_obj 1", "    flag 8", "", Format.headerLine({ mode = Format.DRAW_MODE }),
+        "#@ env_obj screen", "#@ shape box", "#@ pos 0 6 3", "#@ sides 6.4 0.2 4.8", "#@ video clip" }, "\r\n") .. "\r\n"
+    local block = "#atmovideo 2 name=clip fps=10 frames=1\r\n#vf\r\n#v abc\r\n#atmovideo end\r\n"
+    local text = head .. block
+    game.files["../data/mod/tv.tbm"] = text
+
+    local names = { "load_texture", "unload_texture", "set_color", "draw_box_m" }
+    local saved, written, reads = {}, {}, 0
+    for _, name in ipairs(names) do saved[name] = rawget(_G, name) end
+    local realOpen = io.open
+    io.open = function(path, mode)
+        if mode == "wb" then
+            return { write = function(_, d) written[path] = d end, close = function() end }
+        end
+        if path:match("readme%.txt$") then return { close = function() end } end
+        if path ~= "data/mod/tv.tbm" then return nil end
+        local at, sought = 0, false
+        return {
+            seek = function(_, whence, offset)
+                sought = true
+                at = whence == "end" and #text or offset
+                return at
+            end,
+            read = function(_, n)
+                if n == "*a" then n = #text - at end
+                if not sought then reads = reads + 1 end -- a whole read: no seek first
+                local out = text:sub(at + 1, at + n)
+                at = at + #out
+                return out
+            end,
+            close = function() end,
+        }
+    end
+    load_texture = function() return 1 end
+    unload_texture, set_color, draw_box_m = function() end, function() end, function() end
+    local ok, err = pcall(function()
+        local Runtime = startRuntime()
+        game.lm("tv.tbm")
+        T.eq(reads, 1, "read whole once")
+        T.eq(Runtime.state.modRaw, nil, "not kept")
+        local loaded = Runtime.state.loaded
+        game.fire("draw3d")
+        local _, frame = next(written)
+        T.eq(frame, "abc", "the frame read from the file")
+        game.lm("tv.tbm")
+        T.eq(reads, 1, "unchanged: not read again")
+        T.ok(Runtime.state.loaded == loaded)
+        text = head:gsub("pos 0 6 3", "pos 0 7 3") .. block -- same size
+        game.lm("tv.tbm")
+        T.eq(reads, 2, "a changed screen is read again")
+        T.ok(Runtime.state.loaded ~= loaded)
+    end)
+    io.open = realOpen
+    for _, name in ipairs(names) do rawset(_G, name, saved[name]) end
+    assert(ok, err)
+end)
+
+run("video timing (dev): starts, reports after 5 s of playing, stops", function(game)
+    local names = { "add_hook", "remove_hooks" }
+    local clockWas, now = os.clock_real, 10
+    os.clock_real = function() return now end
+    local ok, err = pcall(function()
+        startRuntime(true)
+        local Video, Runtime = ATMOPLAY.Video, ATMOPLAY.Runtime
+        Runtime.command("atmoplay video")
+        T.ok(Video.measure ~= nil, "measuring")
+        Runtime.state.loaded = { name = "tv", video = { state = "playing", source = { fps = 15 } } }
+        local hook = game.hooks["draw2d/atmoplay_video_time"]
+        for _ = 1, 70 do
+            Video.measure(1, 2, 3, 1)
+            hook()
+            now = now + 0.1
+        end
+        local said = table.concat(game.said, "\n")
+        T.ok(said:find("from mod", 1, true) ~= nil and said:find("load 3.00", 1, true) ~= nil, said)
+        Runtime.state.loaded = nil
+        Runtime.command("atmoplay video")
+        T.eq(Video.measure, nil)
+        T.eq(game.hooks["draw2d/atmoplay_video_time"], nil)
+    end)
+    os.clock_real = clockWas
     assert(ok, err)
 end)

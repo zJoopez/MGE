@@ -3,30 +3,20 @@
 local T = ...
 local Video, Drawer, Format = ATMOPLAY.Video, ATMOPLAY.Drawer, ATMOPLAY.Format
 
-local ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
-local function encode(data)
-    local out = {}
-    for i = 1, #data, 3 do
-        local a, b, c = data:byte(i, i + 2)
-        local v = a * 65536 + (b or 0) * 256 + (c or 0)
-        for k = 1, 4 do
-            local digit = math.floor(v / 64 ^ (4 - k)) % 64 + 1
-            local pad = (k == 3 and not b) or (k == 4 and not c)
-            out[#out + 1] = pad and "=" or ALPHABET:sub(digit, digit)
-        end
-    end
-    return table.concat(out)
+local ESCAPE = { ["\0"] = "=0", ["\n"] = "=n", ["\r"] = "=r", ["\26"] = "=z", ["="] = "==" }
+---"#v " lines as the converter writes them, a few bytes each
+local function dataLines(lines, bytes)
+    local text = bytes:gsub("[%z\n\r\26=]", ESCAPE)
+    for i = 1, #text, 5 do lines[#lines + 1] = "#v " .. text:sub(i, i + 4) end
 end
 
-local FRAMES = { "first\0\255", "second\r\n!", "third.." }
+-- bytes that need escaping, and ones that look like markers
+local FRAMES = { "first\0\255\26=", "second\r\n#vf\r\n!", "third\n#atmovideo end\n#va" }
 local AUDIO = "OggS audio bytes"
 
 local function block(eol)
-    local lines = { "#atmovideo 1 name=clip fps=10 frames=3 frame=4x4 texture=4x16" }
-    local function data(bytes)
-        local text = encode(bytes)
-        for i = 1, #text, 5 do lines[#lines + 1] = "#v " .. text:sub(i, i + 4) end
-    end
+    local lines = { "#atmovideo 2 name=clip fps=10 frames=3 frame=4x4 texture=4x16" }
+    local function data(bytes) dataLines(lines, bytes) end
     for _, frame in ipairs(FRAMES) do
         lines[#lines + 1] = "#vf"
         data(frame)
@@ -45,6 +35,7 @@ local function withGame(fn)
     for _, name in ipairs(names) do saved[name] = rawget(_G, name) end
     local realOpen, realClock, realPath = io.open, os.clock_real, ATMOPLAY.scriptPath
     ATMOPLAY.scriptPath = "ap/"
+    game.files["ap/video/readme.txt"] = "shipped"
     os.clock_real = function() return game.now end
     io.open = function(path, mode)
         if mode == "wb" then
@@ -87,11 +78,16 @@ local function held(game)
     return n
 end
 
-T.test("video: base64 of every length decodes", function()
-    for n = 0, 7 do
-        local data = string.sub("\0\1\250\255abc", 1, n)
-        T.eq(Video.decode(encode(data)), data)
+T.test("video: every byte value survives the lines, LF and CRLF", function()
+    local bytes = {}
+    for i = 0, 255 do bytes[#bytes + 1] = string.char(i) end
+    local data = table.concat(bytes) .. "==0=\r\n#v \n#vf"
+    for _, eol in ipairs({ "\n", "\r\n" }) do
+        local lines = {}
+        dataLines(lines, data)
+        T.eq(Video.decode(table.concat(lines, eol) .. (eol == "\r\n" and "\r" or "")), data)
     end
+    T.eq(Video.index("#atmovideo 1 name=old fps=10\n#vf\n#v YWJj\n#atmovideo end", 1), nil, "the old format")
 end)
 
 T.test("video: the block comes out of the mod's text, LF and CRLF", function()
@@ -147,7 +143,9 @@ T.test("video: plays the mod's frames in real time, pauses, ends, cleans up", fu
         assert(held(game) <= Video.SLOTS, "textures held: " .. held(game))
         video:close()
         T.eq(held(game), 0)
-        for path, data in pairs(game.files) do T.eq(data, "", path) end
+        for path, data in pairs(game.files) do
+            if not path:match("readme") then T.eq(data, "", path) end
+        end
     end)
 end)
 
@@ -194,4 +192,43 @@ T.test("video: MGE's split leaves the block out, with and without a header", fun
         T.eq(table.concat(split.lines, "|"), table.concat(own, "|"))
         T.eq(#split.atmo, header and 1 or 0)
     end
+end)
+
+T.test("video: looping starts the picture and the sound over", function()
+    withGame(function(game)
+        local _, found = Format.extractVideo(block("\n"))
+        local video = assert(Video.new("clip", found))
+        video.loop = true
+        video:play()
+        game.now = game.now + 0.35 -- past the 3 frames
+        T.eq(video:update(), false)
+        T.eq(video.state, "playing")
+        T.eq(game.textures[video.texture], FRAMES[1])
+        T.eq(game.commands[2], "music play data/script/ap/video/audio.ogg")
+        game.now = game.now + 0.15
+        video:update()
+        T.eq(game.textures[video.texture], FRAMES[2])
+        video:close()
+    end)
+end)
+
+T.test("video: the write folder without ../ (MGE's copy of the modules)", function()
+    withGame(function(game)
+        ATMOPLAY.scriptPath = "mgeDev/mge/../atmoplay/"
+        game.files["mgeDev/atmoplay/video/readme.txt"] = "shipped"
+        local _, found = Format.extractVideo(block("\n"))
+        T.eq(Video.new("clip", found).dir, "mgeDev/atmoplay/video/")
+    end)
+end)
+
+T.test("video: nothing written without the write folder", function()
+    withGame(function(game)
+        game.files["ap/video/readme.txt"] = nil
+        local _, found = Format.extractVideo(block("\n"))
+        local video = assert(Video.new("clip", found))
+        local ok, err = pcall(video.update, video)
+        T.ok(not ok and tostring(err):find("missing", 1, true) ~= nil, tostring(err))
+        T.eq(video:musicPath(), nil)
+        T.eq(next(game.files), nil, "no file written")
+    end)
 end)

@@ -5,7 +5,7 @@
 param(
     [Parameter(Mandatory = $true)][string]$Source,
     [Parameter(Mandatory = $true)][ValidatePattern('^[a-z0-9_-]{1,32}$')][string]$Name,
-    [ValidateRange(36, 480)][int]$Height = 192,
+    [ValidateRange(36, 720)][int]$Height = 192,
     [ValidateRange(1, 30)][int]$Fps = 15,
     [ValidateRange(0, 64)][int]$Levels = 8,   # gray levels; 0 = all 256
     [switch]$Color,                           # full color (several times bigger)
@@ -74,9 +74,10 @@ Write-Host ("{0}: {1} frames, {2:N1} MB" -f $Out, $frames.Count, ($bytes / 1MB))
 if (-not $Mod) { return }
 
 # In a mod: comment lines the game skips, kept short in case its parser has a line limit
-#   #atmovideo 1 name=.. fps=.. frames=.. frame=WxH texture=WxH
+#   #atmovideo 2 name=.. fps=.. frames=.. frame=WxH texture=WxH
 #   #vf            next frame          #va            the audio
-#   #v <base64>    its data            #atmovideo end
+#   #v <bytes>     its data, near raw: "=" escapes NUL, LF, CR, Ctrl-Z and "=" (=0 =n =r =z ==)
+#   #atmovideo end
 $latin = [Text.Encoding]::GetEncoding(28591) # every byte of the mod survives
 $text = [IO.File]::ReadAllText($Mod, $latin)
 $text = [regex]::Replace($text, '(?ms)^#atmovideo \d.*?^#atmovideo end\r?\n?', '')
@@ -86,12 +87,13 @@ if ($text.Length -and -not $text.EndsWith("`n")) { $text += $eol }
 $block = New-Object Text.StringBuilder
 function Add-Line([string]$line) { [void]$block.Append($line).Append($eol) }
 function Add-Data([string]$path) {
-    $data = [Convert]::ToBase64String([IO.File]::ReadAllBytes($path))
+    $data = $latin.GetString([IO.File]::ReadAllBytes($path)).Replace('=', '==').Replace([string][char]0, '=0').
+        Replace("`n", '=n').Replace("`r", '=r').Replace([string][char]26, '=z')
     for ($i = 0; $i -lt $data.Length; $i += 240) {
         Add-Line ('#v ' + $data.Substring($i, [Math]::Min(240, $data.Length - $i)))
     }
 }
-Add-Line "#atmovideo 1 name=$Name fps=$Fps frames=$($frames.Count) frame=${width}x$Height texture=${texWidth}x$texHeight"
+Add-Line "#atmovideo 2 name=$Name fps=$Fps frames=$($frames.Count) frame=${width}x$Height texture=${texWidth}x$texHeight"
 foreach ($frame in $frames) {
     Add-Line '#vf'
     Add-Data $frame.FullName

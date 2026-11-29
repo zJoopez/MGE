@@ -272,6 +272,69 @@ local function startTiming()
     say("timing the next " .. DebugLog.TIMING_FRAMES .. " frames: play or watch as usual")
 end
 
+---------------------------------------------------------------------------------------------------- video timing
+
+-- /atmoplay video: every 5 s of playing, what a video frame costs and the game's fps; chat and atmoplay_video.log
+local VIDEO_HOOKS, VIDEO_LOG = "atmoplay_video_time", "atmoplay_video.log"
+local VIDEO_SECONDS = 5
+local video = nil
+
+local function videoReport(now)
+    local v, seconds = video, now - (video.started or now)
+    local loaded = Runtime.state.loaded
+    local player = loaded and loaded.video
+    if (v.shown or 0) > 0 and player then
+        local function part(p) return string.format("%.2f (%.1f)", p.sum / v.shown, p.max) end
+        local due = math.floor(seconds * player.source.fps + 0.5)
+        local line = string.format("%s %s: game %.0f fps (worst frame %.0f ms); %d of %d video frames; ms avg (worst): " ..
+            "read %s, write %s, load %s", loaded.name, player.source.folder and "from folder" or "from mod",
+            v.frames / seconds, v.worst, v.shown, due, part(v.read), part(v.write), part(v.load))
+        say(line)
+        local file = Files.Open(VIDEO_LOG, FILES_MODE_APPEND)
+        if file.data then
+            file:writeLine(line)
+            file:close()
+        end
+    end
+    video.started, video.frames, video.shown, video.worst = now, 0, 0, 0
+    video.read, video.write, video.load = { sum = 0, max = 0 }, { sum = 0, max = 0 }, { sum = 0, max = 0 }
+end
+
+function DebugLog.videoTiming()
+    local Video = NS.Video
+    if video then
+        video = nil
+        Video.measure = nil
+        remove_hooks(VIDEO_HOOKS)
+        say("video timing off")
+        return
+    end
+    video = {}
+    videoReport(os.clock_real())
+    Video.measure = function(readMs, writeMs, loadMs)
+        video.shown = video.shown + 1
+        addTime(video.read, readMs)
+        addTime(video.write, writeMs)
+        addTime(video.load, loadMs)
+    end
+    add_hook("draw2d", VIDEO_HOOKS, function()
+        local now = os.clock_real()
+        local loaded = Runtime.state.loaded
+        local player = loaded and loaded.video
+        if not (player and player.state == "playing") then
+            video.started, video.last, video.frames, video.shown, video.worst = now, nil, 0, 0, 0
+            return
+        end
+        if video.last then
+            video.frames = video.frames + 1
+            video.worst = math.max(video.worst, (now - video.last) * 1000)
+        end
+        video.last = now
+        if now - video.started >= VIDEO_SECONDS then videoReport(now) end
+    end)
+    say("video timing on: play a video; /atmoplay video again stops it")
+end
+
 ---------------------------------------------------------------------------------------------------- the command
 
 -- /atmoplay [status | reload | time | flight <level> | ghosts on|off | log | quit]
@@ -294,10 +357,12 @@ function DebugLog.command(text)
         say("ghosts " .. value)
     elseif key == "log" then
         DebugLog.toggle()
+    elseif key == "video" then
+        DebugLog.videoTiming()
     elseif key == "quit" then
         Runtime.stop()
     else
-        say("/atmoplay [status | reload | time | flight simple|shapes|full | ghosts on|off | log | quit]")
+        say("/atmoplay [status | reload | time | video | flight simple|shapes|full | ghosts on|off | log | quit]")
     end
     return 1
 end

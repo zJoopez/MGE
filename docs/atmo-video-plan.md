@@ -1,8 +1,8 @@
 # Atmo video screens (idea)
 
-**Status:** probing done (textures, box mapping, brightness, sound, file writing, PNG); player v1 works in game; MGE save keeps the video (not checked in game). Probe
-`tools/video_probe.lua`, frames
-in `data/script/videoprobe/`.
+**Status:** player, MGE controls and the raw-bytes block work in game. Test videos and mods cleared 2026-11-29 (the probe and
+stress mods in `mge_tests/` need making again for `tools/video_stress.lua`).
+The probe scripts named below were deleted after their results were written here.
 
 A video on a screen in the atmo, drawn by Atmo Play. Drawing only: no env objects or `set_obj_color` (256
 objects is about 16x9 pixels, and the collider pool needs the ids).
@@ -87,6 +87,56 @@ Not checked in game: `/lm` of such a mod (`mge_tests/video_load-video.tbm`).
   so it doesn't play while MGE runs; deleting the screen keeps the block.
 - Open: Atmo Play's zip carries `atmoplay/video/` (package.ps1 not run; new files need `git add` first);
   match-frame timing.
+
+### MGE controls and loop (built 2026-11-29, offline-tested only)
+
+- Atmo list > Core > Misc, boxes selected: **Video** (picks from `custom/` and the mod's own; trash removes),
+  **Loop**, **Preview** Play / Pause / Stop (`mge/utils/video.lua`, Atmo Play's player).
+- One video a mod: screens share name and `video_loop 1`. Atmo Play's window has Loop (starts at the mod's).
+- Save: copies the source's block; packs from `custom/<name>/` when new or converted again; with no screen the
+  block is dropped only if the folder can repack it.
+- Open: the converter (`tools/`) isn't in mge.zip; no folder-only (not packed) choice.
+
+### Streaming from the mod (2026-11-29; user: keep streaming, no extraction for now)
+
+- The mod's text isn't kept: frame positions only (Bad apple: 4 MB held offline, was ~30), frames read from the
+  file. A new fight compares size, the part before the block and the last 4 KB.
+- Stress (in game, user's eye, no numbers: the timing command was broken): up to 480x360 30 fps, streamed
+  57 MB mod, smooth after a quick hitch at the start.
+- Measured (`atmoplay_video.log`; game ~96 fps without video), per video frame:
+
+| 30 fps video | From | Game fps | Video frames kept | Read (decode) ms | Load ms |
+|---|---|---|---|---|---|
+| 480x360 color | mod | ~40 | all | 15 | 13 |
+| 960x720 gray | mod / folder | 44 / 68 | all / all | 4.5 / 0 | 22 / 19 |
+| 1280x720 color | mod / folder | 9 / 21 | 1 in 3 / 2 in 3 | 53 / 0 | 51 / 47 |
+
+  So: the mod's extra cost is the base64 decode (and some load); at 720p loading alone is too slow in color.
+- **Writing into a missing folder crashes the game** (folder_probe stopped at its first try, `io.open` "wb"; cause
+  inferred). No way to create folders found. video.lua writes only where `video/readme.txt` is readable.
+
+### Near-raw video data (built 2026-11-29; playback not run in game)
+
+- The block is now `#atmovideo 2`: `#v ` lines of raw bytes, `=` escaping NUL, LF, CR, Ctrl-Z and `=`. Base64
+  (`1`) dropped: such mods are saved again from MGE (folder needed) or reconverted.
+- Probe (`tools/raw_probe.lua`): `/lm` takes it (55 MB, no freeze); survives binary read, MGE's text read and a
+  save; a 1280x720 color frame decodes in 3.7 ms in game (base64 ~53).
+- Markers count only at line starts (`
+#vf`): data can contain them.
+- Offline: rebuilt mods' frames equal the folders'; MGE packs the converter's block. Bad apple 15.5 -> 12.5 MB.
+- Stress (`tools/video_stress.lua`, in game 2026-11-29; game ~96 fps without video):
+
+| Video | Game fps mod / folder | Load ms mod / folder | Mod's decode ms |
+|---|---|---|---|
+| 256x192 gray 15 | 96 / 95 | 4.3 / 1.6 | 0.35 |
+| 480x360 gray 15 | 95 / 96 | 7.8 / 5.0 | 0.42 |
+| 480x360 gray 30 | 96 / 96 | 6.6 / 4.9 | 0.43 |
+| 480x360 color 30 | 79 / 94 (was 40 with base64) | 13.0 / 9.5 | 1.4 |
+| 960x720 gray 30 | 54 / 68 (was 44) | 21.9 / 18.4 | 0.64 |
+| 1280x720 color 30, 2 in 3 frames kept or fewer | 17 / 20 (was 9) | 51 / 47 | 4.7 |
+
+  Decoding is solved; the mod's remaining gap is a slower load of the just-written file (cause inferred).
+  Extraction isn't worth it. Left: load time, by texture size.
 
 ## Design sketch
 

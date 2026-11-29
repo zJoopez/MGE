@@ -4,3 +4,4 @@ mge/config.cfg
 atmoplay.cfg
 atmoplay/video/frame*.png
 atmoplay/video/audio.ogg
+tools/*_probe.lua

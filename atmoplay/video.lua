@@ -11,60 +11,76 @@ local Video = {
     SLOTS = 3,
     -- the face shows the image's own colors only boosted: its lit color is capped at them
     BOOST = 4,
+    ---Dev builds only (debuglog.lua's timing): ms to get a frame's data, write it, load it
+    ---@type fun(readMs: number, writeMs: number, loadMs: number, frame: integer)?
+    measure = nil,
 }
 
-local ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
-local pairValue -- two base64 characters -> 12 bits
+-- A block's data is near-raw bytes in "#v " lines: "=" escapes NUL, LF, CR, Ctrl-Z (end of file to Windows text
+-- reads) and itself. It can hold "#vf": markers count only after a line break, which data never has
+local UNESCAPE = { ["0"] = "\0", n = "\n", r = "\r", z = "\26", ["="] = "=" }
 
----@param s string base64 without whitespace
----@return string
-function Video.decode(s)
-    if not pairValue then
-        pairValue = {}
-        for i = 1, 64 do
-            for j = 1, 64 do pairValue[ALPHABET:sub(i, i) .. ALPHABET:sub(j, j)] = (i - 1) * 64 + j - 1 end
-        end
-    end
-    local padding = #s:match("=*$")
-    if padding > 0 then s = s:sub(1, -padding - 1) .. string.rep("A", padding) end
-    local out, n = {}, 0
-    local floor, char = math.floor, string.char
-    for i = 1, #s - 3, 4 do
-        local v = pairValue[s:sub(i, i + 1)] * 4096 + pairValue[s:sub(i + 2, i + 3)]
-        n = n + 1
-        out[n] = char(floor(v / 65536), floor(v / 256) % 256, v % 256)
-    end
-    if padding > 0 and n > 0 then out[n] = out[n]:sub(1, 3 - padding) end
-    return table.concat(out)
+---@param text string an item's "#v " lines, from the first one's "#" up to the next marker's line break
+---@return string bytes
+function Video.decode(text)
+    return (text:gsub("\r$", ""):sub(4):gsub("\r?\n#v ", ""):gsub("=(.)", UNESCAPE))
 end
 
----Where each frame and the audio start in a block; the data stays in the one string till used
----@return table? source
-local function fromBlock(block, name)
-    local header = block:match("^[^\r\n]*")
-    if header:match("name=([%w_-]+)") ~= name then return nil end
-    local fps = tonumber(header:match("fps=(%d+)"))
-    local finish = block:find("#atmovideo end", 1, true)
-    if not fps or fps < 1 or not finish then return nil end
-    local audio = block:find("#va", 1, true)
-    local starts, at = {}, 1
-    while true do
-        at = block:find("#vf", at, true)
-        if not at then break end
-        starts[#starts + 1] = at
-        at = at + 3
+---Where a block's frames and audio are (positions in `text`, which isn't copied)
+---@param text string
+---@param from integer where its "#atmovideo" line starts
+---@return table? index first[i] / last[i] of frame i's lines, audio = { first, last }
+function Video.index(text, from)
+    local header = text:match("^[^\r\n]*", from)
+    local name, fps = header:match("name=([%w_-]+)"), tonumber(header:match("fps=(%d+)"))
+    local finish = text:find("\n#atmovideo end", from, true)
+    if not header:match("^#atmovideo 2 ") or not name or not fps or fps < 1 or not finish then return nil end
+    local index = { name = name, fps = fps, first = {}, last = {} }
+    local at = text:find("\n#v[fa]\r?\n", from)
+    while at and at < finish do
+        local _, marker = text:find("^\n#v[fa]\r?\n", at)
+        local following = text:find("\n#v[fa]\r?\n", marker)
+        local stop = (following and following < finish) and following or finish
+        if text:sub(at + 3, at + 3) == "f" then
+            index.first[#index.first + 1], index.last[#index.last + 1] = marker + 1, stop - 1
+        else
+            index.audio = { marker + 1, stop - 1 }
+        end
+        at = following
     end
-    if #starts == 0 then return nil end
-    starts[#starts + 1] = audio or finish
-    local function data(first, past)
-        local text = block:sub(first + 3, past - 1):gsub("#v ", "")
-        return Video.decode((text:gsub("%s+", "")))
-    end
+    if #index.first == 0 then return nil end
+    return index
+end
+
+---@param read fun(first: integer, last: integer): string the indexed text's bytes
+local function blockSource(index, read)
+    local first, last, audio = index.first, index.last, index.audio
     return {
-        fps = fps, frames = #starts - 1,
-        frame = function(i) return data(starts[i], starts[i + 1]) end,
-        audio = audio and function() return data(audio, finish) end or nil,
+        fps = index.fps, frames = #first,
+        frame = function(i) return Video.decode(read(first[i], last[i])) end,
+        audio = audio and function() return Video.decode(read(audio[1], audio[2])) end or nil,
     }
+end
+
+---A block held as a string (MGE's preview), or one left in the mod file: { path = from Toribash's folder,
+---index = Video.index of the whole file }, read a frame at a time (15 MB+ not kept in memory)
+---@param mod string|table|nil
+---@return table? source
+local function fromMod(mod, name)
+    if type(mod) == "string" then
+        local index = Video.index(mod, 1)
+        if not index or index.name ~= name then return nil end
+        return blockSource(index, function(a, b) return mod:sub(a, b) end)
+    end
+    if not mod or not mod.index or mod.index.name ~= name then return nil end
+    return blockSource(mod.index, function(a, b)
+        local file = io.open(mod.path, "rb", true)
+        if not file then error("can't read " .. mod.path, 0) end
+        file:seek("set", a - 1)
+        local text = file:read(b - a + 1)
+        file:close()
+        return text or ""
+    end)
 end
 
 ---Toribash/custom/<name>/, by its info.txt
@@ -82,6 +98,13 @@ local function fromFolder(name)
     }
 end
 
+-- Writing into a missing folder crashes the game: the write folder is checked by the file shipped in it
+local function hasFolder(dir)
+    local file = io.open(dir .. "readme.txt", "r")
+    if file then file:close() end
+    return file ~= nil
+end
+
 local function writeFile(path, data)
     local file = io.open(path, "wb")
     if not file then return false end
@@ -93,19 +116,20 @@ end
 ---@class AtmoPlayVideo
 ---@field name string
 ---@field state "stopped"|"playing"|"paused"
+---@field loop boolean? starts over at the end
 local Player = {}
 Player.__index = Player
 
 ---@param name string the screens' "video <name>"
----@param block string? the mod's video block
+---@param mod string|table|nil the mod's video (fromMod)
 ---@return AtmoPlayVideo? video
 ---@return string? err
-function Video.new(name, block)
+function Video.new(name, mod)
     if not tostring(name):match("^[%w_-]+$") then return nil, "bad video name " .. tostring(name) end
-    local source = (block and fromBlock(block, name)) or fromFolder(name)
+    local source = fromMod(mod, name) or fromFolder(name)
     if not source then return nil, "no video " .. name .. " in the mod or in Toribash/custom/" end
     return setmetatable({ name = name, source = source, state = "stopped", slots = {}, slot = 0, written = {},
-        dir = NS.scriptPath .. "video/" }, Player)
+        dir = ((NS.scriptPath .. "video/"):gsub("[^/]+/%.%./", "")) }, Player) -- the game's io.open can't do "../"
 end
 
 ---Loads frame i into the next slot
@@ -118,15 +142,23 @@ function Player:show(i)
         unload_texture(self.slots[k])
         self.slots[k] = nil
     end
-    local path
+    local measure = Video.measure
+    local path, t0, t1, t2
+    if measure then t0 = os.clock_real() end
     if self.source.folder then
         path = string.format("../../%sf%05d.png", self.source.folder, i)
+        t1 = t0
     else
+        if not hasFolder(self.dir) then error("the folder " .. self.dir .. " is missing (unzip Atmo Play again)", 0) end
         path = self.dir .. "frame" .. k .. ".png"
-        if not writeFile(path, self.source.frame(i)) then error("can't write " .. path, 0) end
+        local data = self.source.frame(i)
+        if measure then t1 = os.clock_real() end
+        if not writeFile(path, data) then error("can't write " .. path, 0) end
         self.written[path] = true
     end
+    if measure then t2 = os.clock_real() end
     local id = load_texture(path)
+    if measure then measure((t1 - t0) * 1000, (t2 - t1) * 1000, (os.clock_real() - t2) * 1000, i) end
     if not id or id < 0 then return end -- the last frame stays
     for j, other in pairs(self.slots) do
         if other == id then self.slots[j] = nil end -- the same path again: one texture, one slot
@@ -141,6 +173,7 @@ function Player:musicPath()
     if not source.audio then return nil end
     local path = self.dir .. "audio.ogg"
     if not self.written[path] then
+        if not hasFolder(self.dir) then return nil end
         if not writeFile(path, source.audio()) then return nil end
         self.written[path] = true
     end
@@ -155,7 +188,7 @@ function Player:play()
     else
         local path = self:musicPath()
         if path then run_cmd("music play " .. path) end
-        self.music = path ~= nil
+        self.music, self.musicFile = path ~= nil, path
         self.start = os.clock_real()
     end
     self.state = "playing"
@@ -181,8 +214,14 @@ function Player:update()
         local now = self.state == "paused" and self.pausedAt or os.clock_real()
         index = math.floor((now - self.start) * self.source.fps) + 1
         if index > self.source.frames then
-            self:stop()
-            index, ended = 1, true
+            index = 1
+            if self.loop and self.state == "playing" then
+                if self.music then run_cmd("music play " .. self.musicFile) end
+                self.start = now
+            else
+                self:stop()
+                ended = true
+            end
         end
     end
     self:show(index)

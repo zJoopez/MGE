@@ -239,12 +239,16 @@ end
 
 ---The player of the atmo's first screen's video (one video a mod), nil without screens
 ---@param screens table[]?
----@param block string? the mod's video block
+---@param block string|table|nil the mod's video (Video.new)
 ---@return AtmoPlayVideo?
 local function openVideo(screens, block)
     if not (screens and screens[1]) then return nil end
     local video, err = Video.new(screens[1].video, block)
-    if not video then say(tostring(err)) end
+    if not video then
+        say(tostring(err))
+        return nil
+    end
+    video.loop = screens[1].loop -- the map maker's; the window changes it till the mod changes
     return video
 end
 
@@ -261,7 +265,7 @@ end
 ---Reads a playable mod and draws its atmo; nil when it isn't playable
 ---@param path string under data/mod
 ---@param raw string? its text when already read (a 5k atmo's mod: ~6 MB, read once), the video block taken out
----@param videoBlock string?
+---@param videoBlock string|table|nil the mod's video (Video.new)
 ---@return AtmoPlayLoaded?
 local function loadPlayable(path, raw, videoBlock)
     local lines = raw and splitLines(raw) or readLines(Runtime.MOD_FOLDER .. path)
@@ -352,9 +356,16 @@ end
 ---@return string?
 ---@return string? raw the mod's text
 ---@return string? path where it was found (under data/mod)
+---@return boolean? exact read byte for byte: positions in it are positions in the file
 local function readRaw(name)
     local path = resolveModPath(name)
     if not path then return nil, nil end
+    local binary = io.open("data/mod/" .. path, "rb", true)
+    if binary then
+        local raw = binary:read("*a")
+        binary:close()
+        return raw, path, true
+    end
     local file = Files.Open(Runtime.MOD_FOLDER .. path, FILES_MODE_READONLY)
     if not file.data then return nil, path end
     local raw = file:readAll(true)
@@ -362,20 +373,56 @@ local function readRaw(name)
     return raw, path
 end
 
+-- A mod with a video isn't kept or reread whole (15 MB+): its size, what precedes the video and its end
+local SIGNATURE_TAIL = 4096
+
+local function unchanged(signature)
+    local file = io.open(signature.path, "rb", true)
+    if not file then return false end
+    local same = file:seek("end") == signature.size
+    if same then
+        file:seek("set", 0)
+        same = file:read(#signature.head) == signature.head
+    end
+    if same then
+        file:seek("set", math.max(signature.size - SIGNATURE_TAIL, 0))
+        same = file:read("*a") == signature.tail
+    end
+    file:close()
+    return same
+end
+
 ---Leaves the old playable mod, reads the new one
 ---@param raw string? its text, if already read
 ---@param path string? where readRaw found it
-local function switchMod(name, raw, path)
+local function switchMod(name, raw, path, exact)
     state.modName = name
-    if raw == nil then raw, path = readRaw(name) end
-    state.modRaw = raw
+    if raw == nil then raw, path, exact = readRaw(name) end
+    state.modRaw, state.signature = raw, nil
     state.drawError, state.ghostError = nil, nil -- each mod reports its own once
     if state.loaded then leavePlayable() end
     path = path or resolveModPath(name)
     if path then
-        local rest, block = raw, nil
-        if raw then rest, block = Format.extractVideo(raw) end
-        state.loaded = loadPlayable(path, rest, block)
+        local rest, video = raw, nil
+        local from, to
+        if raw then from, to = Format.videoRange(raw) end
+        if from then
+            rest = raw:sub(1, from - 1) .. (to and raw:sub(to + 1) or "")
+            if exact then -- left in the file; only its frames' places are kept
+                local file = "data/mod/" .. path
+                video = { path = file, index = Video.index(raw, from) }
+                state.signature = { path = file, size = #raw, head = raw:sub(1, from - 1),
+                    tail = raw:sub(-SIGNATURE_TAIL) }
+                state.modRaw = nil
+            elseif to then
+                video = raw:sub(from, to)
+            end
+        end
+        state.loaded = loadPlayable(path, rest, video)
+    end
+    if state.signature then
+        raw = nil
+        collectgarbage() -- the mod's text, once
     end
     if NS.UI and NS.UI.shown and NS.UI.shown() then NS.UI.refresh() end
     if state.loaded and state.loaded.dynamics and #state.loaded.dynamics.entries > 0 then replayCacheOff() end
@@ -409,8 +456,10 @@ local function onMatchBegin()
         return
     end
     local name = get_game_rules().mod
-    local raw, path = readRaw(name)
-    if name ~= state.modName or raw ~= state.modRaw then switchMod(name, raw, path) end
+    if not (name == state.modName and state.signature and unchanged(state.signature)) then
+        local raw, path, exact = readRaw(name)
+        if name ~= state.modName or raw ~= state.modRaw then switchMod(name, raw, path, exact) end
+    end
     if state.loaded then
         local ws = get_world_state()
         runDynamics(Dynamics.matchBegin, ws) -- props first: the static pool covers the carried ones
@@ -541,6 +590,23 @@ end
 function Runtime.videoState()
     local video = state.loaded and state.loaded.video
     return video and video.state or nil
+end
+
+---@return boolean? loop nil without a video
+function Runtime.videoLoop()
+    local video = state.loaded and state.loaded.video
+    if not video then return nil end
+    return video.loop == true
+end
+
+---@param on boolean
+function Runtime.setVideoLoop(on)
+    local video = state.loaded and state.loaded.video
+    if not video then
+        say("this mod has no video")
+        return
+    end
+    video.loop = on
 end
 
 ---Plays, pauses or stops the loaded mod's video

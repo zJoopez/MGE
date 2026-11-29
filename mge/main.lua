@@ -142,13 +142,14 @@ loadModule("utils/atmo_layer.lua") -- after history
 loadModule("utils/atmo.lua")
 -- Atmo Play's modules in MGE's own namespace, so a running Atmo Play keeps its own
 MGE.AtmoPlay = { scriptPath = MGE.scriptPath .. "../atmoplay/" }
-for _, module in ipairs({ "mat3.lua", "format.lua", "colliders.lua", "pool.lua", "driver.lua", "flight.lua", "dynamics.lua" }) do
+for _, module in ipairs({ "mat3.lua", "format.lua", "colliders.lua", "pool.lua", "driver.lua", "flight.lua", "dynamics.lua", "video.lua" }) do
     ATMOPLAY_LOADING = MGE.AtmoPlay
     local ok, err = pcall(dofile, MGE.AtmoPlay.scriptPath .. module)
     ATMOPLAY_LOADING = nil
     if not ok then error(err, 0) end
 end
 loadModule("utils/playable.lua") -- after atmo_layer, history and MGE.AtmoPlay
+loadModule("utils/video.lua") -- after atmo and MGE.AtmoPlay
 loadModule("utils/joints.lua")
 loadModule("utils/highlight.lua")
 loadModule("utils/world_select.lua")
@@ -406,6 +407,8 @@ local function writeMod(path)
     local video = Atmo.videoBlock(MGE.sourcePath)
     local _, sourceName = splitModPath(MGE.sourcePath)
     if not video and sourceName ~= MGE.projectName(sourceName) then video = Atmo.videoBlock(path) end
+    local videoNote
+    video, videoNote = MGE.Video.saveBlock(video)
     if video then text = text .. "\n" .. video end
     if not writeText(path, text) then
         MGE.say("couldn't save " .. path)
@@ -422,7 +425,7 @@ local function writeMod(path)
         MGE.say("saved " .. path .. (count > 0 and (" (+" .. count .. " atmo objects)") or ""))
     end
     Atmo.markSaved()
-    if video then MGE.say("video kept: " .. (video:match("name=([%w_-]+)") or "?")) end
+    if videoNote then MGE.say(videoNote) end
     local warning = MGE.Main and MGE.Main.dynamicWarning()
     if warning then MGE.say("saved with " .. warning) end
     MGE.apply()

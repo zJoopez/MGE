@@ -1,4 +1,4 @@
--- Atmo Play's window in MGE's look: Detail, Ghosts, Distant, Max draws, Video and Quit, the current choices lit (nothing
+-- Atmo Play's window in MGE's look: Detail, Ghosts, Distant, Max draws, Video, Loop and Quit, the current choices lit (nothing
 -- redrawn per frame). The cross hides it behind a small "AP" button. Only atmoplay.lua loads this
 local NS = ATMOPLAY_LOADING
 
@@ -104,7 +104,7 @@ local function build()
     local c = colors()
     local Runtime = NS.Runtime
     local settings = Runtime.settings
-    local rows = 5 -- detail, ghosts, far props, max draws, video; then quit
+    local rows = 6 -- detail, ghosts, far props, max draws, video, loop; then quit
     local h = UI.BAR_H + UI.PAD + rows * (UI.ROW_H + UI.GAP) + UI.PAD + UI.ROW_H + UI.PAD
     local pos = UI.position()
     local window = UIElement.new({
@@ -167,6 +167,8 @@ local function build()
     y = y + UI.ROW_H + UI.GAP
     choiceRow(content, y, "Video", Runtime.setVideo, Runtime.videoState,
         { { "Play", "playing" }, { "Pause", "paused" }, { "Stop", "stopped" } }, c)
+    y = y + UI.ROW_H + UI.GAP
+    choiceRow(content, y, "Loop", Runtime.setVideoLoop, Runtime.videoLoop, { { "On", true }, { "Off", false } }, c)
     y = y + UI.ROW_H + UI.GAP + UI.PAD
     button(content, 0, y, content.size.w, UI.ROW_H, "Quit Atmo Play", function() run(Runtime.stop) end, c)
 

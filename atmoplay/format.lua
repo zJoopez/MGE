@@ -59,15 +59,25 @@ function Format.isSectionStart(line)
     return word ~= nil and SECTION_WORDS[word] == true
 end
 
----Takes the video block (docs/atmo-video-plan.md) out of a mod's text: its 60k lines aren't worth splitting
+---Where a mod's video block (docs/atmo-video-plan.md) is
+---@param raw string
+---@return integer? from
+---@return integer? to its last byte, nil when it's cut short
+function Format.videoRange(raw)
+    local from = raw:sub(1, 11) == "#atmovideo " and 1 or raw:find("\n#atmovideo %d")
+    if not from then return nil, nil end
+    if from > 1 then from = from + 1 end
+    local _, to = raw:find("\n#atmovideo end[^\n]*\n?", from)
+    return from, to
+end
+
+---Takes the video block out of a mod's text: its 60k lines aren't worth splitting
 ---@param raw string
 ---@return string rest
 ---@return string? block
 function Format.extractVideo(raw)
-    local from = raw:sub(1, 11) == "#atmovideo " and 1 or raw:find("\n#atmovideo %d")
+    local from, to = Format.videoRange(raw)
     if not from then return raw, nil end
-    if from > 1 then from = from + 1 end
-    local _, to = raw:find("\n#atmovideo end[^\n]*\n?", from)
     if not to then return raw:sub(1, from - 1), nil end -- cut short: no video
     return raw:sub(1, from - 1) .. raw:sub(to + 1), raw:sub(from, to)
 end
