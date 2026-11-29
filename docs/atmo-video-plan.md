@@ -154,6 +154,15 @@ Not checked in game: `/lm` of such a mod (`mge_tests/video_load-video.tbm`).
   converter estimates from three samples and asks. Color uses PNG level 4 (720p: 215 s -> 40 s, +9%).
 - MGE's preview: Play adds the selected screens' videos (in game: both play). Not confirmed: saving a two-video mod
   and Atmo Play playing it.
+- **4 frames a texture** (2026-11-29; probe in game: slices upright with turns I, x -90, z 180, z 180 + x -90).
+  Load per video frame: 256x192 gray 1.41 -> 0.38 ms, 640x360 color 16.3 -> 8.1, 960x720 gray 18.2 -> 4.7. The
+  converter writes `per 4` (block `per=4`); per 1 still plays. The screen's back shows a slice 2 frames off.
+  Playback not run in game.
+- **Faces show u 0-0.8 exactly** (measured to 0.001 from a ruler screenshot, all four slices; v exact quarters),
+  not 0.796: at 480 wide the old padding showed 3 px of black, side by side with the turned slices it shook. The
+  converter now makes widths in steps of 16, textures 5/4 as wide, last column smeared right. Packed screens get
+  a black back (its slices would play 3,4,1,2). Each frame's top and bottom row is black: filtering at a
+  slice's edge mixed in the neighboring frame (a flicker). Videos converted before: convert again.
 - Next items: match-frame timing, start hitch (may be gone), "In mod" switch, 4 frames a
   texture.
 
@@ -186,10 +195,10 @@ Not checked in game: `/lm` of such a mod (`mge_tests/video_load-video.tbm`).
 
 | Face (from the front of the thin box) | u | v | Seen as |
 |---|---|---|---|
-| y face, no rotation | 0-0.796 | 0-0.25 | upright |
-| z face (rot x 90) | 0-0.796 | 0.25-0.5 | upright |
-| y face, from behind | 0-0.796 | 0.5-0.75 | turned 180 |
-| z face, from behind | 0-0.796 | 0.75-1 | turned 180 |
+| y face, no rotation | 0-0.8 | 0-0.25 | upright |
+| z face (rot x 90) | 0-0.8 | 0.25-0.5 | upright |
+| y face, from behind | 0-0.8 | 0.5-0.75 | turned 180 |
+| z face, from behind | 0-0.8 | 0.75-1 | turned 180 |
 
   The end faces use the rest (u 0.8-1). Faces are lit, so slightly darker than `draw_quad`.
 

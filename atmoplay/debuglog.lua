@@ -287,8 +287,8 @@ local function videoReport(now)
         local player = players[1]
         local function part(p) return string.format("%.2f (%.1f)", p.sum / v.shown, p.max) end
         local due = 0
-        for _, each in ipairs(players) do due = due + math.floor(seconds * each.source.fps + 0.5) end
-        local line = string.format("%s %s: game %.0f fps (worst frame %.0f ms); %d of %d video frames; ms avg (worst): " ..
+        for _, each in ipairs(players) do due = due + math.floor(seconds * each.source.fps / each.source.per + 0.5) end
+        local line = string.format("%s %s: game %.0f fps (worst frame %.0f ms); %d of %d textures; ms avg (worst): " ..
             "read %s, write %s, load %s", loaded.name, player.source.folder and "from folder" or "from mod",
             v.frames / seconds, v.worst, v.shown, due, part(v.read), part(v.write), part(v.load))
         say(line)

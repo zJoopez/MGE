@@ -38,6 +38,7 @@ function Video.folderInfo(name)
     local info = {
         fps = tonumber(text:match("fps (%d+)")), frames = tonumber(text:match("frames (%d+)")),
         audio = text:match("audio audio%.ogg") ~= nil,
+        per = tonumber(text:match("\nper (%d+)")) or 1, -- video frames a texture
     }
     local w, h = text:match("frame (%d+) (%d+)")
     local tw, th = text:match("texture (%d+) (%d+)")
@@ -59,6 +60,7 @@ function Video.stale(block, name)
     for _, key in ipairs({ "fps", "frames", "frame", "texture" }) do
         if header:match(" " .. key .. "=([%dx]+)") ~= tostring(info[key]) then return true end
     end
+    if (header:match(" per=(%d+)") or "1") ~= tostring(info.per) then return true end
     local index = Player.index(block, 1)
     if not index then return true end
     return Player.decode(block:sub(index.first[1], index.last[1])) ~= readRoot(Video.FOLDER .. name .. "/f00001.png")
@@ -85,7 +87,7 @@ local function biggerThan(name, info, limit)
         handle:close()
     end
     if info.audio then add("audio.ogg") end
-    for i = 1, info.frames do
+    for i = 1, math.ceil(info.frames / info.per) do
         add(string.format("f%05d.png", i))
         if total > limit then return true end
     end
@@ -103,8 +105,9 @@ function Video.pack(name, limit)
         return nil, string.format("%s is too big for a mod (%d MB for all videos): convert it smaller", name,
             math.floor(Video.MAX_PACK / 1048576))
     end
-    local lines = { string.format("#atmovideo 2 name=%s fps=%d frames=%d frame=%s texture=%s", name, info.fps,
-        info.frames, info.frame, info.texture) }
+    local per = info.per > 1 and " per=" .. info.per or ""
+    local lines = { string.format("#atmovideo 2 name=%s fps=%d frames=%d%s frame=%s texture=%s", name, info.fps,
+        info.frames, per, info.frame, info.texture) }
     local function add(marker, file)
         local data = readRoot(Video.FOLDER .. name .. "/" .. file)
         if not data or data == "" then return false end
@@ -112,7 +115,7 @@ function Video.pack(name, limit)
         Video.encode(lines, data)
         return true
     end
-    for i = 1, info.frames do
+    for i = 1, math.ceil(info.frames / info.per) do
         local file = string.format("f%05d.png", i)
         if not add("#vf", file) then return nil, name .. ": " .. file .. " is missing" end
     end

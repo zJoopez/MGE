@@ -764,7 +764,7 @@ run("video timing (dev): starts, reports after 5 s of playing, stops", function(
         Runtime.command("atmoplay video")
         T.ok(Video.measure ~= nil, "measuring")
         Runtime.state.loaded = { name = "tv", video = { state = function() return "playing" end,
-            players = { { source = { fps = 15 } } } } }
+            players = { { source = { fps = 15, per = 1 } } } } }
         local hook = game.hooks["draw2d/atmoplay_video_time"]
         for _ = 1, 70 do
             Video.measure(1, 2, 3, 1)

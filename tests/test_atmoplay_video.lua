@@ -273,3 +273,66 @@ T.test("video: several videos play together, one heard, screens of one share its
     end)
 end)
 
+T.test("video: slice turns are the ones probed in game, also on a turned screen", function()
+    local Mat3, Driver, Colliders = ATMOPLAY.Mat3, ATMOPLAY.Driver, ATMOPLAY.Colliders
+    local rx, rz = Mat3.rotX(-math.rad(90)), Mat3.rotZ(math.rad(180))
+    for _, rot in ipairs({ { 0, 0, 0 }, { 20, -35, 110 } }) do
+        local frame = Colliders.frameOf(rot)
+        local screen = { rot = Driver.matrixTB(frame), size = { 6, 1, 4 } }
+        local want = { frame, Mat3.mul(frame, rx), Mat3.mul(frame, rz), Mat3.mul(frame, Mat3.mul(rz, rx)) }
+        local sides = { "6 1 4", "6 4 1", "6 1 4", "6 4 1" }
+        for strip = 1, 4 do
+            local got, size = Video.slice(screen, strip)
+            local expected = Driver.matrixTB(want[strip])
+            for _, key in ipairs({ "r0", "r1", "r2", "r4", "r5", "r6", "r8", "r9", "r10" }) do
+                T.near(got[key], expected[key], 1e-9, "strip " .. strip .. " " .. key)
+            end
+            T.eq(table.concat(size, " "), sides[strip])
+        end
+    end
+end)
+
+T.test("video: four frames a texture: one load for four, the box turned for each", function()
+    withGame(function(game)
+        local lines = { "#atmovideo 2 name=clip fps=10 frames=6 per=4 frame=4x4 texture=4x16" }
+        for _, texture in ipairs({ "one", "two" }) do
+            lines[#lines + 1] = "#vf"
+            dataLines(lines, texture)
+        end
+        lines[#lines + 1] = "#atmovideo end"
+        local video = assert(Video.new("clip", table.concat(lines, "\n")))
+        T.eq(video.source.frames, 6, "video frames, not textures")
+        local screen = { video = "clip", pos = { 0, 0, 0 }, size = { 6, 1, 4 },
+            rot = ATMOPLAY.Driver.matrixTB(ATMOPLAY.Colliders.frameOf({ 0, 0, 0 })) }
+        local sides
+        local backs = {}
+        draw_box_m = function(px, py, pz, x, y, z, _, texture)
+            if texture then
+                sides, game.texture = x .. " " .. y .. " " .. z, texture
+            else
+                backs[#backs + 1] = { px, py, pz, y }
+            end
+        end
+        video:play()
+        game.now = game.now + 0.05
+        local shown = {}
+        for _ = 1, 6 do
+            video:update()
+            video:draw({ screen })
+            shown[#shown + 1] = game.textures[game.texture] .. video.strip .. "/" .. sides
+            game.now = game.now + 0.1
+        end
+        T.eq(table.concat(shown, ", "),
+            "one1/6 1 4, one2/6 4 1, one3/6 1 4, one4/6 4 1, two1/6 1 4, two2/6 4 1")
+        T.eq(game.next, 2, "two loads for six frames")
+        T.eq(#backs, 6, "a black back each draw")
+        local back = backs[1] -- behind (+y), covering the back half and just past it
+        T.near(back[2], 0.255, 1e-9)
+        T.near(back[2] + back[4] / 2, 0.51, 1e-9)
+        T.near(back[2] - back[4] / 2, 0, 1e-9)
+        T.eq(video:update(), true, "ends after the sixth")
+        T.eq(video.strip, 1)
+        video:close()
+    end)
+end)
+

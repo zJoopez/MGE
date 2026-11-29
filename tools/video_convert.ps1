@@ -4,7 +4,8 @@
 #   .\video_convert.ps1 "C:\clip.webm" -Name tv -Height 360 -Color         full color, sharper, bigger
 #   .\video_convert.ps1 "C:\clip.webm" -Mod my.tbm                         also my-video.tbm, video inside
 # Then in MGE: Atmo list, Video tab, Add screen, pick it; Save puts it in the mod.
-# Frames are PNGs with the picture in the top left of a padded texture (a box face shows u 0-0.796, v 0-0.25).
+# A box face shows a slice of its texture (u 0-0.8, a quarter high), and turning the box picks which: each PNG
+# holds 4 video frames, the last two turned 180 as their faces show them.
 param(
     [string]$Source,
     [ValidatePattern('^[a-z0-9_-]{1,32}$')][string]$Name, # default: from the file's name
@@ -65,9 +66,10 @@ if (-not $video) { throw "no video in $source" }
 $hasAudio = [bool]($probe | Where-Object { $_ -match '^audio' })
 $size = $video.Split(',')
 
-# Widths are multiples of 4: other row sizes can crash the game's texture loading
-$width = [int][Math]::Max(4, [Math]::Round($Height * [double]$size[1] / [double]$size[2] / 4) * 4)
-$texWidth = [int][Math]::Round($width / 0.796 / 4) * 4
+# The picture must fill exactly 0.8 of the texture (anything more shows on the screen's sides), and texture widths
+# must be multiples of 4 (other row sizes can crash the game): widths in steps of 16
+$width = [int][Math]::Max(16, [Math]::Round($Height * [double]$size[1] / [double]$size[2] / 16) * 16)
+$texWidth = [int]($width / 4 * 5)
 $texHeight = $Height * 4
 
 $filters = "fps=$Fps,scale=${width}:${Height}:flags=area"
@@ -77,7 +79,12 @@ if ($Color) {
     $filters += ",format=gray"
     if ($Levels -ge 2) { $filters += ",lutyuv=y='round(val/255*$($Levels - 1))*255/$($Levels - 1)'" }
 }
-$filters += ",pad=${texWidth}:${texHeight}:0:0:black"
+# 4 frames stacked into a texture (the ones past the video's end stay black)
+$turn = "hflip=enable='gte(mod(n,4),2)',vflip=enable='gte(mod(n,4),2)'"
+# right of the picture its last column goes on, so filtering at the screen's edge mixes in no other color
+# a frame's top and bottom row black: filtering at a slice's edge mixes in the next slice's row, another frame
+$edges = "crop=${width}:$($Height - 2):0:1,pad=${width}:${Height}:0:1:black"
+$stack = "$edges,$turn,tile=1x4,pad=${texWidth}:${texHeight}:0:0:black,fillborders=right=$($texWidth - $width):mode=smear"
 $pix = if ($Color) { 'rgb24' } else { 'gray' }
 # color is mostly incompressible detail: 4 is several times faster for a few percent more; gray gains 20% at 9
 $level = if ($Color) { 4 } else { 9 }
@@ -91,17 +98,18 @@ if ($length -gt 0) {
     New-Item -ItemType Directory -Path $samples | Out-Null
     try {
         $index = 0
+        $second = (16 / $Fps).ToString([Globalization.CultureInfo]::InvariantCulture) # 4 whole textures
         foreach ($share in 0.2, 0.5, 0.8) {
             $index++
             $at = ($length * $share).ToString([Globalization.CultureInfo]::InvariantCulture)
-            & ffmpeg -v error -ss $at -t 1 -i $source -an -vf $filters -pix_fmt $pix -c:v png -compression_level $level (Join-Path $samples "s$index-%03d.png")
+            & ffmpeg -v error -ss $at -t $second -i $source -an -vf "$filters,$stack" -pix_fmt $pix -c:v png -compression_level $level (Join-Path $samples "s$index-%03d.png")
         }
         $sample = Get-ChildItem -LiteralPath $samples -File | Measure-Object Length -Average
     } finally {
         Remove-Item -LiteralPath $samples -Recurse -Force -Confirm:$false
     }
     if ($sample.Count) {
-        $mb = ($sample.Average * $length * $Fps + $(if ($hasAudio) { $length * 12000 } else { 0 })) / 1MB
+        $mb = ($sample.Average * $length * $Fps / 4 + $(if ($hasAudio) { $length * 12000 } else { 0 })) / 1MB
         Write-Host ("about {0:N0} MB" -f $mb)
         if ($mb -gt 80) {
             Write-Warning 'too big to put in a mod (MGE packs up to 80 MB): try gray, a smaller height or fewer -Fps'
@@ -118,16 +126,27 @@ $info = Join-Path $Out 'info.txt'
 if (Test-Path -LiteralPath $Out) {
     $mine = (Test-Path -LiteralPath $info) -and ((Get-Content -LiteralPath $info -TotalCount 1) -like 'atmovideo *')
     if (-not $mine -and (Get-ChildItem -LiteralPath $Out -Force)) { throw "$Out exists and isn't a converted video" }
-    Get-ChildItem -LiteralPath $Out -File | Where-Object { $_.Name -match '^(f\d{5}\.png|audio\.ogg|info\.txt)$' } |
-        Remove-Item -Confirm:$false
+    # audio.ogg goes first: the game holds it while it plays, and then nothing else is touched
+    try {
+        Get-ChildItem -LiteralPath $Out -File | Where-Object { $_.Name -match '^(f\d{5}\.png|audio\.ogg|info\.txt)$' } |
+            Sort-Object Name | Remove-Item -Confirm:$false
+    } catch {
+        throw "a file of this video is in use (the game playing its sound?): /music stop in game, then convert again"
+    }
 } else {
     New-Item -ItemType Directory -Path $Out | Out-Null
 }
 Set-Content -LiteralPath $info -Value 'atmovideo 1' -Encoding Ascii
 
 Write-Host "frames ${width}x$Height at $Fps fps ($(if ($Color) { 'color' } else { 'gray' }))..."
-& ffmpeg -v error -i $source -an -vf $filters -pix_fmt $pix -c:v png -compression_level $level -start_number 1 (Join-Path $Out 'f%05d.png')
+# the second output, a byte a video frame, counts them
+$counter = Join-Path $Out 'count.raw'
+& ffmpeg -v error -i $source -an -filter_complex "[0:v]$filters,split[a][b];[a]$stack[t];[b]scale=1:1,format=gray[c]" `
+    -map '[t]' -pix_fmt $pix -c:v png -compression_level $level -start_number 1 (Join-Path $Out 'f%05d.png') `
+    -map '[c]' -f rawvideo -pix_fmt gray $counter
 if ($LASTEXITCODE) { throw 'ffmpeg failed on the frames' }
+$total = (Get-Item -LiteralPath $counter).Length
+Remove-Item -LiteralPath $counter -Confirm:$false
 $audio = Join-Path $Out 'audio.ogg'
 if ($hasAudio) {
     & ffmpeg -v error -i $source -vn -c:a libvorbis -b:a 96k -ar 44100 $audio
@@ -135,21 +154,21 @@ if ($hasAudio) {
 }
 
 $frames = @(Get-ChildItem -LiteralPath $Out -Filter 'f*.png' | Sort-Object Name)
-if (-not $frames.Count) { throw 'no frames came out' }
-$lines = @('atmovideo 1', "fps $Fps", "frames $($frames.Count)", "frame $width $Height", "texture $texWidth $texHeight")
+if (-not $frames.Count -or $frames.Count -ne [Math]::Ceiling($total / 4)) { throw "$($frames.Count) textures for $total frames" }
+$lines = @('atmovideo 1', "fps $Fps", "frames $total", 'per 4', "frame $width $Height", "texture $texWidth $texHeight")
 if ($hasAudio) { $lines += 'audio audio.ogg' }
 Set-Content -LiteralPath $info -Value $lines -Encoding Ascii
 
 $bytes = ($frames | Measure-Object Length -Sum).Sum
 if ($hasAudio) { $bytes += (Get-Item -LiteralPath $audio).Length }
-Write-Host ("{0}: {1} frames, {2:N1} MB" -f $Out, $frames.Count, ($bytes / 1MB))
+Write-Host ("{0}: {1} frames, {2:N1} MB" -f $Out, $total, ($bytes / 1MB))
 Write-Host "In MGE: Atmo list, Video tab, Add screen, pick $Name; Save puts it in the mod."
 
 if (-not $Mod) { return }
 
 # In a mod: comment lines the game skips, kept short in case its parser has a line limit
-#   #atmovideo 2 name=.. fps=.. frames=.. frame=WxH texture=WxH
-#   #vf            next frame          #va            the audio
+#   #atmovideo 2 name=.. fps=.. frames=.. per=4 frame=WxH texture=WxH
+#   #vf            next texture        #va            the audio
 #   #v <bytes>     its data, near raw: "=" escapes NUL, LF, CR, Ctrl-Z and "=" (=0 =n =r =z ==)
 #   #atmovideo end
 $latin = [Text.Encoding]::GetEncoding(28591) # every byte of the mod survives
@@ -168,7 +187,7 @@ function Add-Data([string]$path) {
         Add-Line ('#v ' + $data.Substring($i, [Math]::Min(240, $data.Length - $i)))
     }
 }
-Add-Line "#atmovideo 2 name=$Name fps=$Fps frames=$($frames.Count) frame=${width}x$Height texture=${texWidth}x$texHeight"
+Add-Line "#atmovideo 2 name=$Name fps=$Fps frames=$total per=4 frame=${width}x$Height texture=${texWidth}x$texHeight"
 foreach ($frame in $frames) {
     Add-Line '#vf'
     Add-Data $frame.FullName

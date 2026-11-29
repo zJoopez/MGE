@@ -11,6 +11,7 @@ local Video = {
     SLOTS = 3,
     -- the face shows the image's own colors only boosted: its lit color is capped at them
     BOOST = 4,
+    BACK_GAP = 0.01, -- how far the black back stands out of the box
     ---Dev builds only (debuglog.lua's timing): ms to get a frame's data, write it, load it
     ---@type fun(readMs: number, writeMs: number, loadMs: number, frame: integer)?
     measure = nil,
@@ -26,16 +27,55 @@ function Video.decode(text)
     return (text:gsub("\r$", ""):sub(4):gsub("\r?\n#v ", ""):gsub("=(.)", UNESCAPE))
 end
 
+-- A texture holds `per` video frames (1 or 4), one a quarter of its height; a box face shows one quarter, picked by
+-- turning the box: these are applied after the screen's own rotation (strip 1: as is). 2 and 4 swap the box's y
+-- and z sides. Strips 3 and 4 are stored turned 180, as their faces show them
+local SLICE_TURNS = {
+    [2] = { { 1, 0, 0 }, { 0, 0, 1 }, { 0, -1, 0 } }, -- x -90
+    [3] = { { -1, 0, 0 }, { 0, -1, 0 }, { 0, 0, 1 } }, -- z 180
+    [4] = { { -1, 0, 0 }, { 0, 0, -1 }, { 0, -1, 0 } }, -- z 180, then x -90
+}
+
+---The rotation and box sides that put a texture's strip on a screen's front
+---@param screen { rot: table, size: number[], turned: table? } rot a MatrixTB
+---@return table rot
+---@return number[] size
+function Video.slice(screen, strip)
+    local turn = SLICE_TURNS[strip]
+    if not turn then return screen.rot, screen.size end
+    screen.turned = screen.turned or {}
+    local found = screen.turned[strip]
+    if not found then
+        local m, s = screen.rot, screen.size
+        local rows = { { m.r0, m.r1, m.r2 }, { m.r4, m.r5, m.r6 }, { m.r8, m.r9, m.r10 } }
+        local r = {}
+        for i = 1, 3 do
+            r[i] = {}
+            for j = 1, 3 do
+                r[i][j] = rows[i][1] * turn[1][j] + rows[i][2] * turn[2][j] + rows[i][3] * turn[3][j]
+            end
+        end
+        found = {
+            rot = { r0 = r[1][1], r1 = r[1][2], r2 = r[1][3], r3 = 0, r4 = r[2][1], r5 = r[2][2], r6 = r[2][3], r7 = 0,
+                r8 = r[3][1], r9 = r[3][2], r10 = r[3][3], r11 = 0, r12 = 0, r13 = 0, r14 = 0, r15 = 1 },
+            size = strip == 3 and s or { s[1], s[3], s[2] },
+        }
+        screen.turned[strip] = found
+    end
+    return found.rot, found.size
+end
+
 ---Where a block's frames and audio are (positions in `text`, which isn't copied)
 ---@param text string
 ---@param from integer where its "#atmovideo" line starts
----@return table? index first[i] / last[i] of frame i's lines, audio = { first, last }
+---@return table? index first[i] / last[i] of texture i's lines, audio = { first, last }, frames, per
 function Video.index(text, from)
     local header = text:match("^[^\r\n]*", from)
     local name, fps = header:match("name=([%w_-]+)"), tonumber(header:match("fps=(%d+)"))
     local finish = text:find("\n#atmovideo end", from, true)
     if not header:match("^#atmovideo 2 ") or not name or not fps or fps < 1 or not finish then return nil end
-    local index = { name = name, fps = fps, first = {}, last = {} }
+    local index = { name = name, fps = fps, first = {}, last = {}, per = tonumber(header:match(" per=(%d+)")) or 1,
+        frames = tonumber(header:match(" frames=(%d+)")) }
     local at = text:find("\n#v[fa]\r?\n", from)
     while at and at < finish do
         local _, marker = text:find("^\n#v[fa]\r?\n", at)
@@ -55,8 +95,10 @@ end
 ---@param read fun(first: integer, last: integer): string the indexed text's bytes
 local function blockSource(index, read)
     local first, last, audio = index.first, index.last, index.audio
+    local per = index.per
     return {
-        fps = index.fps, frames = #first,
+        -- frame(i): texture i's bytes
+        fps = index.fps, per = per, frames = per == 1 and #first or math.min(index.frames or #first * per, #first * per),
         frame = function(i) return Video.decode(read(first[i], last[i])) end,
         audio = audio and function() return Video.decode(read(audio[1], audio[2])) end or nil,
     }
@@ -91,9 +133,10 @@ local function fromFolder(name)
     local text = file:read("*a")
     file:close()
     local fps, frames = tonumber(text:match("fps (%d+)")), tonumber(text:match("frames (%d+)"))
+    local per = tonumber(text:match("\nper (%d+)")) or 1
     if not text:match("^atmovideo %d") or not fps or fps < 1 or not frames or frames < 1 then return nil end
     return {
-        fps = fps, frames = frames, folder = "custom/" .. name .. "/",
+        fps = fps, frames = frames, per = per, folder = "custom/" .. name .. "/",
         hasAudio = text:match("audio audio%.ogg") ~= nil,
     }
 end
@@ -133,9 +176,15 @@ function Video.new(name, mod)
         dir = ((NS.scriptPath .. "video/"):gsub("[^/]+/%.%./", "")) }, Player) -- the game's io.open can't do "../"
 end
 
----Loads frame i into the next slot
+---Shows video frame i: loads its texture into the next slot unless it's the one shown
 function Player:show(i)
-    if i == self.shown then return end
+    local per = self.source.per
+    local strip = (i - 1) % per + 1
+    i = math.floor((i - 1) / per) + 1 -- the texture's number from here on
+    if i == self.shown then
+        if self.loaded == i then self.strip = strip end
+        return
+    end
     self.shown = i
     local k = self.slot % Video.SLOTS + 1
     -- freed first: a path still loaded would give the old texture back
@@ -165,6 +214,7 @@ function Player:show(i)
         if other == id then self.slots[j] = nil end -- the same path again: one texture, one slot
     end
     self.slots[k], self.slot, self.texture = id, k, id
+    self.loaded, self.strip = i, strip
 end
 
 ---@return string? path for the music player
@@ -237,7 +287,16 @@ function Player:draw(screens)
     set_color(Video.BOOST, Video.BOOST, Video.BOOST, 1)
     for _, s in ipairs(screens) do
         if s.video == self.name then
-            draw_box_m(s.pos[1], s.pos[2], s.pos[3], s.size[1], s.size[2], s.size[3], s.rot, self.texture, s.noDepth)
+            local rot, size = Video.slice(s, self.strip)
+            draw_box_m(s.pos[1], s.pos[2], s.pos[3], size[1], size[2], size[3], rot, self.texture, s.noDepth)
+            if self.source.per > 1 then
+                -- the back would show other slices, out of order: black over its half
+                local m, d, gap = s.rot, s.size[2] / 4, Video.BACK_GAP
+                set_color(0, 0, 0, 1)
+                draw_box_m(s.pos[1] + m.r1 * (d + gap / 2), s.pos[2] + m.r5 * (d + gap / 2), s.pos[3] + m.r9 * (d + gap / 2),
+                    s.size[1] + gap, s.size[2] / 2 + gap, s.size[3] + gap, m, nil, s.noDepth)
+                set_color(Video.BOOST, Video.BOOST, Video.BOOST, 1)
+            end
         end
     end
     set_color(1, 1, 1, 1)
@@ -247,7 +306,7 @@ end
 function Player:close()
     self:stop()
     for _, id in pairs(self.slots) do unload_texture(id) end
-    self.slots, self.texture, self.shown = {}, nil, nil
+    self.slots, self.texture, self.shown, self.loaded = {}, nil, nil, nil
     for path in pairs(self.written) do writeFile(path, "") end
     self.written = {}
 end
