@@ -183,6 +183,18 @@ Not checked in game: `/lm` of such a mod (`mge_tests/video_load-video.tbm`).
 - **Edges** (2026-11-29): side faces showed other parts of the texture (other frames flickering along the
   edges). The picture is now a flat box (0.00001) at the front, black from 0.001 behind it (the 0.002 slab still
   showed its sides as thin lines); relies on back faces being culled. Not run in game.
+- **Texture formats** (palette probe in game, 2026-11-29; 640x352 color, 4 frames a texture, 800x1408):
+
+| Format | Load per video frame | Size per video frame |
+|---|---|---|
+| full color PNG (today) | 7.9 ms | 204 KB |
+| 256 colors PNG | 3.2 ms | 67 KB |
+| 64 colors PNG | 2.6 ms | 40 KB |
+| gray PNG | 3.2 ms | 70 KB |
+| full color / 256 colors / gray TGA | 6.4 / 2.9 / 2.1 ms | 825 / 275 / 275 KB |
+
+  256 colors (no dithering) looked alike at a 2D thumbnail's scale: the converter's color default (user), `-Colors 0`
+  for full color; it also asks for fps.
 - Next items: match-frame timing, start hitch (may be gone), "In mod" switch, 4 frames a
   texture.
 

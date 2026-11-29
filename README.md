@@ -180,8 +180,9 @@ A box in the atmo can show a video, with sound, for players running **Atmo Play*
 - Players press Play in Atmo Play's window, for all of them. Only one video is heard (**Sound** on the Video
   tab): the game's music player plays one track.
 - Size and speed: the default (192 pixels high, gray) is about 3.5 MB a minute for black and white footage.
-  Up to 360 high keeps every frame; 720 costs a lot of fps. **Color is many times bigger** (a 3.5 minute music
-  video: about 230 MB at 192 high, 1.9 GB at 720).
+  Up to 360 high keeps every frame; 720 costs a lot of fps. Color uses 256 colors a texture by default (a third
+  of full color's size, loading 2.4x faster); `-Colors 0` keeps full color. Fewer frames per second (asked, or
+  `-Fps`) shrink it and lighten playback.
 - A video mod takes up to 200 MB of video (over about 70 MB haven't been tried). The converter tells the size
   before it starts; Export leaves out what doesn't fit.
 - While MGE is open the video only shows in Preview.

@@ -1,7 +1,8 @@
 # Converts a video for an Atmo Play screen. Needs ffmpeg and ffprobe (winget install Gyan.FFmpeg).
 # Easiest: drag a video onto video_convert.cmd. From PowerShell:
 #   .\video_convert.ps1 "C:\clip.webm"                                     folder Toribash\custom\clip
-#   .\video_convert.ps1 "C:\clip.webm" -Name tv -Height 360 -Color         full color, sharper, bigger
+#   .\video_convert.ps1 "C:\clip.webm" -Name tv -Height 360 -Color         in color (256 a texture)
+#   .\video_convert.ps1 "C:\clip.webm" -Color -Colors 0 -Fps 10            full color: 3x bigger, loads 2.4x slower
 #   .\video_convert.ps1 "C:\clip.webm" -Mod my.tbm                         also my-video.tbm, video inside
 # Then in MGE: Atmo list, Video tab, Add screen, pick it; World > Export > Video mod packs it to share.
 # A box face shows a slice of its texture (u 0-0.8, a quarter high), and turning the box picks which: each PNG
@@ -12,7 +13,8 @@ param(
     [ValidateRange(36, 720)][int]$Height = 192,
     [ValidateRange(1, 30)][int]$Fps = 15,
     [ValidateRange(0, 64)][int]$Levels = 8,   # gray levels; 0 = all 256
-    [switch]$Color,                           # full color (several times bigger)
+    [switch]$Color,                           # in color (bigger than gray)
+    [ValidateRange(0, 256)][int]$Colors = 256, # with -Color: colors a texture (4 frames), 0 = full color
     [string]$Mod,                             # a .tbm to pack a copy of with the video
     [string]$Out,                             # output folder (default Toribash\custom\<Name>)
     [switch]$Ask                              # ask for what isn't given (video_convert.cmd)
@@ -42,12 +44,17 @@ if (-not $Name -and $Ask) {
 }
 if (-not $Name) { $Name = $suggested }
 if ($Ask) {
-    if (-not $PSBoundParameters.ContainsKey('Color')) { $Color = [switch]((Read-Host 'Full color? Much bigger [y/N]') -match '^\s*y') }
+    if (-not $PSBoundParameters.ContainsKey('Color')) { $Color = [switch]((Read-Host 'Color? Bigger than gray [y/N]') -match '^\s*y') }
     if (-not $PSBoundParameters.ContainsKey('Height')) {
         $typed = (Read-Host "Height in pixels, 36-720; above 360 can stutter [$Height]").Trim()
         if ($typed) { $Height = [int]$typed }
     }
+    if (-not $PSBoundParameters.ContainsKey('Fps')) {
+        $typed = (Read-Host "Frames per second, 1-30; fewer is smaller and lighter [$Fps]").Trim()
+        if ($typed) { $Fps = [int]$typed }
+    }
 }
+if ($Colors -gt 0 -and $Colors -lt 4) { throw '-Colors: 4 to 256, or 0 for full color' }
 
 if (-not $Out) {
     # the Toribash folder is above wherever this script was put in data\script
@@ -85,9 +92,16 @@ $turn = "hflip=enable='gte(mod(n,4),2)',vflip=enable='gte(mod(n,4),2)'"
 # a frame's top and bottom row black: filtering at a slice's edge mixes in the next slice's row, another frame
 $edges = "crop=${width}:$($Height - 2):0:1,pad=${width}:${Height}:0:1:black"
 $stack = "$edges,$turn,tile=1x4,pad=${texWidth}:${texHeight}:0:0:black,fillborders=right=$($texWidth - $width):mode=smear"
-$pix = if ($Color) { 'rgb24' } else { 'gray' }
+# Color: a palette of 256 for each texture (measured: a third of full color's size, loading 2.4x faster, alike to
+# look at), no dithering (it doubled the size)
+$palette = ''
+if ($Color -and $Colors -gt 0) {
+    $palette = ",split[x][y];[x]palettegen=stats_mode=single:max_colors=${Colors}:reserve_transparent=0[p];" +
+        '[y][p]paletteuse=new=1:dither=none'
+}
+$pix = if (-not $Color) { 'gray' } elseif ($palette) { 'pal8' } else { 'rgb24' }
 # color is mostly incompressible detail: 4 is several times faster for a few percent more; gray gains 20% at 9
-$level = if ($Color) { 4 } else { 9 }
+$level = if ($pix -eq 'rgb24') { 4 } else { 9 }
 
 # How big it will be, from three one-second samples (before anything is overwritten)
 $length = 0.0
@@ -102,7 +116,7 @@ if ($length -gt 0) {
         foreach ($share in 0.2, 0.5, 0.8) {
             $index++
             $at = ($length * $share).ToString([Globalization.CultureInfo]::InvariantCulture)
-            & ffmpeg -v error -ss $at -t $second -i $source -an -vf "$filters,$stack" -pix_fmt $pix -c:v png -compression_level $level (Join-Path $samples "s$index-%03d.png")
+            & ffmpeg -v error -ss $at -t $second -i $source -an -vf "$filters,$stack$palette" -pix_fmt $pix -c:v png -compression_level $level (Join-Path $samples "s$index-%03d.png")
         }
         $sample = Get-ChildItem -LiteralPath $samples -File | Measure-Object Length -Average
     } finally {
@@ -138,10 +152,11 @@ if (Test-Path -LiteralPath $Out) {
 }
 Set-Content -LiteralPath $info -Value 'atmovideo 1' -Encoding Ascii
 
-Write-Host "frames ${width}x$Height at $Fps fps ($(if ($Color) { 'color' } else { 'gray' }))..."
+$kind = if (-not $Color) { 'gray' } elseif ($palette) { "$Colors colors" } else { 'full color' }
+Write-Host "frames ${width}x$Height at $Fps fps ($kind)..."
 # the second output, a byte a video frame, counts them
 $counter = Join-Path $Out 'count.raw'
-& ffmpeg -v error -i $source -an -filter_complex "[0:v]$filters,split[a][b];[a]$stack[t];[b]scale=1:1,format=gray[c]" `
+& ffmpeg -v error -i $source -an -filter_complex "[0:v]$filters,split[a][b];[a]$stack$palette[t];[b]scale=1:1,format=gray[c]" `
     -map '[t]' -pix_fmt $pix -c:v png -compression_level $level -start_number 1 (Join-Path $Out 'f%05d.png') `
     -map '[c]' -f rawvideo -pix_fmt gray $counter
 if ($LASTEXITCODE) { throw 'ffmpeg failed on the frames' }
