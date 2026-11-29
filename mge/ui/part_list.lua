@@ -1,11 +1,11 @@
 -- The Players list (docs/body-parts-plan.md): a map of the classic tori seen from behind (its left on the left),
--- every body part a clickable shape (the Joints and Link tabs: the joints, bodies faint; bodies while the Link row picks),
+-- every body part a clickable shape (the Joints tab: the joints, bodies faint; bodies while its Link row picks),
 -- and a player switch. The tab
 -- decides what acts on what: Player
--- (whole players: switch, world clicks, keys, gizmo), Parts / Advanced / Joints / Link (parts and joints; Shift adds,
+-- (whole players: switch, world clicks, keys, gizmo), Parts / Joints (parts and joints; Shift adds,
 -- selections can span players). The map keeps the classic proportions whatever the mod's layout: a picker
--- (custom layouts like a car body overlap too much to click). A mod's extra limbs (5.78+) are a grid of boxes
--- beside it (Joints and Link tabs: the extra joints). Mirror: edits also change the l_ / r_ twins
+-- (custom layouts like a car body overlap too much to click). A mod's extra limbs (5.78+) are a list of names
+-- beside it (Joints tab: the extra joints). Mirror: edits also change the l_ / r_ twins
 
 local PartList = {
     mirror = true, -- Mirror on the action bar (config.cfg: partsMirror)
@@ -33,10 +33,25 @@ local function key(player, name, kind)
     return player .. (kind == "joint" and ":j:" or ":") .. name
 end
 
----@return boolean the Joints or Link tab: the map, grid, world clicks and Ctrl + A take joints
+---@return boolean the Joints tab: the map, extras list, world clicks and Ctrl + A take joints
 function PartList.jointTabs()
-    local tab = Main.activeTabs.players
-    return tab == "partsJoints" or tab == "partsLink"
+    return Main.activeTabs.players == "partsJoints"
+end
+
+-- the open group of the Parts and Joints pages, "" all closed (ui/editor_parts.lua)
+PartList.openGroup = { parts = "transform", partsJoints = "place" }
+
+---A group header clicked: opens it (closing the others), or closes the open one
+---@param tab "parts"|"partsJoints"
+---@param id string
+function PartList.toggleGroup(tab, id)
+    PartList.openGroup[tab] = PartList.openGroup[tab] ~= id and id or ""
+    if PartList.linkPick then
+        PartList.linkPick = nil
+        Main.updateWindow() -- the map goes back to joints
+    else
+        MGE.EditorRows.refreshBlocks({ tab })
+    end
 end
 
 ---Sort key: the game's index, extra limbs after the classic parts
@@ -98,7 +113,7 @@ end
 ---@param name string
 ---@param additive boolean?
 ---@param kind "body"|"joint"? default body
----@param keepList boolean? the list stays (the extras grid restyles itself and keeps its scroll)
+---@param keepList boolean? the list stays (the extras list follows the selection itself and keeps its scroll)
 function PartList.select(player, name, additive, kind, keepList)
     name = name:lower()
     local k = key(player, name, kind)
@@ -413,7 +428,7 @@ function PartList.deleteSelected()
         (#more > 8 and (" +" .. (#more - 8) .. " more") or "") .. "\nDelete?", run)
 end
 
----The Name row: renames the one selected extra part (its connect mentions too)
+---The extras list's pencil: renames an extra part (its connect mentions too)
 ---@param part SelectedPart
 function PartList.renamePrompt(part)
     if MGE.overlayOpen and MGE.overlayOpen() then return end
@@ -452,10 +467,10 @@ end
 ---@field b string?
 ---@field now string[]? the joint's link when the draft started
 
--- the Link tab's Link row: a draft of the one selected joint's two bodies; nothing changes until Update. A
+-- the Joints page's Link row: a draft of the one selected joint's two bodies; nothing changes until Update. A
 -- re-wired classic joint can also go straight back to its classic bodies (Classic)
 PartList.linkDraft = nil ---@type LinkDraft?
--- "a" / "b": the next map, extras grid or world click on a body picks it into the draft
+-- "a" / "b": the next map, extras list or world click on a body picks it into the draft
 PartList.linkPick = nil ---@type "a"|"b"|nil
 -- Align: true puts joints on the bodies' surfaces, false on their centers
 PartList.alignEdge = true
@@ -486,19 +501,20 @@ function PartList.linkKind(d)
     return (now and not BodyParts.isHomeLink(d.joint, now[1], now[2])) and "rewired" or "classic"
 end
 
----@return boolean a body click goes to the Link draft (Link tab, Pick on)
+---@return boolean a body click goes to the Link draft (the Link row shown, Pick on)
 function PartList.picking()
-    return PartList.linkPick ~= nil and PartList.linkDraft ~= nil and Main.activeTabs.players == "partsLink"
+    return PartList.linkPick ~= nil and PartList.linkDraft ~= nil and PartList.jointTabs()
+        and PartList.openGroup.partsJoints == "place"
 end
 
----What the map and the extras grid show and click: bodies on the part tabs and while picking, else joints
+---What the map and the extras list show and click: bodies on the part tabs and while picking, else joints
 ---@return "body"|"joint"
 function PartList.mapKind()
     if PartList.jointTabs() and not PartList.picking() then return "joint" end
     return "body"
 end
 
----Lit on the map / grid: the selection, or the draft's two bodies while picking
+---Lit on the map / extras list: the selection, or the draft's two bodies while picking
 ---@return boolean
 local function isLit(player, name, kind)
     if PartList.picking() and kind == "body" then
@@ -508,7 +524,7 @@ local function isLit(player, name, kind)
     return Main.selectedParts[key(player, name, kind)] == true
 end
 
----Pick a side on (again: off); the map and grid switch to bodies
+---Pick a side on (again: off); the map and extras list switch to bodies
 ---@param side "a"|"b"
 function PartList.toggleLinkPick(side)
     local d = PartList.linkDraftFor()
@@ -599,7 +615,7 @@ function PartList.updateLink()
     Main.updateWindow()
 end
 
----Align (Link tab): the selected joints' pos on the line between their two bodies, at its start, center or
+---Align (Joints page): the selected joints' pos on the line between their two bodies, at its start, center or
 ---end (PartList.alignEdge: the bodies' surfaces, else their centers). Mirror: twins by their own bodies
 ---@param where "start"|"center"|"end"
 function PartList.alignSelected(where)
@@ -922,47 +938,46 @@ local function buildActions(playerTab)
         "Classic parts stay (Reset).")
 end
 
----Squares per row of the extras grid: about a list row wide each
----@param width number
----@return integer
-local function extraColumns(width)
-    local cell = MGE.ScrollList.rowHeight + Widgets.GAP
-    return math.max(math.floor((width - MGE.ScrollList.scrollBarWidth) / cell), 1)
-end
-
----The shown fighter's extra limbs (5.78+) of a kind as small numbered squares (the map only has the classic
----tori), file order; the name on hover. A click selects like the map (Shift adds), selected squares lit. Clicks
----restyle in place, so the grid keeps its scroll
+---The shown fighter's extra limbs (5.78+) of a kind beside the map (the map only has the classic tori), one a row in
+---file order: the name selects like the map (Shift adds), lit when selected, hover shows what it hangs from /
+---connects; the pencil renames it. The lighting follows the selection every frame, so a click keeps the scroll
 ---@param side UIElement
 ---@param rect { x: number, y: number, w: number, h: number }
 ---@param player integer
 ---@param kind "body"|"joint"
 ---@param names string[]
 ---@param section BodySection the player's, for the hover text
-local function buildExtraGrid(side, rect, player, kind, names, section)
-    local number = {}
-    for i, name in ipairs(names) do number[name] = i end
-    MGE.ObjSelector.grid(side, rect, names, {
-        columns = extraColumns(rect.w),
-        label = function(name) return tostring(number[name]) end,
-        isSelected = function(name) return isLit(player, name, kind) end,
-        onClick = function(name, additive)
+local function buildExtraList(side, rect, player, kind, names, section)
+    ---@return string?
+    local function linkText(name)
+        if kind == "body" then
+            local pivot = BodyParts.pivot(section, name)
+            local l = pivot and BodyParts.linkOf(nil, pivot, section)
+            return l and ("hangs from " .. l[1] .. " by " .. pivot) or nil
+        end
+        local l = BodyParts.linkOf(nil, name, section)
+        return l and ("connects " .. l[1] .. " > " .. l[2]) or nil
+    end
+    MGE.ScrollList.create(side, rect, names, function(row, name)
+        local gap = Widgets.GAP
+        local h = row.size.h - gap
+        local nameW = row.size.w - h - gap * 3
+        local cell = Widgets.button(row, { x = gap, y = gap / 2, w = nameW, h = h }, name, function()
             if PartList.picking() then return PartList.offerLink(player, name) end
-            PartList.select(player, name, additive, kind, true)
-        end,
-        popup = function(name)
-            local link
-            if kind == "body" then
-                local pivot = BodyParts.pivot(section, name)
-                local l = pivot and BodyParts.linkOf(nil, pivot, section)
-                link = l and ("hangs from " .. l[1] .. " by " .. pivot)
-            else
-                local l = BodyParts.linkOf(nil, name, section)
-                link = l and ("connects " .. l[1] .. " > " .. l[2])
-            end
-            return number[name] .. ": " .. name .. (link and ("\n" .. link) or "")
-        end,
-    })
+            PartList.select(player, name, get_keyboard_shift() ~= 0, kind, true)
+        end, Widgets.TEXT_SCALE_SMALL, Widgets.PANEL_STYLE)
+        -- on the row, drawn before the button (which draws its text): however the selection changed
+        row:addCustomDisplay(false, function()
+            cell.bgColor = isLit(player, name, kind) and Widgets.ACTIVE_COLOR or Widgets.PANEL_STYLE.bg
+        end)
+        local link = linkText(name)
+        if link then Widgets.popupBelow(cell, link) end
+        local edit = Widgets.iconButton(row, { x = gap * 2 + nameW, y = gap / 2, w = h, h = h },
+            "../textures/menu/general/buttons/edit.tga", function()
+                PartList.renamePrompt({ player = player, name = name, kind = kind })
+            end, Widgets.PANEL_STYLE)
+        Widgets.popupBelow(edit, "Rename " .. name)
+    end, nil, nil, true)
 end
 
 ---The Players list: the player switch as a top row (like other lists' pager), the map below it; beside the map
@@ -989,7 +1004,7 @@ function PartList.create(view)
         side:addAdaptedText(playerSummary(), nil, nil, Widgets.FONT, LEFT, Widgets.TEXT_SCALE_SMALL, nil, nil)
         return
     end
-    -- part tabs: the shown fighter's extra limbs of the tab's kind as squares, the counts at the bottom
+    -- part tabs: the shown fighter's extra limbs of the tab's kind as a list, the counts at the bottom
     local kind = PartList.mapKind()
     local section = ModData.parsed and BodyParts.section(ModData.parsed, Main.selectedPlayer) or nil
     if not section then return end
@@ -998,9 +1013,8 @@ function PartList.create(view)
     local countsH = counts ~= "" and Widgets.px(14) or 0 -- a small line, under the list's text size
     if #extras > 0 then
         local rowH = MGE.ScrollList.rowHeight
-        local rows = math.ceil(#extras / extraColumns(side.size.w))
         local room = math.max(rowH, math.floor((side.size.h - countsH) / rowH) * rowH)
-        buildExtraGrid(side, { x = 0, y = 0, w = side.size.w, h = math.min(rows * rowH, room) }, Main.selectedPlayer,
+        buildExtraList(side, { x = 0, y = 0, w = side.size.w, h = math.min(#extras * rowH, room) }, Main.selectedPlayer,
             kind, extras, section)
     end
     if countsH > 0 then

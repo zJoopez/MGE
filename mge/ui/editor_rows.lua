@@ -409,6 +409,26 @@ local function setHighlighted(btn, on)
     end
 end
 
+---A collapsible group's header across the panel, lit when open ("-"), else "+"
+---@param parent UIElement
+---@param label string
+---@param open boolean
+---@param onClick fun()
+---@return UIElement button
+function Rows.createHeaderRow(parent, label, open, onClick)
+    local row = parent:addChild({
+        pos = { 0, totalHeight },
+        size = { parent.size.w, MGE.Widgets.ROW_H },
+        interactive = true,
+    }, true)
+    local inset = Widgets.INSET
+    local btn = Widgets.button(row, { x = inset, y = inset, w = row.size.w - inset * 2, h = row.size.h - inset * 2 },
+        (open and "- " or "+ ") .. label, onClick, Widgets.TEXT_SCALE, Widgets.PANEL_STYLE)
+    setHighlighted(btn, open)
+    updateContentHeight(row.size.h)
+    return btn
+end
+
 ---Holder for a row's buttons, lined up with the number fields
 ---@return UIElement
 local function buttonHolder(row, contentX, contentW)

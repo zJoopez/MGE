@@ -79,7 +79,8 @@ BodyParts.DEFAULTS = {
 local BODY_POINT_HIT = { head = 100, breast = 70, chest = 50, stomach = 50, groin = 90, r_pecs = 15, l_pecs = 15,
     r_butt = 15, l_butt = 15, r_hand = 0, l_hand = 0, r_foot = 0, l_foot = 0 } -- the others 20
 BodyParts.JOINT_NUMBER_DEFAULTS = {
-    dm_threshold = -1, frac_threshold = -1, friction = 0.3, bounce = 0.1, hardness = 1,
+    dm_threshold = -1, frac_threshold = -1, friction = 0.3, bounce = 0.1, hardness = 1, trig_score = 0,
+    trig_score_once = 0,
     point_hit = { r_elbow = 0, l_elbow = 0, r_knee = 0, l_knee = 0, r_ankle = 10, l_ankle = 10, default = 40 },
     point_dm = { neck = 15000, r_wrist = 2000, l_wrist = 2000, default = 5000 },
 }
@@ -140,7 +141,8 @@ function BodyParts.transformJoints(section, names, fn, mirrorX)
 end
 
 -- single-number body lines and their classic values (modmaker.tbm: every body the same, hands flag 1)
-BodyParts.NUMBER_DEFAULTS = { density = 0.25, friction = 0.3, bounce = 0.1, hardness = 1, flag = 0 }
+BodyParts.NUMBER_DEFAULTS = { density = 0.25, friction = 0.3, bounce = 0.1, hardness = 1, flag = 0, trig_score = 0,
+    trig_score_once = 0 }
 local FLAG_DEFAULTS = { r_hand = 1, l_hand = 1 }
 
 ---A body's single-number line, else the classic value

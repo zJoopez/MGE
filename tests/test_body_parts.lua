@@ -769,6 +769,7 @@ T.test("body parts: classic scoring defaults as the game writes them; extras hav
     T.eq(BodyParts.jointNumber(section, "r_wrist", "point_dm"), 2000, "wrists 2000")
     T.eq(BodyParts.jointNumber(section, "l_knee", "point_hit"), 0, "knees 0")
     T.eq(BodyParts.jointNumber(section, "abs", "dm_threshold"), -1, "dm_threshold -1")
+    T.eq(BodyParts.jointNumber(section, "abs", "trig_score_once"), 0, "no trigger score")
     T.eq(BodyParts.jointNumber(section, "abs", "radius"), 0.14, "the classic layout's numbers still")
     T.eq(BodyParts.jointNumber(section, "claw_j", "friction"), nil, "an extra joint without the line")
 end)

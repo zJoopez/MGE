@@ -273,12 +273,11 @@ local TAB_SETS = {
     atmo = OBJECT_TABS, -- the same panels, on atmo objects' lines
     -- Player: whole players; the others: body parts and joints (Main.partsShown)
     players = { { id = "player", label = "Player" }, { id = "parts", label = "Parts" },
-        { id = "partsAdvanced", label = "Advanced" }, { id = "partsJoints", label = "Joints" },
-        { id = "partsLink", label = "Link" } },
+        { id = "partsJoints", label = "Joints" } },
     misc = { { id = "misc", label = "Core" } },
     joints = { { id = "jointLink", label = "Link" }, { id = "joint", label = "Properties" } },
 }
--- tabs as wide as the objects' ones, so rows line up; a list with more tabs shares the row
+-- tabs as wide as the objects' ones, so rows line up
 local TAB_SLOTS = #TAB_SETS.objects
 local tabW = (tabRow.size.w - TAB_GAP * (TAB_SLOTS - 1)) / TAB_SLOTS
 ---@type table<string, UIElement> tab rows by list
@@ -290,7 +289,7 @@ local tabList = {}
 for list, tabs in pairs(TAB_SETS) do
     tabRows[list] = tabRow:addChild({
         pos = { 0, 0 },
-        size = { #tabs > TAB_SLOTS and tabRow.size.w or (#tabs * tabW + (#tabs - 1) * TAB_GAP), tabRow.size.h },
+        size = { #tabs * tabW + (#tabs - 1) * TAB_GAP, tabRow.size.h },
     })
     local items = {}
     for i, tab in ipairs(tabs) do
