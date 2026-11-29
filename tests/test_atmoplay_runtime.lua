@@ -651,7 +651,7 @@ run("video: a mod with a screen and video opens a player, draws, plays from the 
     for _, line in ipairs({ "env_obj screen", "shape box", "pos 0 6 3", "sides 6.4 0.2 4.8", "video clip" }) do
         lines[#lines + 1] = Format.ATMO_PREFIX .. line
     end
-    for _, line in ipairs({ "#atmovideo 2 name=clip fps=10 frames=1", "#vf", "#v abc", "#va", "#v def", "#atmovideo end" }) do
+    for _, line in ipairs({ "#atmovideo 2 name=clip fps=10 frames=1 per=4 x", "#vf", "#v abc", "#va", "#v def", "#atmovideo end" }) do
         lines[#lines + 1] = line
     end
     game.files["../data/mod/tv.tbm"] = table.concat(lines, "\n")
@@ -669,7 +669,9 @@ run("video: a mod with a screen and video opens a player, draws, plays from the 
     unload_texture = function() loaded = loaded - 1 end
     run_cmd = function(c) commands[#commands + 1] = c end
     set_color = function() end
-    draw_box_m = function() drawn = drawn + 1 end
+    draw_box_m = function(_, _, _, _, _, _, _, texture)
+        if texture then drawn = drawn + 1 end -- not the black backs
+    end
     local ok, err = pcall(function()
         local Runtime = startRuntime()
         T.eq(Runtime.videoState(), nil)
@@ -691,13 +693,13 @@ run("video: a mod with a screen and video opens a player, draws, plays from the 
     assert(ok, err)
 end)
 
-run("video: left in the mod file, read a frame at a time; reread only when the file changes", function(game)
+run("video: left in the mod file, never read whole; loaded again only when the file changes", function(game)
     local Format = ATMOPLAY.Format
     local head = table.concat({ "env_obj 1", "    flag 8", "", Format.headerLine({ mode = Format.DRAW_MODE }),
         "#@ env_obj screen", "#@ shape box", "#@ pos 0 6 3", "#@ sides 6.4 0.2 4.8", "#@ video clip",
         "#@ env_obj second", "#@ shape box", "#@ pos 3 6 3", "#@ video two" }, "\r\n") .. "\r\n"
-    local block = "#atmovideo 2 name=clip fps=10 frames=1\r\n#vf\r\n#v abc\r\n#atmovideo end\r\n"
-    block = block .. "#atmovideo 2 name=two fps=10 frames=1\r\n#vf\r\n#v xyz\r\n#atmovideo end\r\n"
+    local block = "#atmovideo 2 name=clip fps=10 frames=1 per=4 x\r\n#vf\r\n#v abc\r\n#atmovideo end\r\n"
+    block = block .. "#atmovideo 2 name=two fps=10 frames=1 per=4 x\r\n#vf\r\n#v xyz\r\n#atmovideo end\r\n"
     local text = head .. block
     game.files["../data/mod/tv.tbm"] = text
 
@@ -733,7 +735,7 @@ run("video: left in the mod file, read a frame at a time; reread only when the f
     local ok, err = pcall(function()
         local Runtime = startRuntime()
         game.lm("tv.tbm")
-        T.eq(reads, 1, "read whole once")
+        T.eq(reads, 0, "never read whole")
         T.eq(Runtime.state.modRaw, nil, "not kept")
         local loaded = Runtime.state.loaded
         game.fire("draw3d")
@@ -743,11 +745,11 @@ run("video: left in the mod file, read a frame at a time; reread only when the f
         T.eq(frames["clip_1.png"], "abc", "the frame read from the file")
         T.eq(frames["two_1.png"], "xyz", "the second video's")
         game.lm("tv.tbm")
-        T.eq(reads, 1, "unchanged: not read again")
+        T.eq(reads, 0)
         T.ok(Runtime.state.loaded == loaded)
         text = head:gsub("pos 0 6 3", "pos 0 7 3") .. block -- same size
         game.lm("tv.tbm")
-        T.eq(reads, 2, "a changed screen is read again")
+        T.eq(reads, 0)
         T.ok(Runtime.state.loaded ~= loaded)
     end)
     io.open = realOpen

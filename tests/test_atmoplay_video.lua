@@ -15,7 +15,7 @@ local FRAMES = { "first\0\255\26=", "second\r\n#vf\r\n!", "third\n#atmovideo end
 local AUDIO = "OggS audio bytes"
 
 local function block(eol)
-    local lines = { "#atmovideo 2 name=clip fps=10 frames=3 frame=4x4 texture=4x16" }
+    local lines = { "#atmovideo 2 name=clip fps=40 frames=12 per=4 frame=4x4 texture=4x16" }
     local function data(bytes) dataLines(lines, bytes) end
     for _, frame in ipairs(FRAMES) do
         lines[#lines + 1] = "#vf"
@@ -63,6 +63,7 @@ local function withGame(fn)
     run_cmd = function(c) game.commands[#game.commands + 1] = c end
     set_color = function() end
     draw_box_m = function(...)
+        if not select(8, ...) then return end -- the black back
         game.drawn = game.drawn + 1
         game.texture = select(8, ...)
     end
@@ -88,6 +89,7 @@ T.test("video: every byte value survives the lines, LF and CRLF", function()
         T.eq(Video.decode(table.concat(lines, eol) .. (eol == "\r\n" and "\r" or "")), data)
     end
     T.eq(Video.index("#atmovideo 1 name=old fps=10\n#vf\n#v YWJj\n#atmovideo end", 1), nil, "the old format")
+    T.eq(Video.index("#atmovideo 2 name=old fps=10 frames=1 x\n#vf\n#v a\n#atmovideo end", 1), nil, "unpacked")
 end)
 
 T.test("video: the block comes out of the mod's text, LF and CRLF", function()
@@ -113,8 +115,9 @@ end)
 T.test("video: plays the mod's frames in real time, pauses, ends, cleans up", function()
     withGame(function(game)
         local video = assert(Video.new("clip", block("\r\n")))
-        local screens = { { video = "clip", pos = { 0, 0, 0 }, size = { 1, 1, 1 } },
-            { video = "other", pos = { 0, 0, 0 }, size = { 1, 1, 1 } } }
+        local rot = ATMOPLAY.Driver.matrixTB(ATMOPLAY.Colliders.frameOf({ 0, 0, 0 }))
+        local screens = { { video = "clip", pos = { 0, 0, 0 }, size = { 1, 1, 1 }, rot = rot },
+            { video = "other", pos = { 0, 0, 0 }, size = { 1, 1, 1 }, rot = rot } }
         local function frame()
             video:update()
             video:draw(screens)
@@ -157,21 +160,24 @@ end)
 
 T.test("video: a folder in custom/ when the mod has none; bad names refused", function()
     withGame(function(game)
-        game.files["custom/clip/info.txt"] = "atmovideo 1\r\nfps 10\r\nframes 2\r\naudio audio.ogg\r\n"
+        game.files["custom/clip/info.txt"] = "atmovideo 1\r\nfps 40\r\nframes 8\r\nper 4\r\naudio audio.ogg\r\n"
         local video = assert(Video.new("clip", nil))
         video:update()
         T.eq(game.loaded[video.texture], "../../custom/clip/f00001.png")
         video:play()
         T.eq(game.commands[1], "music play custom/clip/audio.ogg")
-        for _ = 1, 8 do -- the same two paths over and over
+        for _ = 1, 8 do -- the same two textures over and over (four frames each)
             video:show(1)
-            video:show(2)
+            video:show(5)
             T.eq(game.loaded[video.texture], "../../custom/clip/f00002.png", "shown texture freed")
         end
         video:close()
         T.eq(held(game), 0)
         assert(not Video.new("../x", nil))
         assert(not Video.new("missing", nil))
+        game.files["custom/old/info.txt"] = "atmovideo 1\nfps 10\nframes 2\n"
+        local none, err = Video.new("old", nil)
+        T.ok(not none and err:find("convert it again", 1, true) ~= nil, tostring(err))
     end)
 end)
 
@@ -247,7 +253,8 @@ T.test("video: several videos play together, one heard, screens of one share its
         T.eq(set:loop(), nil, "they differ")
         local drawn = {}
         for i, s in ipairs(screens) do
-            drawn[i] = { video = s.video, pos = { 0, 0, 0 }, size = { 1, 1, 1 } }
+            drawn[i] = { video = s.video, pos = { 0, 0, 0 }, size = { 1, 1, 1 },
+                rot = ATMOPLAY.Driver.matrixTB(ATMOPLAY.Colliders.frameOf({ 0, 0, 0 })) }
         end
         set:play()
         T.eq(table.concat(game.commands, "|"), "music play data/script/ap/video/two.ogg", "one sound")
@@ -324,13 +331,12 @@ T.test("video: four frames a texture: one load for four, the box turned for each
             game.now = game.now + 0.1
         end
         T.eq(table.concat(shown, ", "),
-            "one1/6 1 4, one2/6 4 1, one3/6 1 4, one4/6 4 1, two1/6 1 4, two2/6 4 1")
+            "one1/6 1e-005 4, one2/6 4 1e-005, one3/6 1e-005 4, one4/6 4 1e-005, two1/6 1e-005 4, two2/6 4 1e-005")
         T.eq(game.next, 2, "two loads for six frames")
-        T.eq(#backs, 6, "a black back each draw")
-        local back = backs[1] -- behind (+y), covering the back half and just past it
-        T.near(back[2], 0.255, 1e-9)
-        T.near(back[2] + back[4] / 2, 0.51, 1e-9)
-        T.near(back[2] - back[4] / 2, 0, 1e-9)
+        T.eq(#backs, 6, "a black body each draw")
+        local back = backs[1] -- the rest of the box (1 deep), behind the picture's slab at the front (-y)
+        T.near(back[2] - back[4] / 2, -0.499, 1e-9)
+        T.near(back[2] + back[4] / 2, 0.5, 1e-9)
         T.eq(video:update(), true, "ends after the sixth")
         T.eq(video.strip, 1)
         video:close()
@@ -388,5 +394,100 @@ T.test("video: unseen videos load nothing; one load a drawn frame, in turns", fu
         set:close()
         T.eq(held(game), 0)
     end)
+end)
+
+T.test("video: videos yield while the game is slow, their own loading not counted", function()
+    withGame(function(game)
+        local video = Video
+        local lines = { "#atmovideo 2 name=clip fps=40 frames=1600 per=4 x" }
+        for i = 1, 400 do
+            lines[#lines + 1] = "#vf"
+            dataLines(lines, "f" .. i)
+        end
+        lines[#lines + 1] = "#atmovideo end"
+        local set = assert(video.newSet({ { video = "clip" } }, { clip = table.concat(lines, "\n") }))
+        local load, heavy = load_texture, 0
+        load_texture = function(path)
+            game.now = game.now + heavy
+            return load(path)
+        end
+        set:play()
+        ---Runs `seconds` of frames, `frame` s of game each: textures loaded
+        local function run(frame, seconds)
+            local before, till = game.next, game.now + seconds
+            while game.now < till do
+                set:update()
+                game.now = game.now + frame
+            end
+            return game.next - before
+        end
+        T.ok(run(0.01, 3) >= 28, "every frame at 100 fps")
+        T.ok(not set.slow)
+        heavy = 0.03
+        run(0.01, 3)
+        T.ok(not set.slow, "the video's own loading doesn't count")
+        heavy = 0
+        run(1 / 60, 2)
+        T.ok(not set.slow, "a 60 fps cap isn't slow")
+        run(1 / 30, 3)
+        T.ok(set.slow, "30 fps is")
+        local loads = run(1 / 30, 4)
+        T.ok(loads >= 6 and loads <= 9, "about two a second: " .. loads)
+        T.eq(set.players[1].state, "playing")
+        run(0.01, 3)
+        T.ok(not set.slow, "recovers")
+        T.ok(run(0.01, 2) >= 18)
+        set:close()
+        local saved, cap = rawget(_G, "get_option"), 0
+        get_option = function() return cap end
+        local ok, err = pcall(function()
+            set = assert(video.newSet({ { video = "clip" } }, { clip = table.concat(lines, "\n") }))
+            set:play()
+            run(0.01, 2)
+            cap = 30 -- toggled while it plays: the game's speed at it isn't slow
+            run(1 / 30, 4)
+            T.ok(not set.slow, "at the new cap")
+            run(1 / 29, 3)
+            T.ok(not set.slow, "a little under it neither")
+            run(1 / 20, 3)
+            T.ok(set.slow, "well under it")
+            cap = 60
+            run(1 / 59, 4)
+            T.ok(not set.slow, "at a 60 cap")
+        end)
+        get_option = saved
+        assert(ok, err)
+        set:close()
+    end)
+end)
+
+T.test("video: blocks found a chunk at a time, whatever the chunk splits", function()
+    local mod = "env_obj 1\r\n#@ env_obj screen\r\n" .. block("\r\n") .. "between\r\n"
+        .. block("\n"):gsub("name=clip", "name=two") .. "after\r\n#atmovideo 2 name=cut x\r\n#vf\r\n#v a\r\n"
+    local read, size = Format.reader(mod)
+    local whole = Format.scanVideos(read, size)
+    T.eq(#whole, 3)
+    T.eq(whole[1].name .. " " .. whole[2].name .. " " .. whole[3].name, "clip two cut")
+    T.eq(whole[3].to, nil, "cut short")
+    T.eq(Format.withoutVideos(read, size, whole), "env_obj 1\r\n#@ env_obj screen\r\nbetween\r\nafter\r\n")
+    local function describe(videos)
+        local out = {}
+        for _, v in ipairs(videos) do
+            out[#out + 1] = v.from .. "-" .. tostring(v.to)
+            local index = v.index
+            if index then
+                for i = 1, #index.first do
+                    out[#out + 1] = Video.decode(mod:sub(index.first[i], index.last[i]))
+                end
+                out[#out + 1] = Video.decode(mod:sub(index.audio[1], index.audio[2]))
+            end
+        end
+        return table.concat(out, "|")
+    end
+    local want = describe(whole)
+    T.ok(want:find(FRAMES[1], 1, true) ~= nil and want:find(AUDIO, 1, true) ~= nil)
+    for _, chunk in ipairs({ 1, 2, 3, 5, 7, 16, 33, 100, 257 }) do
+        T.eq(describe(Format.scanVideos(read, size, chunk)), want, "chunk " .. chunk)
+    end
 end)
 

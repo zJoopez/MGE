@@ -168,14 +168,15 @@ local function buildPlayableRow(holder)
         "Default: atmo only drawn, objects come back.")
 end
 
----Export row: copies for players without Atmo Play (an .atmo, and the mod without its atmo)
+---Export row: an .atmo, the mod without its atmo (both for players without Atmo Play), and the mod with its videos
 ---@param holder UIElement
 local function buildExportRow(holder)
     Rows.begin()
     createToggleButtonRow("Export", holder, {
         { label = "Atmo", active = false, onClick = function() MGE.AtmoLayer.exportAtmo() end },
         { label = "Mod", active = false, onClick = function() MGE.exportCleanMod() end },
-    }, "Copies without Atmo Play, named exp_<name>.\nAtmo: an .atmo file. Mod: the mod without it.")
+        { label = "Video mod", active = false, onClick = function() MGE.exportVideoMod() end },
+    }, "Copies named exp_<name>. Atmo: an .atmo file.\nMod: without the atmo. Video mod: the videos\npacked in, to share.")
 end
 
 ---Mod row: Reset all

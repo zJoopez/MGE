@@ -264,14 +264,15 @@ T.test("a saved mod keeps its source's video block: LF, read from the file", fun
     local folder = MGE.modFolder
     MGE.modFolder = ""
     T.files["tv.tbm"] = ("env_obj 1\n    pos 0 0 0\n" .. block .. "\n"):gsub("\n", "\r\n")
-    local kept = Atmo.videoBlocks("tv.tbm")
+    local kept = Atmo.videos("tv.tbm")
     T.files["plain.tbm"] = "env_obj 1"
-    local none, missing = Atmo.videoBlocks("plain.tbm"), Atmo.videoBlocks(nil)
+    local none, missing = Atmo.videos("plain.tbm"), Atmo.videos(nil)
     MGE.modFolder = folder
     T.eq(#kept, 1)
-    T.eq(kept[1].name .. "\n" .. kept[1].block, "clip\n" .. block)
+    local function bytes(v) return (v.read(v.from, v.size):gsub("\r", "")) end
+    T.eq(kept[1].name .. "\n" .. bytes(kept[1]), "clip\n" .. block .. "\n")
     T.eq(#none + #missing, 0)
-    local _, again = Format.extractVideos("env_obj 1\n" .. kept[1].block .. "\n")
+    local _, again = Format.extractVideos("env_obj 1\n" .. bytes(kept[1]))
     T.eq(again[1], block .. "\n")
 end)
 

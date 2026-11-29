@@ -166,8 +166,23 @@ Not checked in game: `/lm` of such a mod (`mge_tests/video_load-video.tbm`).
 - **Costs with several videos** (in game 2026-11-29: fps rises with screens unseen): a video with no screen seen from its front
   and on screen loads nothing (time and sound go on; Atmo Play only, not MGE's preview); at most one video loads
   per drawn frame, turns going round.
-- Next (user): yield video frames when the game is slow; 256-color mode (measured: 640x352 color 3.5 min 640 MB
+- **Yield** (user: 60 fps; built 2026-11-29, not run in game): a smoothed game frame without the videos' loading
+  over 1/57 s (back under 1/59, so a 60 cap isn't slow; an `fpscap` of 60 or less is measured against itself, re-read every second: read once,
+  a cap toggled later made a slideshow) -> each video loads at most twice a
+  second.
+- Next (user): 256-color mode (measured: 640x352 color 3.5 min 640 MB
   -> 222, 64 colors 140; load time in game not checked).
+- **Save and open** (2026-11-29, built, not run in game): only 4-frame videos (older ones: convert again). Kept
+  blocks copied byte for byte, packing written straight into the file, opening cuts the blocks before splitting.
+  Offline on 15 MB: kept save ~370 -> ~80 ms, packing memory 95 -> 10 MB, open lines 91 -> 36 ms. MGE packs up to
+  200 MB (mods over ~70 MB untried in game).
+- **Pack on demand** (user, 2026-11-29, after a 260 MB mod ran MGE out of memory; supersedes "Save keeps the
+  video"): Save writes no video; World > Export > Video mod packs `exp_<name>_video.tbm` (from custom/, or copied
+  from the open file). Saving over a file holding video that's nowhere else asks. MGE and Atmo Play scan mods a
+  chunk at a time (`Format.scanVideos`) and never hold the videos. Not run in game.
+- **Edges** (2026-11-29): side faces showed other parts of the texture (other frames flickering along the
+  edges). The picture is now a flat box (0.00001) at the front, black from 0.001 behind it (the 0.002 slab still
+  showed its sides as thin lines); relies on back faces being culled. Not run in game.
 - Next items: match-frame timing, start hitch (may be gone), "In mod" switch, 4 frames a
   texture.
 

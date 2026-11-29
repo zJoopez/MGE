@@ -128,6 +128,27 @@ function FileHandler.readLines(path)
     return lines
 end
 
+---A mod file's lines without its video blocks: splitting 100 MB of them made opening slow
+---@param path string
+---@return string[]? lines
+function FileHandler.readModLines(path)
+    local Format = MGE.AtmoPlay.Format
+    local read, size = Format.fileReader((path:gsub("^%.%./", "")))
+    if not read then
+        local raw = FileHandler.readRaw(path)
+        if not raw then return nil end
+        read, size = Format.reader(raw)
+    end
+    local videos = Format.scanVideos(read, size)
+    if not videos[1] then return FileHandler.readLines(path) end
+    local lines = {}
+    for line in (Format.withoutVideos(read, size, videos) .. "\n"):gmatch("([^\n]*)\n") do
+        lines[#lines + 1] = (line:gsub("\r$", ""))
+    end
+    if lines[#lines] == "" then lines[#lines] = nil end
+    return lines
+end
+
 ---@param path string
 ---@return string? text the whole file, nil when it can't be read
 function FileHandler.readRaw(path)

@@ -3,7 +3,7 @@
 #   .\video_convert.ps1 "C:\clip.webm"                                     folder Toribash\custom\clip
 #   .\video_convert.ps1 "C:\clip.webm" -Name tv -Height 360 -Color         full color, sharper, bigger
 #   .\video_convert.ps1 "C:\clip.webm" -Mod my.tbm                         also my-video.tbm, video inside
-# Then in MGE: Atmo list, Video tab, Add screen, pick it; Save puts it in the mod.
+# Then in MGE: Atmo list, Video tab, Add screen, pick it; World > Export > Video mod packs it to share.
 # A box face shows a slice of its texture (u 0-0.8, a quarter high), and turning the box picks which: each PNG
 # holds 4 video frames, the last two turned 180 as their faces show them.
 param(
@@ -111,8 +111,8 @@ if ($length -gt 0) {
     if ($sample.Count) {
         $mb = ($sample.Average * $length * $Fps / 4 + $(if ($hasAudio) { $length * 12000 } else { 0 })) / 1MB
         Write-Host ("about {0:N0} MB" -f $mb)
-        if ($mb -gt 80) {
-            Write-Warning 'too big to put in a mod (MGE packs up to 80 MB): try gray, a smaller height or fewer -Fps'
+        if ($mb -gt 200) {
+            Write-Warning 'too big to put in a mod (MGE packs up to 200 MB): try gray, a smaller height or fewer -Fps'
             if ($Ask -and (Read-Host 'Convert anyway? [y/N]') -notmatch '^\s*y') {
                 Write-Host 'nothing converted'
                 return
@@ -162,7 +162,7 @@ Set-Content -LiteralPath $info -Value $lines -Encoding Ascii
 $bytes = ($frames | Measure-Object Length -Sum).Sum
 if ($hasAudio) { $bytes += (Get-Item -LiteralPath $audio).Length }
 Write-Host ("{0}: {1} frames, {2:N1} MB" -f $Out, $total, ($bytes / 1MB))
-Write-Host "In MGE: Atmo list, Video tab, Add screen, pick $Name; Save puts it in the mod."
+Write-Host "In MGE: Atmo list, Video tab, Add screen, pick $Name; World > Export > Video mod packs it to share."
 
 if (-not $Mod) { return }
 

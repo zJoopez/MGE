@@ -7,11 +7,21 @@ local NS = ATMOPLAY_LOADING
 
 ---@class AtmoPlayVideoModule
 local Video = {
+    PER = 4, -- video frames a texture
     -- textures held: the shown one and the one before may still be queued for drawing
     SLOTS = 3,
     -- the face shows the image's own colors only boosted: its lit color is capped at them
     BOOST = 4,
-    BACK_GAP = 0.01, -- how far the black back stands out of the box
+    -- the picture is a flat box at the screen's front (its back face isn't drawn: the game culls them), the rest of
+    -- the screen a black box starting just behind it. A box's other faces show other parts of the texture (other
+    -- frames: they flickered along the edges), so they get no area
+    FLAT = 0.00001,
+    RECESS = 0.001,
+    -- videos yield while the game is slow without them: under ~57 fps (until over ~59: a game capped at 60 isn't
+    -- slow), then each loads at most twice a second
+    SLOW_FRAME = 1 / 57,
+    RECOVERED_FRAME = 1 / 59,
+    YIELD_EVERY = 0.5,
     ---Dev builds only (debuglog.lua's timing): ms to get a frame's data, write it, load it
     ---@type fun(readMs: number, writeMs: number, loadMs: number, frame: integer)?
     measure = nil,
@@ -27,7 +37,7 @@ function Video.decode(text)
     return (text:gsub("\r$", ""):sub(4):gsub("\r?\n#v ", ""):gsub("=(.)", UNESCAPE))
 end
 
--- A texture holds `per` video frames (1 or 4), one a quarter of its height; a box face shows one quarter, picked by
+-- A texture holds 4 video frames, one a quarter of its height; a box face shows one quarter, picked by
 -- turning the box: these are applied after the screen's own rotation (strip 1: as is). 2 and 4 swap the box's y
 -- and z sides. Strips 3 and 4 are stored turned 180, as their faces show them
 local SLICE_TURNS = {
@@ -65,64 +75,41 @@ function Video.slice(screen, strip)
     return found.rot, found.size
 end
 
----Where a block's frames and audio are (positions in `text`, which isn't copied)
+---A block's index (tests and blocks held as strings; mod files are scanned by Format.scanVideos)
 ---@param text string
----@param from integer where its "#atmovideo" line starts
----@return table? index first[i] / last[i] of texture i's lines, audio = { first, last }, frames, per
+---@param from integer? where its "#atmovideo" line starts, default 1
+---@return table?
 function Video.index(text, from)
-    local header = text:match("^[^\r\n]*", from)
-    local name, fps = header:match("name=([%w_-]+)"), tonumber(header:match("fps=(%d+)"))
-    local finish = text:find("\n#atmovideo end", from, true)
-    if not header:match("^#atmovideo 2 ") or not name or not fps or fps < 1 or not finish then return nil end
-    local index = { name = name, fps = fps, first = {}, last = {}, per = tonumber(header:match(" per=(%d+)")) or 1,
-        frames = tonumber(header:match(" frames=(%d+)")) }
-    local at = text:find("\n#v[fa]\r?\n", from)
-    while at and at < finish do
-        local _, marker = text:find("^\n#v[fa]\r?\n", at)
-        local following = text:find("\n#v[fa]\r?\n", marker)
-        local stop = (following and following < finish) and following or finish
-        if text:sub(at + 3, at + 3) == "f" then
-            index.first[#index.first + 1], index.last[#index.last + 1] = marker + 1, stop - 1
-        else
-            index.audio = { marker + 1, stop - 1 }
-        end
-        at = following
+    for _, video in ipairs(NS.Format.videoRanges(text)) do
+        if video.from == (from or 1) then return video.index end
     end
-    if #index.first == 0 then return nil end
-    return index
+    return nil
 end
 
 ---@param read fun(first: integer, last: integer): string the indexed text's bytes
 local function blockSource(index, read)
     local first, last, audio = index.first, index.last, index.audio
-    local per = index.per
     return {
         -- frame(i): texture i's bytes
-        fps = index.fps, per = per, frames = per == 1 and #first or math.min(index.frames or #first * per, #first * per),
+        fps = index.fps, frames = math.min(index.frames, #first * Video.PER),
         frame = function(i) return Video.decode(read(first[i], last[i])) end,
         audio = audio and function() return Video.decode(read(audio[1], audio[2])) end or nil,
     }
 end
 
----A block held as a string (MGE's preview), or one left in the mod file: { path = from Toribash's folder,
----index = Video.index of the whole file }, read a frame at a time (15 MB+ not kept in memory)
+---A block held as a string, or one left in the mod file: { read = Format.fileReader's, index = Format.scanVideos' },
+---read a frame at a time
 ---@param mod string|table|nil
 ---@return table? source
 local function fromMod(mod, name)
+    local read, index
     if type(mod) == "string" then
-        local index = Video.index(mod, 1)
-        if not index or index.name ~= name then return nil end
-        return blockSource(index, function(a, b) return mod:sub(a, b) end)
+        read, index = NS.Format.reader(mod), Video.index(mod)
+    elseif mod then
+        read, index = mod.read, mod.index
     end
-    if not mod or not mod.index or mod.index.name ~= name then return nil end
-    return blockSource(mod.index, function(a, b)
-        local file = io.open(mod.path, "rb", true)
-        if not file then error("can't read " .. mod.path, 0) end
-        file:seek("set", a - 1)
-        local text = file:read(b - a + 1)
-        file:close()
-        return text or ""
-    end)
+    if not index or index.name ~= name then return nil end
+    return blockSource(index, function(a, b) return read(a, b - a + 1) end)
 end
 
 ---Toribash/custom/<name>/, by its info.txt
@@ -133,10 +120,10 @@ local function fromFolder(name)
     local text = file:read("*a")
     file:close()
     local fps, frames = tonumber(text:match("fps (%d+)")), tonumber(text:match("frames (%d+)"))
-    local per = tonumber(text:match("\nper (%d+)")) or 1
     if not text:match("^atmovideo %d") or not fps or fps < 1 or not frames or frames < 1 then return nil end
+    if not text:match("\nper 4") then return nil, name .. " was converted by an older version: convert it again" end
     return {
-        fps = fps, frames = frames, per = per, folder = "custom/" .. name .. "/",
+        fps = fps, frames = frames, folder = "custom/" .. name .. "/",
         hasAudio = text:match("audio audio%.ogg") ~= nil,
     }
 end
@@ -170,17 +157,17 @@ Player.__index = Player
 ---@return string? err
 function Video.new(name, mod)
     if not tostring(name):match("^[%w_-]+$") then return nil, "bad video name " .. tostring(name) end
-    local source = fromMod(mod, name) or fromFolder(name)
-    if not source then return nil, "no video " .. name .. " in the mod or in Toribash/custom/" end
+    local source, err = fromMod(mod, name), nil
+    if not source then source, err = fromFolder(name) end
+    if not source then return nil, err or "no video " .. name .. " in the mod or in Toribash/custom/" end
     return setmetatable({ name = name, source = source, state = "stopped", slots = {}, slot = 0, written = {},
         dir = ((NS.scriptPath .. "video/"):gsub("[^/]+/%.%./", "")) }, Player) -- the game's io.open can't do "../"
 end
 
 ---Shows video frame i: loads its texture into the next slot unless it's the one shown
 function Player:show(i)
-    local per = self.source.per
-    local strip = (i - 1) % per + 1
-    i = math.floor((i - 1) / per) + 1 -- the texture's number from here on
+    local strip = (i - 1) % Video.PER + 1
+    i = math.floor((i - 1) / Video.PER) + 1 -- the texture's number from here on
     if i == self.shown then
         if self.loaded == i then self.strip = strip end
         return
@@ -280,7 +267,7 @@ function Player:update(visible, mayLoad)
         end
     end
     -- a texture due: only a visible one's, one a drawn frame across the videos
-    if math.floor((index - 1) / self.source.per) + 1 ~= self.shown then
+    if math.floor((index - 1) / Video.PER) + 1 ~= self.shown then
         if (visible == false and self.texture) or mayLoad == false then return ended, false end
         self:show(index)
         return ended, true
@@ -293,19 +280,20 @@ end
 ---@param screens table[] Drawer.split's
 function Player:draw(screens)
     if not self.texture then return end
-    set_color(Video.BOOST, Video.BOOST, Video.BOOST, 1)
     for _, s in ipairs(screens) do
         if s.video == self.name then
-            local rot, size = Video.slice(s, self.strip)
-            draw_box_m(s.pos[1], s.pos[2], s.pos[3], size[1], size[2], size[3], rot, self.texture, s.noDepth)
-            if self.source.per > 1 then
-                -- the back would show other slices, out of order: black over its half
-                local m, d, gap = s.rot, s.size[2] / 4, Video.BACK_GAP
-                set_color(0, 0, 0, 1)
-                draw_box_m(s.pos[1] + m.r1 * (d + gap / 2), s.pos[2] + m.r5 * (d + gap / 2), s.pos[3] + m.r9 * (d + gap / 2),
-                    s.size[1] + gap, s.size[2] / 2 + gap, s.size[3] + gap, m, nil, s.noDepth)
-                set_color(Video.BOOST, Video.BOOST, Video.BOOST, 1)
-            end
+            -- the box is thin in y, its front -y: m's second column points to the back
+            local p, m, w, d, h = s.pos, s.rot, s.size[1], s.size[2], s.size[3]
+            local skin, recess = Video.FLAT, math.min(Video.RECESS, d / 2)
+            local front = (skin - d) / 2
+            local rot = Video.slice(s, self.strip)
+            local side = self.strip == 2 or self.strip == 4 -- turned onto its z face: y and z trade places
+            set_color(Video.BOOST, Video.BOOST, Video.BOOST, 1)
+            draw_box_m(p[1] + m.r1 * front, p[2] + m.r5 * front, p[3] + m.r9 * front,
+                w, side and h or skin, side and skin or h, rot, self.texture, s.noDepth)
+            set_color(0, 0, 0, 1)
+            draw_box_m(p[1] + m.r1 * recess / 2, p[2] + m.r5 * recess / 2, p[3] + m.r9 * recess / 2,
+                w, d - recess, h, m, nil, s.noDepth)
         end
     end
     set_color(1, 1, 1, 1)
@@ -324,6 +312,7 @@ end
 
 ---@class AtmoPlayVideoSet one player a video, played, paused and stopped together; one of them has the sound
 ---@field players AtmoPlayVideo[]
+---@field slow boolean? the game is slow: videos yield
 local Set = {}
 Set.__index = Set
 
@@ -381,6 +370,30 @@ function Set:stop()
     for _, player in ipairs(self.players) do player:stop() end
 end
 
+---The frame times that count as slow and recovered: a player capping the game at 60 or less is measured against
+---their cap, which they can change any time
+---@return number slow
+---@return number recovered
+function Video.slowFrames()
+    local ok, cap = pcall(function() return tonumber(get_option("fpscap")) end)
+    if ok and cap and cap > 0 and cap <= 60 then return 1 / (cap * 0.9), 1 / (cap * 0.94) end
+    return Video.SLOW_FRAME, Video.RECOVERED_FRAME
+end
+
+-- the game's drawn frames without the videos' own loading (smoothed): whether to yield
+function Set:pace(now)
+    if not self.capRead or now - self.capRead >= 1 then
+        self.capRead = now
+        self.slowFrame, self.recoveredFrame = Video.slowFrames()
+    end
+    if self.last then
+        local frame = math.max(math.min(now - self.last - (self.spent or 0), 0.1), 0)
+        self.frame = (self.frame or 0) + (frame - (self.frame or 0)) * 0.05
+        self.slow = self.frame > (self.slow and self.recoveredFrame or self.slowFrame)
+    end
+    self.last, self.spent = now, 0
+end
+
 ---Once a drawn frame. At most one video loads a texture in it (their hitches don't add up; whose turn goes round),
 ---and videos nobody can see load none
 ---@param screens table[]? with isSeen
@@ -388,6 +401,8 @@ end
 ---@return boolean ended the last one playing just played out
 function Set:update(screens, isSeen)
     local before = self:state()
+    local now = os.clock_real()
+    self:pace(now)
     local count, first, used = #self.players, self.turn or 1, false
     for k = 0, count - 1 do
         local i = (first - 1 + k) % count + 1
@@ -402,8 +417,12 @@ function Set:update(screens, isSeen)
                 end
             end
         end
-        local _, loaded = player:update(visible, not used)
-        if loaded then used, self.turn = true, i % count + 1 end
+        local due = not self.slow or not player.texture or now - (player.loadedAt or 0) >= Video.YIELD_EVERY
+        local _, loaded = player:update(visible, not used and due)
+        if loaded then
+            used, self.turn, player.loadedAt = true, i % count + 1, now
+            self.spent = os.clock_real() - now
+        end
     end
     return before ~= "stopped" and self:state() == "stopped"
 end

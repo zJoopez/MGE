@@ -16,9 +16,9 @@ local Video = {
     FRONT = 0.06, -- the preview's extra thickness: in front of MGE's own box and its highlight
     SCREEN_WIDTH = 6.4, -- a new screen's (newScreen)
     SCREEN_DEPTH = 0.2,
-    -- a mod's videos together: packing far bigger ones runs the game out of memory (1.7 GB crashed it). Mods
-    -- up to ~70 MB were loaded in game
-    MAX_PACK = 80 * 1024 * 1024,
+    -- a mod's videos together: the game runs out of memory far above (1.7 GB crashed it). Mods up to ~70 MB were
+    -- loaded in game
+    MAX_PACK = 200 * 1024 * 1024,
 }
 MGE.Video = Video
 
@@ -38,8 +38,8 @@ function Video.folderInfo(name)
     local info = {
         fps = tonumber(text:match("fps (%d+)")), frames = tonumber(text:match("frames (%d+)")),
         audio = text:match("audio audio%.ogg") ~= nil,
-        per = tonumber(text:match("\nper (%d+)")) or 1, -- video frames a texture
     }
+    if not text:match("\nper 4") then return nil end -- converted by an older version
     local w, h = text:match("frame (%d+) (%d+)")
     local tw, th = text:match("texture (%d+) (%d+)")
     if not (info.fps and info.frames and w and tw) then return nil end
@@ -47,81 +47,88 @@ function Video.folderInfo(name)
     return info
 end
 
----@return string? name the video in a mod's block
-function Video.blockName(block)
-    return block and block:match("^#atmovideo %d+ name=([%w_-]+)")
-end
-
----Whether the folder holds something else than the block (converted again): compared by header and first frame
-function Video.stale(block, name)
+---Whether the folder holds something else than a mod's video (converted again): header and first texture
+---@param entry AtmoModVideo
+function Video.stale(entry, name)
     local info = Video.folderInfo(name)
     if not info then return false end
-    local header = block:match("^[^\n]*")
     for _, key in ipairs({ "fps", "frames", "frame", "texture" }) do
-        if header:match(" " .. key .. "=([%dx]+)") ~= tostring(info[key]) then return true end
+        if entry.header:match(" " .. key .. "=([%dx]+)") ~= tostring(info[key]) then return true end
     end
-    if (header:match(" per=(%d+)") or "1") ~= tostring(info.per) then return true end
-    local index = Player.index(block, 1)
+    local index = entry.index
     if not index then return true end
-    return Player.decode(block:sub(index.first[1], index.last[1])) ~= readRoot(Video.FOLDER .. name .. "/f00001.png")
+    local first = entry.read(index.first[1], index.last[1] - index.first[1] + 1)
+    return Player.decode(first) ~= readRoot(Video.FOLDER .. name .. "/f00001.png")
 end
 
 -- the escapes Player.decode undoes
 local ESCAPE = { ["\0"] = "=0", ["\n"] = "=n", ["\r"] = "=r", ["\26"] = "=z", ["="] = "==" }
 local LINE = 240
+local LINE_PATTERN = string.rep(".", LINE)
 
----Adds data's "#v " lines
----@param lines string[]
-function Video.encode(lines, data)
+---Writes data's "#v " lines
+---@param write fun(text: string)
+function Video.encode(write, data)
     local text = data:gsub("[%z\n\r\26=]", ESCAPE)
-    for i = 1, #text, LINE do lines[#lines + 1] = "#v " .. text:sub(i, i + LINE - 1) end
+    local full = #text - #text % LINE
+    if full > 0 then write((text:sub(1, full):gsub(LINE_PATTERN, "#v %0\r\n"))) end
+    if full < #text then write("#v " .. text:sub(full + 1) .. "\r\n") end
 end
 
----Whether a converted video's files are bigger than `limit` bytes (without reading them)
-local function biggerThan(name, info, limit)
-    local total = 0
-    local function add(file)
-        local handle = io.open(Video.FOLDER .. name .. "/" .. file, "rb", true)
-        if not handle then return end
-        total = total + (handle:seek("end") or 0)
-        handle:close()
-    end
-    if info.audio then add("audio.ogg") end
-    for i = 1, math.ceil(info.frames / info.per) do
-        add(string.format("f%05d.png", i))
-        if total > limit then return true end
-    end
-    return total > limit
+---@return string[] files a converted video's, in block order
+local function videoFiles(info)
+    local files = {}
+    for i = 1, math.ceil(info.frames / Player.PER) do files[i] = string.format("f%05d.png", i) end
+    if info.audio then files[#files + 1] = "audio.ogg" end
+    return files
 end
 
----The folder's video as a mod block (as video_convert.ps1 writes it)
----@param limit integer? bytes of files at most, default MAX_PACK
----@return string? block LF, without the last newline
+---Whether a converted video can be packed: all its files there, at most `limit` bytes (none is read)
+---@param limit integer? default MAX_PACK
+---@return integer? bytes
 ---@return string? err
-function Video.pack(name, limit)
+---@return table? info
+function Video.check(name, limit)
     local info = Video.folderInfo(name)
     if not info then return nil, "no video " .. tostring(name) .. " in Toribash/" .. Video.FOLDER end
-    if biggerThan(name, info, limit or Video.MAX_PACK) then
-        return nil, string.format("%s is too big for a mod (%d MB for all videos): convert it smaller", name,
-            math.floor(Video.MAX_PACK / 1048576))
+    local total = 0
+    for _, file in ipairs(videoFiles(info)) do
+        local handle = io.open(Video.FOLDER .. name .. "/" .. file, "rb", true)
+        local size = handle and handle:seek("end") or 0
+        if handle then handle:close() end
+        if size == 0 then return nil, name .. ": " .. file .. " is missing" end
+        total = total + size
+        if total > (limit or Video.MAX_PACK) then
+            return nil, string.format("%s is too big for a mod (%d MB for all videos): convert it smaller", name,
+                math.floor(Video.MAX_PACK / 1048576))
+        end
     end
-    local per = info.per > 1 and " per=" .. info.per or ""
-    local lines = { string.format("#atmovideo 2 name=%s fps=%d frames=%d%s frame=%s texture=%s", name, info.fps,
-        info.frames, per, info.frame, info.texture) }
-    local function add(marker, file)
+    return total, nil, info
+end
+
+---Writes a converted folder as a mod block (as video_convert.ps1 writes it), a file at a time
+---@param write fun(text: string)
+function Video.writeBlock(name, info, write)
+    write(string.format("#atmovideo 2 name=%s fps=%d frames=%d per=4 frame=%s texture=%s\r\n", name, info.fps,
+        info.frames, info.frame, info.texture))
+    for _, file in ipairs(videoFiles(info)) do
+        write(file == "audio.ogg" and "#va\r\n" or "#vf\r\n")
         local data = readRoot(Video.FOLDER .. name .. "/" .. file)
-        if not data or data == "" then return false end
-        lines[#lines + 1] = marker
-        Video.encode(lines, data)
-        return true
+        if not data then error(name .. ": " .. file .. " is missing", 0) end
+        Video.encode(write, data)
     end
-    for i = 1, math.ceil(info.frames / info.per) do
-        local file = string.format("f%05d.png", i)
-        if not add("#vf", file) then return nil, name .. ": " .. file .. " is missing" end
-    end
-    if info.audio and not add("#va", "audio.ogg") then return nil, name .. ": audio.ogg is missing" end
-    lines[#lines + 1] = "#atmovideo end"
-    return table.concat(lines, "\n")
+    write("#atmovideo end\r\n")
+end
+
+---The folder's video as one block (tests; Save writes it straight into the file)
+---@return string? block
+---@return string? err
+function Video.pack(name)
+    local bytes, err, info = Video.check(name)
+    if not bytes then return nil, err end
+    local parts = {}
+    Video.writeBlock(name, info, function(text) parts[#parts + 1] = text end)
+    return table.concat(parts)
 end
 
 ---@return FileParserEnvObj[] the atmo boxes that show a video
@@ -238,10 +245,10 @@ function Video.setSound(name)
     return changed
 end
 
----@return string? block a video's in the open mod's file
-local function sourceBlock(name)
-    for _, each in ipairs(Atmo.videoBlocks(MGE.sourcePath)) do
-        if each.name == name then return each.block end
+---@return AtmoModVideo? entry a video in the open mod's file
+local function sourceVideo(name)
+    for _, each in ipairs(Atmo.videos(MGE.sourcePath)) do
+        if each.name == name then return each end
     end
     return nil
 end
@@ -258,7 +265,7 @@ function Video.list()
     for _, name in ipairs(get_folders("custom") or {}) do
         if Video.folderInfo(name) then add(name) end
     end
-    for _, each in ipairs(Atmo.videoBlocks(MGE.sourcePath)) do add(each.name) end
+    for _, each in ipairs(Atmo.videos(MGE.sourcePath)) do add(each.name) end
     table.sort(names)
     return names
 end
@@ -268,8 +275,8 @@ function Video.aspect(name)
     local info = Video.folderInfo(name)
     local size = info and info.frame
     if not size then
-        local block = sourceBlock(name)
-        if block then size = block:match("^[^\n]* frame=(%d+x%d+)") end
+        local entry = sourceVideo(name)
+        if entry then size = entry.header:match(" frame=(%d+x%d+)") end
     end
     local w, h = tostring(size):match("^(%d+)x(%d+)$")
     if not w or tonumber(w) == 0 then return 0.75 end
@@ -295,49 +302,87 @@ function Video.newScreen(name, viewDir)
     } }
 end
 
----The blocks Save writes: one for each video the screens show (the source's copied, else packed from custom/)
----@param sources { name: string, block: string }[] the source file's
----@return string? blocks
+---Videos only `path` holds (their custom/ folder is gone): saving over it without them would lose them
+---@param path string? under data/mod
+---@return string[] names
+function Video.onlyIn(path)
+    local names = {}
+    for _, entry in ipairs(Atmo.videos(path)) do
+        if not Video.folderInfo(entry.name) then names[#names + 1] = entry.name end
+    end
+    return names
+end
+
+---@class AtmoVideoItem one block an export writes: a mod's copied, or a converted folder packed
+---@field entry AtmoModVideo?
+---@field name string?
+---@field info table?
+
+---What an export writes: a block for each video the screens show, copied from the open mod's file when it holds the
+---same, else packed from custom/
+---@param sources AtmoModVideo[] the open mod's file's
+---@return AtmoVideoItem[] items
 ---@return string[] messages
-function Video.saveBlocks(sources)
+---@return boolean complete every shown video is in
+function Video.exportPlan(sources)
     local have = {}
-    for _, each in ipairs(sources) do have[each.name] = each.block end
-    local out, notes, used = {}, {}, {}
-    local size = 0 -- of the blocks so far
+    for _, each in ipairs(sources) do
+        if each.index then have[each.name] = each end
+    end
+    local items, notes, complete = {}, {}, true
+    local size = 0
     for _, name in ipairs(Video.names()) do
-        used[name] = true
         local source = have[name]
-        if source and not Video.stale(source, name) then
-            out[#out + 1] = source
-            notes[#notes + 1] = "video kept: " .. name
+        if source and size + source.size <= Video.MAX_PACK and not Video.stale(source, name) then
+            items[#items + 1] = { entry = source }
+            size = size + source.size
         else
-            local packed, err = Video.pack(name, Video.MAX_PACK - size)
-            if packed then
-                out[#out + 1] = packed
-                notes[#notes + 1] = "video packed: " .. name
-            elseif source then
-                out[#out + 1] = source
-                notes[#notes + 1] = "video kept: " .. name .. " (" .. err .. ")"
+            local bytes, err, info = Video.check(name, Video.MAX_PACK - size)
+            if bytes then
+                items[#items + 1] = { name = name, info = info }
+                size = size + bytes
             else
+                complete = false
                 notes[#notes + 1] = err
             end
         end
-        size = 0
-        for _, block in ipairs(out) do size = size + #block end
     end
-    -- no screen shows it: dropped only when it can be packed again
-    for _, each in ipairs(sources) do
-        if not used[each.name] then
-            if Video.folderInfo(each.name) then
-                notes[#notes + 1] = "video " .. each.name .. " left out: no screen shows it"
+    return items, notes, complete
+end
+
+local COPY = 1024 * 1024
+
+---Writes a mod with its videos into a file a piece at a time, nothing joined in memory
+---@param path string Files path, not a file the items copy from
+---@param text string the mod without them (LF)
+---@param items AtmoVideoItem[]
+---@return boolean written
+function Video.writeExport(path, text, items)
+    local file = io.open((path:gsub("^%.%./", "")), "wb", true)
+    if not file then
+        MGE.say("can't write " .. path)
+        return false
+    end
+    local function out(part) file:write(part) end
+    local ok, err = pcall(function()
+        out((text:gsub("\r?\n", "\r\n")) .. "\r\n")
+        for _, item in ipairs(items) do
+            local entry = item.entry
+            if entry then
+                local last = ""
+                for at = entry.from, entry.to, COPY do
+                    last = entry.read(at, math.min(COPY, entry.to - at + 1))
+                    out(last)
+                end
+                if last:sub(-1) ~= "\n" then out("\r\n") end
             else
-                out[#out + 1] = each.block
-                notes[#notes + 1] = "video kept: " .. each.name .. " (no screen shows it)"
+                Video.writeBlock(item.name, item.info, out)
             end
         end
-    end
-    if #out == 0 then return nil, notes end
-    return table.concat(out, "\n"), notes
+    end)
+    file:close()
+    if not ok then MGE.say("couldn't write the video: " .. tostring(err)) end
+    return ok
 end
 
 ---------------------------------------------------------------------------------------------------- preview
@@ -368,8 +413,10 @@ local function open(names)
     local screens, mods = {}, {}
     for _, name in ipairs(names) do
         screens[#screens + 1] = { video = name, loop = Video.loops(name) }
-        local block = sourceBlock(name)
-        if block and not Video.stale(block, name) then mods[name] = block end -- what Save would write
+        local entry = sourceVideo(name)
+        if entry and entry.index and not Video.stale(entry, name) then -- else the folder's
+            mods[name] = { read = entry.read, index = entry.index }
+        end
     end
     local set, errors = Player.newSet(screens, mods, sound)
     for _, err in ipairs(errors) do MGE.say(tostring(err)) end

@@ -66,6 +66,7 @@ end
 utf8 = utf8 or setmetatable({ len = function(s) local _, n = s:gsub("[^\128-\191]", "") return n end },
     { __index = string })
 echo = echo or function(...) print(...) end
+os.clock_real = os.clock_real or os.clock -- the game's
 add_hook = add_hook or function() end
 remove_hooks = remove_hooks or function() end
 

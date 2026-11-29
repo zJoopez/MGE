@@ -280,17 +280,42 @@ function Atmo.bundledText(modText)
     return table.concat(out, "\n")
 end
 
----A saved mod's video blocks (docs/atmo-video-plan.md). MGE doesn't hold them: Save copies them from the file
+---@class AtmoModVideo
+---@field name string
+---@field header string its "#atmovideo" line
+---@field index table? the player's; nil when it can't be played (an older version's)
+---@field size integer bytes
+---@field from integer
+---@field to integer
+---@field file string the mod under data/mod
+---@field read fun(first: integer, count: integer): string the mod's bytes
+
+---@param path string under data/mod
+---@return (fun(first: integer, count: integer): string)? read
+---@return integer? size
+local function modReader(path)
+    local Format = MGE.AtmoPlay.Format
+    local read, size = Format.fileReader(((MGE.modFolder .. path):gsub("^%.%./", "")))
+    if read then return read, size end
+    local raw = FileHandler.readRaw(MGE.modFolder .. path) -- no byte access
+    if not raw then return nil end
+    return Format.reader(raw)
+end
+Atmo.modReader = modReader
+
+---A saved mod's videos (docs/atmo-video-plan.md), found without reading it whole: they run to hundreds of MB
 ---@param path string? under data/mod
----@return { name: string, block: string }[] blocks LF, without the last newline
-function Atmo.videoBlocks(path)
+---@return AtmoModVideo[]
+function Atmo.videos(path)
     local out = {}
-    local raw = path and FileHandler.readRaw(MGE.modFolder .. path)
-    if not raw then return out end
-    local _, blocks = MGE.AtmoPlay.Format.extractVideos(raw)
-    for _, block in ipairs(blocks) do
-        local name = block:match("^#atmovideo %d+ name=([%w_-]+)")
-        if name then out[#out + 1] = { name = name, block = (block:gsub("\r", ""):gsub("\n+$", "")) } end
+    if not path then return out end
+    local read, size = modReader(path)
+    if not read then return out end
+    for _, video in ipairs(MGE.AtmoPlay.Format.scanVideos(read, size)) do
+        if video.name and video.to then
+            out[#out + 1] = { name = video.name, header = video.header, index = video.index, from = video.from,
+                to = video.to, size = video.to - video.from + 1, file = path, read = read }
+        end
     end
     return out
 end

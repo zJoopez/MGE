@@ -3,11 +3,18 @@ local T = ...
 local Video, Atmo, ModData = MGE.Video, MGE.Atmo, MGE.ModData
 local Format = MGE.AtmoPlay.Format
 
+---A block held as a string, as Atmo.videos describes a file's
+local function entryOf(block)
+    local video = Format.videoRanges(block)[1]
+    return { name = video.name, header = video.header, index = video.index, from = video.from, to = video.to,
+        size = video.to - video.from + 1, file = "m.tbm", read = (Format.reader(block)) }
+end
+
 ---Runs fn with a fake Toribash/custom/ and an atmo of two boxes and a ball
 local function with(fn)
     local files = {}
     local function convert(name, first)
-        files["custom/" .. name .. "/info.txt"] = "atmovideo 1\r\nfps 15\r\nframes 2\r\nframe 4 4\r\ntexture 4 16\r\naudio audio.ogg\r\n"
+        files["custom/" .. name .. "/info.txt"] = "atmovideo 1\r\nfps 15\r\nframes 8\r\nper 4\r\nframe 4 4\r\ntexture 4 16\r\naudio audio.ogg\r\n"
         files["custom/" .. name .. "/f00001.png"] = first or (name .. " one\0\255")
         files["custom/" .. name .. "/f00002.png"] = string.rep("two", 200)
         files["custom/" .. name .. "/audio.ogg"] = "OggS"
@@ -54,10 +61,10 @@ T.test("video: a folder packs into a block that reads back identical", function(
     with(function(_, convert, files)
         convert("clip")
         local block = assert(Video.pack("clip"))
-        T.eq(Video.blockName(block), "clip")
-        local _, found = Format.extractVideos("mod\n" .. block .. "\n")
-        T.eq(found[1], block .. "\n")
-        for line in block:gmatch("[^\n]+") do T.ok(#line <= 243) end
+        T.eq(entryOf(block).name, "clip")
+        local _, found = Format.extractVideos("mod\n" .. block)
+        T.eq(found[1], block)
+        for line in block:gmatch("[^\n]+") do T.ok(#line <= 244) end -- with its CR
         local Player = MGE.AtmoPlay.Video
         local index = assert(Player.index(block, 1))
         T.eq(#index.first, 2)
@@ -71,49 +78,108 @@ T.test("video: a folder packs into a block that reads back identical", function(
     end)
 end)
 
-T.test("video: Save keeps, packs, repacks or drops each block", function()
-    with(function(objects, convert, files)
-        local function source(text)
-            local list = {}
-            local _, blocks = Format.extractVideos(text and (text .. "\n") or "")
-            for _, block in ipairs(blocks) do
-                list[#list + 1] = { name = block:match("name=([%w_-]+)"), block = (block:gsub("\n+$", "")) }
-            end
-            return list
+---What an export would write, as entries
+local function exported(sources)
+    local items, notes, complete = Video.exportPlan(sources)
+    local parts = {}
+    for _, item in ipairs(items) do
+        if item.entry then
+            parts[#parts + 1] = item.entry.read(item.entry.from, item.entry.size)
+        else
+            Video.writeBlock(item.name, item.info, function(t) parts[#parts + 1] = t end)
         end
-        T.eq(Video.saveBlocks({}), nil, "no screen, no video")
+    end
+    local entries = {}
+    local _, blocks = Format.extractVideos(table.concat(parts))
+    for _, block in ipairs(blocks) do entries[#entries + 1] = entryOf(block) end
+    return entries, notes, table.concat(parts), complete, items
+end
+
+T.test("video: an export copies the open file's block, else packs custom/, only what screens show", function()
+    with(function(objects, convert, files)
+        T.eq(#Video.exportPlan({}), 0, "no screen, no video")
         convert("clip")
         convert("two")
         Video.attach({ objects[1] }, "clip")
         Video.attach({ objects[2] }, "two")
-        local packed, notes = Video.saveBlocks({})
-        T.eq(#source(packed), 2)
-        T.ok(notes[1]:find("packed: clip", 1, true) ~= nil and notes[2]:find("packed: two", 1, true) ~= nil)
-        local kept, keptNotes = Video.saveBlocks(source(packed))
-        T.eq(kept, packed)
-        T.ok(keptNotes[1]:find("kept", 1, true) ~= nil)
+        local packed, _, text, complete = exported({})
+        T.eq(#packed, 2)
+        T.ok(complete)
+        local _, _, again, _, items = exported(packed)
+        T.eq(again, text)
+        T.ok(items[1].entry and items[2].entry, "copied")
         convert("clip", "converted again")
-        local again = Video.saveBlocks(source(packed))
-        T.ok(again ~= packed and source(again)[2].block == source(packed)[2].block, "only clip's replaced")
+        local _, _, newer, _, newItems = exported(packed)
+        T.ok(newer ~= text and not newItems[1].entry and newItems[2].entry ~= nil, "only clip's packed again")
         files["custom/clip/info.txt"], files["custom/two/info.txt"] = nil, nil
-        T.eq(Video.saveBlocks(source(packed)), packed, "kept without the folders")
+        T.eq(select(3, exported(packed)), text, "the folders gone: from the file")
+        Video.detach({ objects[2] })
+        local one = exported(packed)
+        T.eq(#one, 1, "unshown videos stay out")
         Video.attach({ objects[1] }, "missing")
-        local out, why = Video.saveBlocks(source(packed))
-        T.eq(#source(out), 2, "never lost to a missing video")
-        T.ok(why[1]:find("missing", 1, true) ~= nil, why[1])
-        Video.detach({ objects[1], objects[2] })
-        T.eq(Video.saveBlocks(source(packed)), packed, "no screen, no folder: kept")
+        local _, why, _, ok = exported(packed)
+        T.ok(not ok and why[1]:find("missing", 1, true) ~= nil, why[1])
+    end)
+end)
+
+T.test("video: an export writes the mod and videos, copying from the file a piece at a time", function()
+    with(function(objects, convert)
         convert("clip")
-        out = Video.saveBlocks(source(packed))
-        T.eq(source(out)[1].name, "two", "no screen, can be packed again: dropped")
-        T.eq(#source(out), 1)
+        Video.attach({ objects[1] }, "clip")
+        local block = assert(Video.pack("clip"))
+        local realOpen = io.open
+        local disk = { ["data/mod/m.tbm"] = "old\r\n" .. block }
+        io.open = function(path, mode, root)
+            if path:sub(1, 9) ~= "data/mod/" then return realOpen(path, mode, root) end
+            if mode == "wb" then
+                disk[path] = ""
+                return { write = function(_, part) disk[path] = disk[path] .. part end, close = function() end }
+            end
+            if not disk[path] then return nil end
+            local at = 0
+            return { close = function() end,
+                seek = function(_, whence, to)
+                    at = whence == "end" and #disk[path] or to
+                    return at
+                end,
+                read = function(_, n) return disk[path]:sub(at + 1, at + n) end }
+        end
+        local folder = MGE.modFolder
+        MGE.modFolder = "../data/mod/"
+        local ok, err = pcall(function()
+            T.eq(table.concat(Video.onlyIn("m.tbm"), " "), "", "custom/ has it")
+            local sources = Atmo.videos("m.tbm")
+            T.eq(sources[1].read(sources[1].from, sources[1].size), block, "byte for byte")
+            local items = Video.exportPlan(sources)
+            T.ok(items[1].entry ~= nil)
+            T.ok(Video.writeExport("../data/mod/out.tbm", "env_obj 1\n    pos 0 0 0", items))
+            T.eq(disk["data/mod/out.tbm"], "env_obj 1\r\n    pos 0 0 0\r\n" .. block)
+        end)
+        io.open, MGE.modFolder = realOpen, folder
+        assert(ok, err)
+    end)
+end)
+
+T.test("video: a file holding video custom/ lost is known before saving over it", function()
+    with(function(_, convert, files)
+        convert("clip")
+        local block = assert(Video.pack("clip"))
+        local folder = MGE.modFolder
+        MGE.modFolder = ""
+        T.files["held.tbm"] = "env_obj 1\n" .. block:gsub("\r", "")
+        local before = table.concat(Video.onlyIn("held.tbm"), " ")
+        files["custom/clip/info.txt"] = nil
+        local after = table.concat(Video.onlyIn("held.tbm"), " ")
+        MGE.modFolder = folder
+        T.eq(before, "")
+        T.eq(after, "clip")
     end)
 end)
 
 T.test("video: a new screen has the video's shape and faces the camera", function()
     with(function(_, convert, files)
         convert("clip")
-        files["custom/clip/info.txt"] = "atmovideo 1\nfps 15\nframes 2\nframe 320 180\ntexture 404 720\n"
+        files["custom/clip/info.txt"] = "atmovideo 1\nfps 15\nframes 8\nper 4\nframe 320 180\ntexture 400 720\n"
         T.near(Video.aspect("clip"), 0.5625, 1e-9)
         T.eq(Video.aspect("unknown"), 0.75)
         local Colliders = MGE.AtmoPlay.Colliders
@@ -151,7 +217,9 @@ T.test("video: preview plays the selected screens' videos, on every screen showi
         load_texture = function(path) loads[#loads + 1] = path return #loads end
         unload_texture, set_color = function() end, function() end
         run_cmd = function(c) commands[#commands + 1] = c end
-        draw_box_m = function() drawn = drawn + 1 end
+        draw_box_m = function(_, _, _, _, _, _, _, texture)
+            if texture then drawn = drawn + 1 end -- not the black backs
+        end
         local ok, err = pcall(function()
             Video.preview("playing", {})
             T.eq(Video.previewState(), "stopped", "nothing selected")
@@ -200,32 +268,24 @@ T.test("video: too big for a mod isn't packed (it crashes the game)", function()
             T.eq(block, nil)
             T.ok(why:find("too big", 1, true) ~= nil, why)
             Video.MAX_PACK = before
-            local one = #Video.pack("clip")
-            Video.MAX_PACK = one + 100 -- room for one of the two
+            Video.MAX_PACK = Video.check("clip") + 100 -- room for one of the two
             Video.attach({ objects[1] }, "clip")
             Video.attach({ objects[2] }, "big")
-            local out, notes = Video.saveBlocks({})
-            T.ok(out:find("name=clip", 1, true) ~= nil and not out:find("name=big", 1, true))
-            T.ok(notes[2]:find("too big", 1, true) ~= nil, notes[2])
+            local items, notes = Video.exportPlan({})
+            T.eq(#items, 1)
+            T.eq(items[1].name, "clip")
+            T.ok(notes[1]:find("too big", 1, true) ~= nil, notes[1])
         end)
         Video.MAX_PACK = before
         assert(ok, err)
     end)
 end)
 
-T.test("video: a packed conversion packs its textures and says so; a re-conversion packed differs", function()
+T.test("video: an older unpacked conversion isn't taken", function()
     with(function(_, convert, files)
         convert("clip")
-        local plain = assert(Video.pack("clip"))
-        T.ok(not plain:find(" per=", 1, true))
-        files["custom/clip/info.txt"] = "atmovideo 1\r\nfps 15\r\nframes 7\r\nper 4\r\nframe 4 4\r\ntexture 4 16\r\n"
-        T.ok(Video.stale(plain, "clip"))
-        local block = assert(Video.pack("clip"))
-        T.ok(block:find("frames=7 per=4 ", 1, true) ~= nil, "header")
-        local index = assert(MGE.AtmoPlay.Video.index(block, 1))
-        T.eq(#index.first, 2, "two textures for seven frames")
-        T.eq(index.per, 4)
-        T.ok(not Video.stale(block, "clip"))
+        files["custom/clip/info.txt"] = "atmovideo 1\nfps 15\nframes 2\nframe 4 4\ntexture 4 16\n"
+        T.eq(Video.folderInfo("clip"), nil)
+        T.ok(not Video.pack("clip"))
     end)
 end)
-

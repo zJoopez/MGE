@@ -349,81 +349,69 @@ local function leavePlayable()
     restorePlayerAtmo()
 end
 
----A mod file's whole text, compared with the last (interned: cheap) so a changed mod is read again
----@return string?
----@return string? raw the mod's text
----@return string? path where it was found (under data/mod)
----@return boolean? exact read byte for byte: positions in it are positions in the file
-local function readRaw(name)
-    local path = resolveModPath(name)
-    if not path then return nil, nil end
-    local binary = io.open("data/mod/" .. path, "rb", true)
-    if binary then
-        local raw = binary:read("*a")
-        binary:close()
-        return raw, path, true
-    end
-    local file = Files.Open(Runtime.MOD_FOLDER .. path, FILES_MODE_READONLY)
-    if not file.data then return nil, path end
-    local raw = file:readAll(true)
-    file:close()
-    return raw, path
-end
+---A mod to load: its text without video blocks, its videos left in the file
+---@class AtmoPlayRead
+---@field path string? under data/mod
+---@field raw string? the whole text (a mod without video: compared with the last, interned so cheap)
+---@field rest string?
+---@field videos table<string, table>? by name (Video.new)
+---@field signature table? a video mod's: compared instead of reading it whole again
 
--- A mod with a video isn't kept or reread whole (15 MB+): its size, what precedes the video and its end
+-- A mod with a video isn't read whole (hundreds of MB): its size, what precedes the video and its end
 local SIGNATURE_TAIL = 4096
 
+local function signatureOf(read, size, videos, file)
+    local tail = math.min(size, SIGNATURE_TAIL)
+    return { path = file, size = size, head = read(1, videos[1].from - 1), tail = read(size - tail + 1, tail) }
+end
+
 local function unchanged(signature)
-    local file = io.open(signature.path, "rb", true)
-    if not file then return false end
-    local same = file:seek("end") == signature.size
-    if same then
-        file:seek("set", 0)
-        same = file:read(#signature.head) == signature.head
+    local read, size = Format.fileReader(signature.path)
+    if not read or size ~= signature.size then return false end
+    return read(1, #signature.head) == signature.head
+        and read(size - #signature.tail + 1, #signature.tail) == signature.tail
+end
+
+---@return AtmoPlayRead
+local function readMod(name)
+    local path = resolveModPath(name)
+    if not path then return {} end
+    local file = "data/mod/" .. path
+    local read, size = Format.fileReader(file)
+    local whole = nil
+    if not read then -- no byte access: through Files, all of it
+        local handle = Files.Open(Runtime.MOD_FOLDER .. path, FILES_MODE_READONLY)
+        if not handle.data then return { path = path } end
+        whole = handle:readAll(true)
+        handle:close()
+        read, size = Format.reader(whole)
     end
-    if same then
-        file:seek("set", math.max(signature.size - SIGNATURE_TAIL, 0))
-        same = file:read("*a") == signature.tail
+    local videos = Format.scanVideos(read, size)
+    if not videos[1] then
+        local raw = whole or read(1, size)
+        return { path = path, raw = raw, rest = raw }
     end
-    file:close()
-    return same
+    local mods = {}
+    for _, video in ipairs(videos) do
+        if video.name and video.index then mods[video.name] = { read = read, index = video.index } end
+    end
+    return { path = path, raw = whole, rest = Format.withoutVideos(read, size, videos), videos = mods,
+        signature = not whole and signatureOf(read, size, videos, file) or nil }
 end
 
 ---Leaves the old playable mod, reads the new one
 ---@param raw string? its text, if already read
 ---@param path string? where readRaw found it
-local function switchMod(name, raw, path, exact)
+---@param name string
+---@param mod AtmoPlayRead? readMod's, if already read
+local function switchMod(name, mod)
     state.modName = name
-    if raw == nil then raw, path, exact = readRaw(name) end
-    state.modRaw, state.signature = raw, nil
+    mod = mod or readMod(name)
+    state.modRaw, state.signature = mod.raw, mod.signature
     state.drawError, state.ghostError = nil, nil -- each mod reports its own once
     if state.loaded then leavePlayable() end
-    path = path or resolveModPath(name)
-    if path then
-        local rest, videos = raw, {}
-        local ranges = raw and Format.videoRanges(raw) or {}
-        if ranges[1] then
-            rest = Format.withoutVideos(raw, ranges) -- no copies of the blocks
-            local file = "data/mod/" .. path
-            for _, range in ipairs(ranges) do
-                if range.name and range.to then
-                    -- read byte for byte: left in the file, only its frames' places kept
-                    videos[range.name] = exact and { path = file, index = Video.index(raw, range.from) }
-                        or raw:sub(range.from, range.to)
-                end
-            end
-            if exact then
-                state.signature = { path = file, size = #raw, head = raw:sub(1, ranges[1].from - 1),
-                    tail = raw:sub(-SIGNATURE_TAIL) }
-                state.modRaw = nil
-            end
-        end
-        state.loaded = loadPlayable(path, rest, videos)
-    end
-    if state.signature then
-        raw = nil
-        collectgarbage() -- the mod's text, once
-    end
+    local path = mod.path or resolveModPath(name)
+    if path then state.loaded = loadPlayable(path, mod.rest, mod.videos) end
     if NS.UI and NS.UI.shown and NS.UI.shown() then NS.UI.refresh() end
     if state.loaded and state.loaded.dynamics and #state.loaded.dynamics.entries > 0 then replayCacheOff() end
 end
@@ -457,8 +445,8 @@ local function onMatchBegin()
     end
     local name = get_game_rules().mod
     if not (name == state.modName and state.signature and unchanged(state.signature)) then
-        local raw, path, exact = readRaw(name)
-        if name ~= state.modName or raw ~= state.modRaw then switchMod(name, raw, path, exact) end
+        local mod = readMod(name)
+        if name ~= state.modName or mod.signature or mod.raw ~= state.modRaw then switchMod(name, mod) end
     end
     if state.loaded then
         local ws = get_world_state()

@@ -392,24 +392,20 @@ function MGE.hasUnsavedChanges()
         or (ModData.parsed.playable ~= nil) ~= (MGE.savedPlayable == true)
 end
 
+---The mod as Save writes it (no video: Export > Video mod packs it)
+---@return string text
+---@return table? plan a playable mod's pool plan
+local function modText()
+    MGE.syncGamerules()
+    local parsed = ModData.parsed
+    if parsed.playable then return MGE.Playable.text(parsed, Atmo.currentText()) end -- mod, pool and atmo
+    return Atmo.bundledText(FileHandler.modText(parsed)), nil -- the mod with its atmo inside
+end
+
 ---Writes the mod to path, which becomes the source, then applies
 ---@param path string
 local function writeMod(path)
-    MGE.syncGamerules()
-    local parsed = ModData.parsed
-    local text, plan
-    if parsed.playable then
-        text, plan = MGE.Playable.text(parsed, Atmo.currentText()) -- mod, pool and atmo in one file
-    else
-        text = Atmo.bundledText(FileHandler.modText(parsed)) -- the mod with its atmo inside
-    end
-    -- the source's videos, read before path is written (it may be the source). An export has none: then the
-    -- replaced project's
-    local videos = Atmo.videoBlocks(MGE.sourcePath)
-    local _, sourceName = splitModPath(MGE.sourcePath)
-    if #videos == 0 and sourceName ~= MGE.projectName(sourceName) then videos = Atmo.videoBlocks(path) end
-    local video, videoNotes = MGE.Video.saveBlocks(videos)
-    if video then text = text .. "\n" .. video end
+    local text, plan = modText()
     if not writeText(path, text) then
         MGE.say("couldn't save " .. path)
         return
@@ -425,7 +421,7 @@ local function writeMod(path)
         MGE.say("saved " .. path .. (count > 0 and (" (+" .. count .. " atmo objects)") or ""))
     end
     Atmo.markSaved()
-    for _, note in ipairs(videoNotes) do MGE.say(note) end
+    if MGE.Video.names()[1] then MGE.say("video not in the file: World > Export > Video mod to share it") end
     local warning = MGE.Main and MGE.Main.dynamicWarning()
     if warning then MGE.say("saved with " .. warning) end
     MGE.apply()
@@ -454,6 +450,30 @@ function MGE.exportCleanMod()
                 MGE.say("couldn't write " .. path)
             end
         end)
+end
+
+---World > Export > Video mod: the mod with its videos packed in, one file to share
+function MGE.exportVideoMod()
+    if not MGE.Video.names()[1] then
+        MGE.say("no video screens to pack (Atmo list, Video tab)")
+        return
+    end
+    MGE.askExportName("Export with video (" .. MGE.saveFolder .. MGE.EXPORT_PREFIX .. "<name>_video)", function(name)
+        local path = MGE.saveFolder .. name .. "_video.tbm"
+        local items, notes, complete = MGE.Video.exportPlan(Atmo.videos(MGE.sourcePath))
+        for _, note in ipairs(notes) do MGE.say(note) end
+        for _, item in ipairs(items) do
+            if item.entry and item.entry.file == path then
+                MGE.say("its video is read from " .. path .. ": export under another name")
+                return
+            end
+        end
+        if not items[1] then return end
+        local text = modText()
+        if MGE.Video.writeExport(MGE.modFolder .. path, text, items) then
+            MGE.say("exported " .. path .. (complete and "" or " (not every video is in it)"))
+        end
+    end)
 end
 
 ---@param path string
@@ -531,7 +551,14 @@ function MGE.save()
                 "with it.\n") or "") ..
             "(World > Core > Name saves under another name)", function() writeMod(target) end)
     else
-        writeMod(target)
+        local only = Files.Exists(MGE.modFolder .. target) and MGE.Video.onlyIn(target) or {}
+        if #only > 0 then
+            MGE.confirm(target .. " holds video that isn't in Toribash/custom/: " .. table.concat(only, ", ") ..
+                ".\nSaving writes the mod without it. Export > Video mod first to keep a copy.",
+                function() writeMod(target) end)
+        else
+            writeMod(target)
+        end
     end
 end
 

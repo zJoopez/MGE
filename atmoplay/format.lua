@@ -59,48 +59,133 @@ function Format.isSectionStart(line)
     return word ~= nil and SECTION_WORDS[word] == true
 end
 
----Where a mod's video block (docs/atmo-video-plan.md) is: one a video
----@param raw string
----@param init integer? where to look from
----@return integer? from
----@return integer? to its last byte, nil when it's cut short
-function Format.videoRange(raw, init)
-    init = init or 1
-    local from = init == 1 and raw:sub(1, 11) == "#atmovideo " and 1 or nil
-    if not from then
-        from = raw:find("\n#atmovideo %d", math.max(init - 1, 1)) -- the line break before counts
-        if not from then return nil, nil end
-        from = from + 1
-    end
-    local _, to = raw:find("\n#atmovideo end[^\n]*\n?", from)
-    return from, to
+-- Video blocks (docs/atmo-video-plan.md) run to hundreds of MB: a mod's are found by reading it a chunk at a time,
+-- never whole. read(first, count) gives bytes from position first (1-based)
+
+local CHUNK = 1024 * 1024
+local OVERLAP = 256 -- longer than a marker line
+local MARKS = { "\n#atmovideo ", "\n#vf", "\n#va" }
+
+---@class AtmoVideoBlock
+---@field from integer its "#atmovideo" line's first byte
+---@field to integer? its last byte, nil when it's cut short
+---@field header string
+---@field name string?
+---@field index table? the player's: name, fps, frames, first[i] / last[i] of texture i's lines, audio = { first, last }
+
+---A text as a reader
+---@param text string
+---@return fun(first: integer, count: integer): string read
+---@return integer size
+function Format.reader(text)
+    return function(first, count) return text:sub(first, first + count - 1) end, #text
 end
 
----@param raw string
----@return { from: integer, to: integer?, name: string? }[] every video block, in order
-function Format.videoRanges(raw)
-    local ranges = {}
-    local from, to = Format.videoRange(raw)
-    while from do
-        ranges[#ranges + 1] = { from = from, to = to, name = raw:match("^#atmovideo %d+ name=([%w_-]+)", from) }
-        if not to then break end
-        from, to = Format.videoRange(raw, to + 1)
-    end
-    return ranges
+---A file as a reader, opened for each read
+---@param path string from Toribash's folder
+---@return (fun(first: integer, count: integer): string)? read nil when the file can't be read byte for byte
+---@return integer? size
+function Format.fileReader(path)
+    local file = io.open(path, "rb", true)
+    if not file then return nil end
+    local size = file:seek("end")
+    file:close()
+    if not size then return nil end
+    return function(first, count)
+        local handle = io.open(path, "rb", true)
+        if not handle then error("can't read " .. path, 0) end
+        handle:seek("set", first - 1)
+        local bytes = handle:read(count)
+        handle:close()
+        return bytes or ""
+    end, size
 end
 
----A mod's text without its video blocks (their lines aren't worth splitting; a cut one goes with all after it)
----@param raw string
----@param ranges table[] Format.videoRanges(raw)
+-- a block's index from its frame and audio marker lines; nil for one Atmo Play can't play
+local function indexOf(block, items, finish)
+    local header = block.header
+    local fps, frames = tonumber(header:match("fps=(%d+)")), tonumber(header:match(" frames=(%d+)"))
+    if not header:match("^#atmovideo 2 .* per=4 ") or not block.name or not fps or fps < 1 or not frames then
+        return nil
+    end
+    local index = { name = block.name, fps = fps, frames = frames, first = {}, last = {} }
+    for k, item in ipairs(items) do
+        -- the data runs to the line break before the next marker
+        local first, last = item.after, (items[k + 1] and items[k + 1].at or finish) - 2
+        if item.line == "#vf" then
+            index.first[#index.first + 1], index.last[#index.last + 1] = first, last
+        else
+            index.audio = { first, last }
+        end
+    end
+    if #index.first == 0 then return nil end
+    return index
+end
+
+---Every video block, in order. Data lines start "#v " and hold no line break, so markers only match at line starts
+---@param read fun(first: integer, count: integer): string
+---@param size integer
+---@param chunk integer? bytes read at a time (tests)
+---@return AtmoVideoBlock[]
+function Format.scanVideos(read, size, chunk)
+    chunk = chunk or CHUNK
+    local marks = {}
+    ---A marker line at `i` of `text`, whose first byte is file position `base`
+    local function mark(text, i, base)
+        local line = text:match("^[^\r\n]*", i)
+        local brk = text:match("^\r?\n", i + #line)
+        marks[#marks + 1] = { at = base + i - 1, line = line, after = base + i - 1 + #line + (brk and #brk or 0) }
+    end
+    if read(1, 11) == "#atmovideo " then mark(read(1, OVERLAP), 1, 1) end
+    local pos = 1
+    while pos <= size do
+        local text = read(pos, chunk + OVERLAP)
+        for _, pattern in ipairs(MARKS) do
+            local i = text:find(pattern, 1, true)
+            while i and i <= chunk do -- later ones are the next chunk's
+                mark(text, i + 1, pos)
+                i = text:find(pattern, i + 1, true)
+            end
+        end
+        pos = pos + chunk
+    end
+    table.sort(marks, function(a, b) return a.at < b.at end)
+
+    local videos, open, items = {}, nil, nil
+    for _, m in ipairs(marks) do
+        if m.line:match("^#atmovideo %d") then
+            open = { from = m.at, header = m.line, name = m.line:match("name=([%w_-]+)") }
+            items = {}
+            videos[#videos + 1] = open
+        elseif open and m.line:match("^#atmovideo end") then
+            open.to = m.after - 1
+            open.index = indexOf(open, items, m.at)
+            open = nil
+        elseif open and (m.line == "#vf" or m.line == "#va") then
+            items[#items + 1] = m
+        end
+    end
+    return videos
+end
+
+---@param text string
+---@return AtmoVideoBlock[]
+function Format.videoRanges(text)
+    return Format.scanVideos(Format.reader(text))
+end
+
+---A mod without its video blocks (their lines aren't worth splitting; a cut one goes with all after it)
+---@param read fun(first: integer, count: integer): string
+---@param size integer
+---@param videos AtmoVideoBlock[] Format.scanVideos'
 ---@return string
-function Format.withoutVideos(raw, ranges)
-    if not ranges[1] then return raw end
+function Format.withoutVideos(read, size, videos)
     local parts, at = {}, 1
-    for _, range in ipairs(ranges) do
-        parts[#parts + 1] = raw:sub(at, range.from - 1)
-        at = range.to and range.to + 1 or #raw + 1
+    for _, video in ipairs(videos) do
+        if video.from > at then parts[#parts + 1] = read(at, video.from - at) end
+        at = video.to and video.to + 1 or size + 1
     end
-    parts[#parts + 1] = raw:sub(at)
+    if at <= size then parts[#parts + 1] = read(at, size - at + 1) end
     return table.concat(parts)
 end
 
@@ -109,12 +194,12 @@ end
 ---@return string rest
 ---@return string[] blocks whole ones
 function Format.extractVideos(raw)
-    local ranges = Format.videoRanges(raw)
-    local blocks = {}
-    for _, range in ipairs(ranges) do
-        if range.to then blocks[#blocks + 1] = raw:sub(range.from, range.to) end
+    local videos, blocks = Format.videoRanges(raw), {}
+    for _, video in ipairs(videos) do
+        if video.to then blocks[#blocks + 1] = raw:sub(video.from, video.to) end
     end
-    return Format.withoutVideos(raw, ranges), blocks
+    local read, size = Format.reader(raw)
+    return Format.withoutVideos(read, size, videos), blocks
 end
 
 ---Lines Atmo Play writes: header, note, markers and atmo lines

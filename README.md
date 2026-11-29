@@ -169,7 +169,9 @@ A box in the atmo can show a video, with sound, for players running **Atmo Play*
 2. **Add a screen:** on the Atmo list's **Video** tab, **Add screen** and pick the video: a box in its shape
    appears facing you. Or select a box you have and give it one with **Selected**. **Loop** repeats it,
    **Preview** plays it in the editor.
-3. **Save.** The video is packed into the mod, so the `.tbm` is all you share.
+3. **Save** as usual: the video stays in `custom/<name>/`, so saving stays quick.
+4. **Share:** **World → Export → Video mod** writes `modmaker/exp_<name>_video.tbm` with the videos packed in,
+   the one file others need.
 
 - The picture is on the box's front (its -y side). Keep it thin along y; width and height are x and z, best
   in the video's shape (4:3: 6.4 and 4.8; 16:9: 6.4 and 3.6).
@@ -180,8 +182,8 @@ A box in the atmo can show a video, with sound, for players running **Atmo Play*
 - Size and speed: the default (192 pixels high, gray) is about 3.5 MB a minute for black and white footage.
   Up to 360 high keeps every frame; 720 costs a lot of fps. **Color is many times bigger** (a 3.5 minute music
   video: about 230 MB at 192 high, 1.9 GB at 720).
-- A mod takes up to 80 MB of video. The converter tells the size before it starts; MGE won't pack more (the
-  screen then plays only where the `custom/` folder is).
+- A video mod takes up to 200 MB of video (over about 70 MB haven't been tried). The converter tells the size
+  before it starts; Export leaves out what doesn't fit.
 - While MGE is open the video only shows in Preview.
 
 ## Keyboard shortcuts
