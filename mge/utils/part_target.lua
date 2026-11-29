@@ -208,11 +208,10 @@ local function build(parts, key)
     function t.scaleBy(factors)
         t.restoreLive()
         PartList.edit(function(section, player, bodies, mirrorX)
-            BodyParts.transform(section, player, bodies, {
-                sides = function(s, name)
-                    return PartTarget.scaleSides(BodyParts.shape(section, name) or "box", s, factors)
-                end,
-            }, mirrorX)
+            local function scale(s, name)
+                return PartTarget.scaleSides(BodyParts.shape(section, name) or "box", s, factors)
+            end
+            BodyParts.transform(section, player, bodies, { sides = scale, grip = scale }, mirrorX)
         end)
     end
     return t

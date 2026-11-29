@@ -402,3 +402,19 @@ T.test("players: a head edit on a turned player is measured back: the groin on i
         end)
     end
 end)
+
+T.test("players: scaling a fighter scales the hands' grip size", function()
+    local mod = POSITIONED .. table.concat({ "", "player 0", "   body r_hand", "      pos -0.35 0.85 2.3",
+        "      sides 0.2 0.2 0.2", "" }, string.char(10))
+    BODY_IDS.R_HAND = 4 -- the fake game has no hands otherwise
+    local ok, err = pcall(withGame, mod, function(sim)
+        MGE.Players.scaleBy({ 0 }, 2)
+        sim.tick()
+        sim.tick()
+        local after = section0()
+        T.nearList(vecOf(after, "body", "r_hand", "sides"), { 0.4, 0.4, 0.4 }, 1e-9, "sides doubled")
+        T.nearList(vecOf(after, "body", "r_hand", "alt_sides"), { 0.6, 0.2, 0.3 }, 1e-9, "the classic grip size, doubled")
+    end)
+    BODY_IDS.R_HAND = nil
+    if not ok then error(err, 0) end
+end)

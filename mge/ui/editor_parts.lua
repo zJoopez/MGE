@@ -140,7 +140,6 @@ local BODY_PHYSICS = {
     { "partFriction", "Friction", "friction", nil, "Grip (classic 0.3)." },
     { "partBounce", "Bounce", "bounce", nil, "Bounciness (classic 0.1)." },
     { "partHardness", "Hardness", "hardness", 0, "Classic 1." },
-    { "partFlag", "Flag", "flag", 0, "The line's number as the mod writes it\n(classic 0, hands 1).", true },
 }
 -- scoring, as the game's old menu names it (its Damage To Score has no body line: a gamerule)
 local BODY_SCORING = {
@@ -150,7 +149,54 @@ local BODY_SCORING = {
         "MGE doesn't edit the trigger itself.", true },
 }
 
----Pos, Rot, Sides, Shape
+---The flag's bits, lit when every selected body has one; a click clears it then, else sets it on all
+---@param holder UIElement
+---@param parts PartItem[]
+local function flagRow(holder, parts)
+    local toggles = {}
+    for _, entry in ipairs(BodyParts.FLAG_BITS) do
+        local label, bit = entry[1], entry[2]
+        local all = #parts > 0
+        for _, it in ipairs(parts) do
+            all = all and BodyParts.hasFlag(BodyParts.number(it.section, it.name, "flag") or 0, bit)
+        end
+        toggles[#toggles + 1] = { label = label, active = all, onClick = function()
+            if #parts == 0 then return end
+            editSelected(function(section, _, names, mirrorX)
+                BodyParts.setFlag(section, names, bit, not all, mirrorX ~= nil)
+            end)
+        end }
+    end
+    Rows.createToggleButtonRow("Flags", holder, toggles, "Lit when every selected body has it.\n" ..
+        "No DQ: touching the ground doesn't\ndisqualify. Hands keep their grip bit.")
+end
+
+---Grip size (alt_sides): a hand's size while gripping. Selected hands only (Mirror: the twin too)
+---@param holder UIElement
+---@param parts PartItem[]
+local function gripRow(holder, parts)
+    local hands = {}
+    for _, it in ipairs(parts) do
+        if it.name == "r_hand" or it.name == "l_hand" then hands[#hands + 1] = it end
+    end
+    inwuts.partGrip = createInputRow("Grip size", holder, function(_, i)
+        local typed = readInputs(inwuts.partGrip, i)[i]
+        if not typed or typed <= 0 then return end
+        if #hands == 0 then return MGE.say("select a hand to set its grip size") end
+        editSelected(function(section, _, names, mirrorX)
+            for _, n in ipairs(BodyParts.withTwins(names, mirrorX ~= nil, section, "body")) do
+                if n == "r_hand" or n == "l_hand" then
+                    local s = BodyParts.vector(section, "body", n, "alt_sides") or { 0.3, 0.1, 0.15 }
+                    s[i] = typed
+                    BodyParts.setBodyLine(section, n, "alt_sides", MGE.FileHandler.formatNumbers(s[1], s[2], s[3]))
+                end
+            end
+        end)
+    end, Rows.sharedHints(hands, 3, function(it) return BodyParts.vector(it.section, "body", it.name, "alt_sides") end,
+        hint), "A hand's size while it grips (alt_sides),\nas Sides; classic 0.3 0.1 0.15. Hands only.")
+end
+
+---Pos, Rot, Sides, Grip size, Shape
 ---@param holder UIElement
 ---@param parts PartItem[]
 local function bodyTransform(holder, parts)
@@ -203,6 +249,7 @@ local function bodyTransform(holder, parts)
     partLabels.scale = setAxisRow("Sides", "sides",
         "Size, set on all: box X Y Z, sphere X radius,\npill X radius Y length.")
     highlightPartLabels()
+    gripRow(holder, parts)
 
     -- Shape: lit when the selection shares one
     local shared = nil
@@ -432,9 +479,12 @@ end
 -- at most PANEL_ROWS rows: every header and the open group's (5 at most)
 ---@type PartGroup[]
 local BODY_GROUPS = {
-    { id = "transform", label = "Transform", contents = "Pos, Rot, Sides, Shape", build = bodyTransform },
-    { id = "physics", label = "Physics", contents = "Density, Friction, Bounce, Hardness, Flag",
-        build = function(holder, parts) numberRows(holder, parts, BODY_PHYSICS, bodyNumber, writeBodyNumber) end },
+    { id = "transform", label = "Transform", contents = "Pos, Rot, Sides, Grip size, Shape", build = bodyTransform },
+    { id = "physics", label = "Physics", contents = "Density, Friction, Bounce, Hardness, Flags",
+        build = function(holder, parts)
+            numberRows(holder, parts, BODY_PHYSICS, bodyNumber, writeBodyNumber)
+            flagRow(holder, parts)
+        end },
     { id = "thrust", label = "Thrust", contents = "Frames, Direction, Axes", build = bodyThrust },
     { id = "scoring", label = "Scoring", contents = "Multiplier, Trig score, Score once",
         build = function(holder, parts)
@@ -456,7 +506,7 @@ local JOINT_GROUPS = {
 }
 
 -- each page's input lists: typed text is kept over a rebuild
-local BODY_INPUTS = { "partPos", "partRot", "partSides", "partThrustFrames", "partThrustDir" }
+local BODY_INPUTS = { "partPos", "partRot", "partSides", "partGrip", "partThrustFrames", "partThrustDir" }
 local JOINT_INPUTS = { "jointPartPos", "jointPartAxis", "jointPartRange" }
 for _, set in ipairs({ { BODY_INPUTS, { BODY_PHYSICS, BODY_SCORING } },
     { JOINT_INPUTS, { JOINT_RADIUS, JOINT_MOTOR, JOINT_PHYSICS, JOINT_SCORING } } }) do

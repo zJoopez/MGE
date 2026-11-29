@@ -39,8 +39,8 @@ BodyParts.DEFAULTS = {
         l_pecs = { shape = "box", sides = { 0.2, 0.15, 0.2 }, pos = { 1.25, 0.9, 2.15 } },
         l_biceps = { shape = "box", sides = { 0.4, 0.2, 0.2 }, pos = { 1.55, 0.9, 2.3 } },
         l_triceps = { shape = "box", sides = { 0.4, 0.1, 0.1 }, pos = { 1.95, 0.9, 2.3 } },
-        r_hand = { shape = "box", sides = { 0.22, 0.22, 0.22 }, pos = { -0.35, 0.85, 2.3 } },
-        l_hand = { shape = "box", sides = { 0.22, 0.22, 0.22 }, pos = { 2.35, 0.85, 2.3 } },
+        r_hand = { shape = "box", sides = { 0.22, 0.22, 0.22 }, alt_sides = { 0.3, 0.1, 0.15 }, pos = { -0.35, 0.85, 2.3 } },
+        l_hand = { shape = "box", sides = { 0.22, 0.22, 0.22 }, alt_sides = { 0.3, 0.1, 0.15 }, pos = { 2.35, 0.85, 2.3 } },
         r_butt = { shape = "box", sides = { 0.1, 0.1, 0.1 }, pos = { 0.8, 1, 1.45 } },
         l_butt = { shape = "box", sides = { 0.1, 0.1, 0.1 }, pos = { 1.2, 1, 1.45 } },
         r_thigh = { shape = "cylinder", sides = { 0.12, 0.3, 0 }, pos = { 0.8, 1, 1.1 } },
@@ -190,6 +190,31 @@ function BodyParts.setNumber(section, names, key, value, mirror)
     local text = key == "flag" and tostring(math.floor(value + 0.5)) or MGE.FileHandler.formatNumber(value)
     for _, n in ipairs(BodyParts.withTwins(names, mirror, section, "body")) do
         BodyParts.setProp(BodyParts.part(section, "body", n, true) --[[@as BodyPart]], key, text)
+    end
+end
+
+-- the body flag's bits, as the game's old menu names them; bit 1 (classic hands) isn't one of them
+BodyParts.FLAG_BITS = { { "Shield", 2 }, { "Weapon", 4 }, { "Static", 8 }, { "No Grip", 16 }, { "No DQ", 32 } }
+
+---@param value number
+---@param bit number a single bit
+---@return boolean
+function BodyParts.hasFlag(value, bit)
+    return math.floor(value / bit) % 2 == 1
+end
+
+---Turns a flag bit on or off on the bodies (their twins with mirror), each keeping its other bits
+---@param section BodySection
+---@param names string[]
+---@param bit number
+---@param on boolean
+---@param mirror boolean?
+function BodyParts.setFlag(section, names, bit, on, mirror)
+    for _, n in ipairs(BodyParts.withTwins(names, mirror, section, "body")) do
+        local value = BodyParts.number(section, n, "flag") or 0
+        if BodyParts.hasFlag(value, bit) ~= on then
+            BodyParts.setBodyLine(section, n, "flag", tostring(on and value + bit or value - bit))
+        end
     end
 end
 
@@ -829,14 +854,15 @@ function BodyParts.reset(section, bodies, joints, mirror)
     return removed
 end
 
----@alias BodyPartFns { pos: (fun(p: number[], name: string): number[])?, rot: (fun(r: number[], name: string): number[])?, sides: (fun(s: number[], name: string): number[])? }
+---grip: a hand's grip size (alt_sides), apart from sides so typing Sides leaves it
+---@alias BodyPartFns { pos: (fun(p: number[], name: string): number[])?, rot: (fun(r: number[], name: string): number[])?, sides: (fun(s: number[], name: string): number[])?, grip: (fun(s: number[], name: string): number[])? }
 
 ---The same edit seen in the mirror: pos and rot mirrored in, edited, mirrored back; sides as they are
 ---@param fns BodyPartFns
 ---@param cx number BodyParts.mirrorX
 ---@return BodyPartFns
 local function mirrored(fns, cx)
-    local out = { sides = fns.sides }
+    local out = { sides = fns.sides, grip = fns.grip }
     if fns.pos then
         out.pos = function(p, name)
             return BodyParts.mirrorPos(fns.pos(BodyParts.mirrorPos(p, cx), name), cx)
@@ -926,6 +952,11 @@ function BodyParts.transform(section, player, bodies, fns, mirrorX, joints)
         if f.sides then
             local s = f.sides(BodyParts.vector(section, "body", name, "sides") or { 0, 0, 0 }, name)
             BodyParts.setProp(part, "sides", fmt(s[1], s[2], s[3]))
+        end
+        local grip = f.grip and BodyParts.vector(section, "body", name, "alt_sides") -- hands only
+        if grip then
+            local s = f.grip(grip, name)
+            BodyParts.setProp(part, "alt_sides", fmt(s[1], s[2], s[3]))
         end
     end
     for joint, K in pairs(jointTarget) do

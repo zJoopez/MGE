@@ -491,8 +491,8 @@ function Players.setValues(player, typedPos, typedRot)
 end
 
 -- scaling -------------------------------------------------------------------------------------------
--- Scaling rewrites the `player N` section's part positions, sides and joint radii around the model's
--- center. Density and strength stay (a bigger player is heavier)
+-- Scaling rewrites the `player N` section's part positions, sides (hands' grip size too) and joint radii around
+-- the model's center. Density and strength stay (a bigger player is heavier)
 
 local BodyParts = MGE.BodyParts
 local parseSection, getProp, setProp = BodyParts.parseSection, BodyParts.getProp, BodyParts.setProp
@@ -541,7 +541,9 @@ local function scaleSection(player, factor)
             local b = get_body_info(player, bp.id)
             local pos = readVec(getProp(part, "pos")) or toModel({ b.pos.x, b.pos.y, b.pos.z })
             local sides = readVec(getProp(part, "sides")) or { b.sides.x, b.sides.y, b.sides.z }
-            table.insert(entries, { part = part, pos = pos, sides = sides })
+            local d = BodyParts.DEFAULTS.body[bp.name]
+            local grip = d and d.alt_sides and (readVec(getProp(part, "alt_sides")) or d.alt_sides)
+            table.insert(entries, { part = part, pos = pos, sides = sides, grip = grip })
         end
     end
     for _, jp in ipairs(Players.parts(player, "joint")) do
@@ -568,6 +570,9 @@ local function scaleSection(player, factor)
         setProp(e.part, "pos", fmt(p[1], p[2], p[3]))
         if e.sides then
             setProp(e.part, "sides", fmt(e.sides[1] * factor, e.sides[2] * factor, e.sides[3] * factor))
+            if e.grip then
+                setProp(e.part, "alt_sides", fmt(e.grip[1] * factor, e.grip[2] * factor, e.grip[3] * factor))
+            end
         else
             setProp(e.part, "radius", FH.formatNumber(e.radius * factor))
         end
