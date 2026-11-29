@@ -59,6 +59,19 @@ function Format.isSectionStart(line)
     return word ~= nil and SECTION_WORDS[word] == true
 end
 
+---Takes the video block (docs/atmo-video-plan.md) out of a mod's text: its 60k lines aren't worth splitting
+---@param raw string
+---@return string rest
+---@return string? block
+function Format.extractVideo(raw)
+    local from = raw:sub(1, 11) == "#atmovideo " and 1 or raw:find("\n#atmovideo %d")
+    if not from then return raw, nil end
+    if from > 1 then from = from + 1 end
+    local _, to = raw:find("\n#atmovideo end[^\n]*\n?", from)
+    if not to then return raw:sub(1, from - 1), nil end -- cut short: no video
+    return raw:sub(1, from - 1) .. raw:sub(to + 1), raw:sub(from, to)
+end
+
 ---Lines Atmo Play writes: header, note, markers and atmo lines
 ---@param line string
 ---@return boolean
@@ -176,7 +189,10 @@ function Format.split(lines)
     local i = 1
     while i <= #lines do
         local line = lines[i]:gsub("\r$", "")
-        if result.header then
+        if line:match("^#atmovideo %d") then -- a video block is neither the mod's nor the atmo's (Save copies it)
+            repeat i = i + 1 until i > #lines or lines[i]:match("^#atmovideo end")
+            i = i + 1
+        elseif result.header then
             local atmoLine = atmoLineOf(line)
             if atmoLine then result.atmo[#result.atmo + 1] = atmoLine end
             i = i + 1
@@ -191,7 +207,10 @@ function Format.split(lines)
                 i = i + 1
                 while i <= #lines do
                     local bodyLine = lines[i]:gsub("\r$", "")
-                    if Format.isSectionStart(bodyLine) or Format.parseHeader(bodyLine) or bodyLine:match("^#@") then break end
+                    if Format.isSectionStart(bodyLine) or Format.parseHeader(bodyLine) or bodyLine:match("^#@")
+                        or bodyLine:match("^#atmovideo ") then
+                        break
+                    end
                     if markerOf(bodyLine:match("^%s*(.-)%s*$")) then marked = true end
                     block[#block + 1] = bodyLine
                     i = i + 1

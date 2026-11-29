@@ -644,3 +644,49 @@ run("max draws: 1000 by default, a limit saved, read back and passed to the draw
     assert(ok, err)
     T.eq(seen, 500, "the drawer gets it")
 end)
+
+run("video: a mod with a screen and video opens a player, draws, plays from the window's calls, cleans up", function(game)
+    local Format = ATMOPLAY.Format
+    local lines = { "env_obj 1", "    shape box", "    flag 8", "", Format.headerLine({ mode = Format.DRAW_MODE }) }
+    for _, line in ipairs({ "env_obj screen", "shape box", "pos 0 6 3", "sides 6.4 0.2 4.8", "video clip" }) do
+        lines[#lines + 1] = Format.ATMO_PREFIX .. line
+    end
+    for _, line in ipairs({ "#atmovideo 1 name=clip fps=10 frames=1", "#vf", "#v YWJj", "#va", "#v ZGVm", "#atmovideo end" }) do
+        lines[#lines + 1] = line
+    end
+    game.files["../data/mod/tv.tbm"] = table.concat(lines, "\n")
+
+    local names = { "load_texture", "unload_texture", "run_cmd", "set_color", "draw_box_m" }
+    local saved, written, commands, loaded, drawn = {}, {}, {}, 0, 0
+    for _, name in ipairs(names) do saved[name] = rawget(_G, name) end
+    local realOpen, realClock = io.open, os.clock_real
+    os.clock_real = function() return 1 end
+    io.open = function(path, mode)
+        if mode ~= "wb" then return nil end
+        return { write = function(_, d) written[path] = d end, close = function() written[path] = written[path] or "" end }
+    end
+    load_texture = function() loaded = loaded + 1 return loaded end
+    unload_texture = function() loaded = loaded - 1 end
+    run_cmd = function(c) commands[#commands + 1] = c end
+    set_color = function() end
+    draw_box_m = function() drawn = drawn + 1 end
+    local ok, err = pcall(function()
+        local Runtime = startRuntime()
+        T.eq(Runtime.videoState(), nil)
+        game.lm("tv.tbm")
+        T.eq(Runtime.videoState(), "stopped")
+        game.fire("draw3d")
+        T.eq(drawn, 1, "the screen shows the first frame")
+        Runtime.setVideo("playing")
+        T.eq(Runtime.videoState(), "playing")
+        T.ok(commands[1]:match("^music play data/script/.*video/audio%.ogg$"), commands[1])
+        Runtime.setVideo("stopped")
+        game.lm("plain.tbm")
+        T.eq(Runtime.videoState(), nil)
+        T.eq(commands[#commands], "music stop")
+        T.eq(loaded, 0, "textures freed")
+    end)
+    io.open, os.clock_real = realOpen, realClock
+    for _, name in ipairs(names) do rawset(_G, name, saved[name]) end
+    assert(ok, err)
+end)

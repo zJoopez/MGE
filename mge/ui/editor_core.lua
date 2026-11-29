@@ -104,6 +104,7 @@ end
 
 ---@type UIElement? the Color row's name button, lit while picking (rebuilt with the panel)
 local colorLabel = nil
+local colorPicking = false -- not WorldSelect.picking: Align picks too
 
 ---Pick from world: the next clicked object gives the selection its color. Color name or Esc cancels
 local function pickFromWorld()
@@ -114,8 +115,10 @@ local function pickFromWorld()
         setColors(now, function() return color end)
         MGE.say(string.format("%d objects got object %d's color", #now, source.id))
     end, function()
+        colorPicking = false
         Rows.setHighlighted(colorLabel, false)
     end)
+    colorPicking = true
     Rows.setHighlighted(colorLabel, true)
     MGE.say("click an object: the selection gets its color (Esc cancels)")
 end
@@ -158,7 +161,7 @@ local function buildColor(holder, selected)
     inwuts.color, _, colorLabel = createInputRow("Color", holder, function() adjustColor() end, colorHints,
         "RGBA 0-255 (up to 500: brighter), empty fields\nkeep each object's own. Click the name: color picker.",
         pickColor)
-    Rows.setHighlighted(colorLabel, MGE.WorldSelect.picking ~= nil)
+    Rows.setHighlighted(colorLabel, colorPicking)
 end
 
 -- Shape applies by reloading; visibility live

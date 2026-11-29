@@ -1,0 +1,197 @@
+-- atmoplay/video.lua: the mod's video block, base64, playback timing, texture slots and cleanup, against a fake
+-- game; screens out of Drawer.split
+local T = ...
+local Video, Drawer, Format = ATMOPLAY.Video, ATMOPLAY.Drawer, ATMOPLAY.Format
+
+local ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
+local function encode(data)
+    local out = {}
+    for i = 1, #data, 3 do
+        local a, b, c = data:byte(i, i + 2)
+        local v = a * 65536 + (b or 0) * 256 + (c or 0)
+        for k = 1, 4 do
+            local digit = math.floor(v / 64 ^ (4 - k)) % 64 + 1
+            local pad = (k == 3 and not b) or (k == 4 and not c)
+            out[#out + 1] = pad and "=" or ALPHABET:sub(digit, digit)
+        end
+    end
+    return table.concat(out)
+end
+
+local FRAMES = { "first\0\255", "second\r\n!", "third.." }
+local AUDIO = "OggS audio bytes"
+
+local function block(eol)
+    local lines = { "#atmovideo 1 name=clip fps=10 frames=3 frame=4x4 texture=4x16" }
+    local function data(bytes)
+        local text = encode(bytes)
+        for i = 1, #text, 5 do lines[#lines + 1] = "#v " .. text:sub(i, i + 4) end
+    end
+    for _, frame in ipairs(FRAMES) do
+        lines[#lines + 1] = "#vf"
+        data(frame)
+    end
+    lines[#lines + 1] = "#va"
+    data(AUDIO)
+    lines[#lines + 1] = "#atmovideo end"
+    return table.concat(lines, eol) .. eol
+end
+
+---Runs fn with fake files, textures, music and clock
+local function withGame(fn)
+    local game = { files = {}, loaded = {}, textures = {}, commands = {}, now = 100, drawn = 0, next = 0 }
+    local names = { "load_texture", "unload_texture", "run_cmd", "set_color", "draw_box_m" }
+    local saved = {}
+    for _, name in ipairs(names) do saved[name] = rawget(_G, name) end
+    local realOpen, realClock, realPath = io.open, os.clock_real, ATMOPLAY.scriptPath
+    ATMOPLAY.scriptPath = "ap/"
+    os.clock_real = function() return game.now end
+    io.open = function(path, mode)
+        if mode == "wb" then
+            local parts = {}
+            return { write = function(_, d) parts[#parts + 1] = d end,
+                close = function() game.files[path] = table.concat(parts) end }
+        end
+        if not game.files[path] then return nil end
+        return { read = function() return game.files[path] end, close = function() end }
+    end
+    -- as in game: a path still loaded gives the same texture
+    load_texture = function(path)
+        for id, p in pairs(game.loaded) do
+            if p == path then return id end
+        end
+        game.next = game.next + 1
+        game.loaded[game.next] = path
+        game.textures[game.next] = game.files[path] or path
+        return game.next
+    end
+    unload_texture = function(id)
+        assert(game.loaded[id], "unloaded twice")
+        game.loaded[id] = nil
+    end
+    run_cmd = function(c) game.commands[#game.commands + 1] = c end
+    set_color = function() end
+    draw_box_m = function(...)
+        game.drawn = game.drawn + 1
+        game.texture = select(8, ...)
+    end
+    local ok, err = pcall(fn, game)
+    io.open, os.clock_real, ATMOPLAY.scriptPath = realOpen, realClock, realPath
+    for _, name in ipairs(names) do rawset(_G, name, saved[name]) end
+    assert(ok, err)
+end
+
+local function held(game)
+    local n = 0
+    for _ in pairs(game.loaded) do n = n + 1 end
+    return n
+end
+
+T.test("video: base64 of every length decodes", function()
+    for n = 0, 7 do
+        local data = string.sub("\0\1\250\255abc", 1, n)
+        T.eq(Video.decode(encode(data)), data)
+    end
+end)
+
+T.test("video: the block comes out of the mod's text, LF and CRLF", function()
+    for _, eol in ipairs({ "\n", "\r\n" }) do
+        local mod = "gamerule" .. eol .. "#@ env_obj a" .. eol
+        local rest, found = Format.extractVideo(mod .. block(eol) .. "after")
+        T.eq(rest, mod .. "after")
+        T.eq(found, block(eol))
+        T.eq((Format.extractVideo(mod)), mod)
+    end
+    local rest, cut = Format.extractVideo("a\n#atmovideo 1 name=x\n#vf\n")
+    T.eq(rest, "a\n")
+    T.eq(cut, nil)
+end)
+
+T.test("video: plays the mod's frames in real time, pauses, ends, cleans up", function()
+    withGame(function(game)
+        local _, found = Format.extractVideo(block("\r\n"))
+        local video = assert(Video.new("clip", found))
+        local screens = { { video = "clip", pos = { 0, 0, 0 }, size = { 1, 1, 1 } },
+            { video = "other", pos = { 0, 0, 0 }, size = { 1, 1, 1 } } }
+        local function frame()
+            video:update()
+            video:draw(screens)
+            return game.textures[game.texture]
+        end
+        T.eq(frame(), FRAMES[1])
+        T.eq(game.drawn, 1)
+        video:play()
+        T.eq(game.commands[1], "music play data/script/ap/video/audio.ogg")
+        T.eq(game.files["ap/video/audio.ogg"], AUDIO)
+        game.now = game.now + 0.15
+        T.eq(frame(), FRAMES[2])
+        video:pause()
+        game.now = game.now + 5
+        T.eq(frame(), FRAMES[2])
+        video:play()
+        game.now = game.now + 0.1
+        T.eq(frame(), FRAMES[3])
+        game.now = game.now + 0.1
+        T.eq(video:update(), true)
+        T.eq(video.state, "stopped")
+        T.eq(table.concat(game.commands, "|", 2), "music pause|music resume|music stop")
+        for _ = 1, 20 do -- many replays: the slots stay few and the shown frame right
+            video:play()
+            game.now = game.now + 0.05 -- mid-frame: on a boundary floating point decides
+            for i = 1, 3 do
+                T.eq(frame(), FRAMES[i])
+                game.now = game.now + 0.1
+            end
+            video:stop()
+        end
+        assert(held(game) <= Video.SLOTS, "textures held: " .. held(game))
+        video:close()
+        T.eq(held(game), 0)
+        for path, data in pairs(game.files) do T.eq(data, "", path) end
+    end)
+end)
+
+T.test("video: a folder in custom/ when the mod has none; bad names refused", function()
+    withGame(function(game)
+        game.files["custom/clip/info.txt"] = "atmovideo 1\r\nfps 10\r\nframes 2\r\naudio audio.ogg\r\n"
+        local video = assert(Video.new("clip", nil))
+        video:update()
+        T.eq(game.loaded[video.texture], "../../custom/clip/f00001.png")
+        video:play()
+        T.eq(game.commands[1], "music play custom/clip/audio.ogg")
+        for _ = 1, 8 do -- the same two paths over and over
+            video:show(1)
+            video:show(2)
+            T.eq(game.loaded[video.texture], "../../custom/clip/f00002.png", "shown texture freed")
+        end
+        video:close()
+        T.eq(held(game), 0)
+        assert(not Video.new("../x", nil))
+        assert(not Video.new("missing", nil))
+    end)
+end)
+
+T.test("video: screens are left to video.lua by the drawer", function()
+    local split = Drawer.split({ "env_obj screen", "shape box", "pos 0 6 3", "sides 6.4 0.2 4.8", "video clip",
+        "env_obj wall", "shape box", "pos 1 0 1", "sides 1 1 1" })
+    T.eq(#split.screens, 1)
+    T.eq(split.screens[1].video, "clip")
+    T.eq(split.screens[1].size[3], 4.8)
+    T.eq(#split.items, 1)
+    T.eq(#split.gameLines, 0)
+end)
+
+T.test("video: MGE's split leaves the block out, with and without a header", function()
+    local own = { "env_obj 1", "    shape box" }
+    for _, header in ipairs({ Format.headerLine({ mode = Format.DRAW_MODE }), false }) do
+        local lines = { own[1], own[2] }
+        if header then
+            lines[#lines + 1] = header
+            lines[#lines + 1] = "#@ env_obj screen"
+        end
+        for line in block("\n"):gmatch("[^\n]+") do lines[#lines + 1] = line end
+        local split = Format.split(lines)
+        T.eq(table.concat(split.lines, "|"), table.concat(own, "|"))
+        T.eq(#split.atmo, header and 1 or 0)
+    end
+end)

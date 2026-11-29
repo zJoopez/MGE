@@ -66,22 +66,6 @@ function Players.hasPositions()
     return readList(POS) ~= nil
 end
 
----Position (engageplayerpos) of a player, nil when not set
----@param player integer 0-based
----@return number[]?
-function Players.getPos(player)
-    local list = readList(POS)
-    return list and { list[player * 3 + 1], list[player * 3 + 2], list[player * 3 + 3] }
-end
-
----Rotation in degrees (engageplayerrot) of a player, nil when positions aren't set
----@param player integer
----@return number[]?
-function Players.getRot(player)
-    if not Players.hasPositions() then return nil end
-    return tripleOf(readList(ROT) or {}, player)
-end
-
 -- live bodies ---------------------------------------------------------------------------------------
 
 ---Rotation of a body part, rows like the game's matrix (r0 r1 r2 is the first row)
@@ -473,21 +457,6 @@ end
 ---@param degrees number
 function Players.rotateBy(player, degrees)
     Players.rotateByMatrix(player, Mat3.rotZ(math.rad(degrees)))
-end
-
----Pos / Rot rows: sets the typed axes of a player's position or rotation (nil axes stay)
----@param player integer
----@param typedPos (number?)[]?
----@param typedRot (number?)[]?
-function Players.setValues(player, typedPos, typedRot)
-    ensurePositions(function()
-        local pos, rot = readList(POS) or {}, readList(ROT) or {}
-        for k = 1, 3 do
-            if typedPos and typedPos[k] then pos[player * 3 + k] = typedPos[k] end
-            if typedRot and typedRot[k] then rot[player * 3 + k] = typedRot[k] end
-        end
-        commit(pos, rot)
-    end)
 end
 
 -- scaling -------------------------------------------------------------------------------------------

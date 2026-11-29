@@ -366,6 +366,8 @@ T.test("parts selection: bodies and joints apart (names overlap)", function()
         table.sort(keys)
         T.eq(table.concat(keys, " "), "0:head 1:j:r_knee", "selections follow their player")
         T.eq(dropped, "parts", "the parts' history forgotten")
+        MGE.Main.selectedParts = { ["0:jaw"] = true }
+        T.eq(L.selected()[1].kind .. " " .. L.selected()[1].name, "body jaw", "a body starting with j")
     end)
     MGE.Main, MGE.Widgets, MGE.PartList, MGE.SelectionHistory = saved.Main, saved.Widgets, saved.PartList,
         saved.SelectionHistory

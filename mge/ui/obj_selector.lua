@@ -94,6 +94,25 @@ function obj_selector.grid(view, rect, items, opts, toReload)
     return restyleAll
 end
 
+---A grid page, under a pager row when there are several
+---@param view UIElement
+---@param items any[]
+---@param page integer
+---@param pageSize integer
+---@param onPage fun(page: integer) the pager: keep the page and rebuild
+---@param opts GridListOptions
+---@return integer page clamped
+function obj_selector.pagedGrid(view, items, page, pageSize, onPage, opts)
+    local list, shown, pageCount = ScrollList.paginate(items, page, pageSize)
+    local pagerH = pageCount > 1 and ScrollList.rowHeight or 0
+    if pageCount > 1 then
+        local pagerRow = view:addChild({ pos = { 0, 0 }, size = { view.size.w, pagerH } })
+        ScrollList.createPager(pagerRow, { x = 0, y = 0, w = view.size.w, h = pagerH }, shown, pageCount, onPage)
+    end
+    obj_selector.grid(view, { x = 0, y = pagerH, w = view.size.w, h = view.size.h - pagerH }, list, opts)
+    return shown
+end
+
 ---The Objects list, or with mode "atmo" the Atmo list (A1, A2...): same grid and bar
 ---@param view UIElement
 ---@param fullList FileParserEnvObj[] the objects, or the atmo objects (ui/main.lua)
@@ -101,30 +120,10 @@ end
 local function create(view, fullList, mode)
     local atmo = mode == "atmo"
 
-    local list, page, pageCount = ScrollList.paginate(fullList, Main.page, Main.pageSize)
-    Main.page = page -- clamped
-    local listElementHeight = ScrollList.rowHeight
-
-    -- a pager row only with several pages
-    local pagerH = pageCount > 1 and listElementHeight or 0
-    if pageCount > 1 then
-        local pagerRow = view:addChild({
-            pos = { 0, 0 },
-            size = { view.size.w, pagerH },
-        })
-        ScrollList.createPager(pagerRow, { x = 0, y = 0, w = pagerRow.size.w, h = pagerRow.size.h }, page, pageCount,
-            function(newPage)
-                Main.page = newPage
-                Main.updateWindow()
-            end)
-    end
-
-    obj_selector.grid(view, {
-        x = 0,
-        y = pagerH,
-        w = view.size.w,
-        h = view.size.h - pagerH
-    }, list, {
+    Main.page = obj_selector.pagedGrid(view, fullList, Main.page, Main.pageSize, function(page)
+        Main.page = page
+        Main.updateWindow()
+    end, {
         label = function(obj) return (atmo and "A" or "") .. tostring(obj.id) end,
         emptyText = atmo and "Atmo has no objects\nTry adding some"
             or "Mod has no objects\nTry adding some",

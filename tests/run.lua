@@ -38,6 +38,7 @@ local FILES = {
     "test_atmoplay_dynamics.lua",
     "test_atmoplay_flight.lua",
     "test_atmoplay_drawer.lua",
+    "test_atmoplay_video.lua",
 }
 
 -- game libraries plain 5.1 lacks (same shims as the workspace CLAUDE.md harness header)
@@ -79,7 +80,8 @@ Files = {
     Open = function(path)
         local text = fakeFiles[path]
         local file = { data = text }
-        function file:readAll()
+        function file:readAll(raw)
+            if raw then return text end
             local lines = {}
             for line in (text .. "\n"):gmatch("([^\n]*)\n") do lines[#lines + 1] = line:gsub("\r$", "") end
             if lines[#lines] == "" then lines[#lines] = nil end -- like the game: the last empty line is dropped
@@ -94,7 +96,7 @@ Files = {
 -- namespace like atmoplay.lua loads them (ATMOPLAY_LOADING while one loads). The test_atmoplay_* files use
 -- them through ATMOPLAY; MGE's utils/playable.lua through MGE.AtmoPlay (main.lua loads its own, the same)
 ATMOPLAY = { scriptPath = testDir .. "../atmoplay/" }
-for _, module in ipairs({ "mat3.lua", "format.lua", "colliders.lua", "pool.lua", "driver.lua", "flight.lua", "dynamics.lua", "drawer.lua" }) do
+for _, module in ipairs({ "mat3.lua", "format.lua", "colliders.lua", "pool.lua", "driver.lua", "flight.lua", "dynamics.lua", "drawer.lua", "video.lua" }) do
     ATMOPLAY_LOADING = ATMOPLAY
     dofile(ATMOPLAY.scriptPath .. module)
 end

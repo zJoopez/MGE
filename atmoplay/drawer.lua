@@ -58,7 +58,7 @@ end
 ---Splits an atmo into the plain shapes Atmo Play draws (props always: they move) and the lines the game keeps
 ---@param atmoLines string[]
 ---@param props table<integer, any>? the props by atmo index
----@return { items: AtmoPlayDrawItem[], gameLines: string[], own: integer, game: integer, hidden: integer }
+---@return { items: AtmoPlayDrawItem[], screens: table[], gameLines: string[], own: integer, game: integer, hidden: integer }
 function Drawer.split(atmoLines, props)
     local entities, header = Colliders.entities(atmoLines)
     local parents = {}
@@ -66,6 +66,7 @@ function Drawer.split(atmoLines, props)
         if e.props.parent then parents[e.props.parent] = true end
     end
     local gameLines, items, rots, colors = {}, {}, {}, {}
+    local screens = {} -- "video <name>" boxes (video.lua draws them)
     for _, line in ipairs(header) do gameLines[#gameLines + 1] = line end
     local own, game, hidden = 0, 0, 0
     for index, e in ipairs(entities) do
@@ -78,7 +79,14 @@ function Drawer.split(atmoLines, props)
             colors[colorLine] = color
         end
         local reason = gameReason(e, parents)
-        if (p.visible and p.visible:match("^0")) or (color[4] <= 0 and not reason) then
+        if p.video and p.pos then
+            local s, pos = numbers(p.sides), numbers(p.pos)
+            screens[#screens + 1] = {
+                video = p.video:match("^%S+"), pos = { pos[1] or 0, pos[2] or 0, pos[3] or 0 },
+                size = { s[1] or 1, s[2] or 1, s[3] or 1 }, rot = Driver.matrixTB(Colliders.frameOf(numbers(p.rot))),
+                noDepth = p.no_depth ~= nil and p.no_depth:match("^1") ~= nil or nil,
+            }
+        elseif (p.visible and p.visible:match("^0")) or (color[4] <= 0 and not reason) then
             hidden = hidden + 1
         elseif not isProp and (reason or not p.pos) then
             game = game + 1
@@ -104,7 +112,7 @@ function Drawer.split(atmoLines, props)
             }
         end
     end
-    return { items = items, gameLines = gameLines, own = own, game = game, hidden = hidden }
+    return { items = items, screens = screens, gameLines = gameLines, own = own, game = game, hidden = hidden }
 end
 
 ---------------------------------------------------------------------------------------------------- the drawer

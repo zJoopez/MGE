@@ -257,3 +257,24 @@ T.test("cached atmo text: reused while nothing changed, written again on any cha
     T.ok(changedBy(function() objects[3] = { kind = "atmo", id = 3, props = { pos = "0 0 0" } } end), "an object added")
     T.ok(Atmo.cachedText(objects, { "shader y" }) ~= Atmo.cachedText(objects, { "shader x" }), "the header")
 end)
+
+T.test("a saved mod keeps its source's video block: LF, read from the file", function()
+    local Format = MGE.AtmoPlay.Format
+    local block = "#atmovideo 1 name=clip fps=10 frames=1\n#vf\n#v YWJj\n#atmovideo end"
+    local folder = MGE.modFolder
+    MGE.modFolder = ""
+    T.files["tv.tbm"] = ("env_obj 1\n    pos 0 0 0\n" .. block .. "\n"):gsub("\n", "\r\n")
+    local kept = Atmo.videoBlock("tv.tbm")
+    T.files["plain.tbm"] = "env_obj 1"
+    local none, missing = Atmo.videoBlock("plain.tbm"), Atmo.videoBlock(nil)
+    MGE.modFolder = folder
+    T.eq(kept, block)
+    T.eq(none, nil)
+    T.eq(missing, nil)
+    T.eq(select(2, Format.extractVideo("env_obj 1\n" .. kept .. "\n")), block .. "\n")
+end)
+
+T.test("an atmo box keeps its video line through read and write", function()
+    local file = Atmo.parse({ "env_obj screen", "shape box", "pos 0 6 3", "sides 6.4 0.2 4.8", "video clip" })
+    T.ok(Atmo.text(file):find("video clip", 1, true) ~= nil, "the line is written back")
+end)

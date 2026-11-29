@@ -79,19 +79,11 @@ local function createObjects(view, slot)
     local objects = {}
     for _, obj in ipairs(ModData.parsed.env_obj) do table.insert(objects, obj) end
     table.sort(objects, function(a, b) return a.id < b.id end)
-    local list, page, pageCount = ScrollList.paginate(objects, pickPage, Main.pageSize)
-    pickPage = page
-    local pagerH = pageCount > 1 and ScrollList.rowHeight or 0
-    if pageCount > 1 then
-        local pagerRow = view:addChild({ pos = { 0, 0 }, size = { view.size.w, pagerH } })
-        ScrollList.createPager(pagerRow, { x = 0, y = 0, w = view.size.w, h = pagerH }, page, pageCount,
-            function(newPage)
-                pickPage = newPage
-                Main.updateWindow()
-            end)
-    end
     local max = MGE.MAX_NONSTATIC_OBJECTS
-    MGE.ObjSelector.grid(view, { x = 0, y = pagerH, w = view.size.w, h = view.size.h - pagerH }, list, {
+    pickPage = MGE.ObjSelector.pagedGrid(view, objects, pickPage, Main.pageSize, function(page)
+        pickPage = page
+        Main.updateWindow()
+    end, {
         label = function(obj) return tostring(obj.id) end,
         emptyText = "Mod has no objects\nLinking needs 2",
         isSelected = function(obj) return Joints.draftHas(Joints.draftFor(slot), obj.id) end,

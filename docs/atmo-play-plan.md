@@ -112,6 +112,7 @@ One source in MGE's repo; modules register on the namespace their loader gives (
 | `atmoplay/dynamics.lua` | props (part 6) |
 | `atmoplay/flight.lua` | drawn flight (part 7) |
 | `atmoplay/drawer.lua` | own atmo drawing |
+| `atmoplay/video.lua` | video screens (docs/atmo-video-plan.md); `video/` is its write folder |
 | `atmoplay/runtime.lua`, `ui.lua` | hooks, window |
 | `mge/utils/playable.lua` | MGE: Playable / Default, writing, its own fights |
 | `tools/atmoplay/` | offline builder |

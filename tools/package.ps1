@@ -51,7 +51,7 @@ $SampleAssets = @(
 )
 # Atmo Play's release (atmoplay.zip): its entry atmoplay.lua and these modules (atmoplay/), what the player
 # script loads. mge.zip has them too (MGE writes playable mods and tests them with the same code)
-$AtmoPlayModules = @("mat3.lua", "format.lua", "colliders.lua", "pool.lua", "driver.lua", "flight.lua", "dynamics.lua", "drawer.lua", "runtime.lua", "ui.lua")
+$AtmoPlayModules = @("mat3.lua", "format.lua", "colliders.lua", "pool.lua", "driver.lua", "flight.lua", "dynamics.lua", "drawer.lua", "video.lua", "runtime.lua", "ui.lua")
 
 Push-Location $repo
 try {
@@ -145,6 +145,8 @@ try {
         foreach ($module in $AtmoPlayModules) {
             $atmoPlay += @{ file = "atmoplay/$module"; entry = "atmoplay/atmoplay/$module" }
         }
+        # the folder video frames are written into (scripts can't create it)
+        $atmoPlay += @{ file = "atmoplay/video/readme.txt"; entry = "atmoplay/atmoplay/video/readme.txt" }
         $atmoPlay += @{ file = "docs/atmoplay-readme.md"; entry = "atmoplay/README.md" }
         $atmoPlay += @{ file = "LICENSE"; entry = "atmoplay/LICENSE" }
         Write-Zip $atmoPlayOut $atmoPlay

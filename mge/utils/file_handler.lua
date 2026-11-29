@@ -128,6 +128,16 @@ function FileHandler.readLines(path)
     return lines
 end
 
+---@param path string
+---@return string? text the whole file, nil when it can't be read
+function FileHandler.readRaw(path)
+    local file = Files.Open(path, FILES_MODE_READONLY)
+    if not file or not file.data then return nil end
+    local text = file:readAll(true)
+    file:close()
+    return text
+end
+
 ---Writes text to a file (a newline added at the end)
 ---@param path string
 ---@param text string

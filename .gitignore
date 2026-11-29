@@ -2,3 +2,5 @@ mge/assets/*
 !mge/assets/.gitkeep
 mge/config.cfg
 atmoplay.cfg
+atmoplay/video/frame*.png
+atmoplay/video/audio.ogg

@@ -79,9 +79,10 @@ function PartList.selected(kind)
     local list = {}
     local count = Main.getPlayerCount()
     for k in pairs(Main.selectedParts) do
-        local player, j, name = k:match("^(%d+):(j?):?(.+)$")
-        local partKind = j == "j" and "joint" or "body"
-        player = tonumber(player)
+        local player, name = k:match("^(%d+):(.+)$")
+        local joint = name and name:match("^j:(.+)$") -- a body's name may start with j too
+        local partKind = joint and "joint" or "body"
+        name, player = joint or name, tonumber(player)
         if player and player < count and (not kind or kind == partKind) then
             list[#list + 1] = { player = player, name = name, kind = partKind }
         end
@@ -475,7 +476,15 @@ PartList.linkPick = nil ---@type "a"|"b"|nil
 -- Align: true puts joints on the bodies' surfaces, false on their centers
 PartList.alignEdge = true
 
----The draft of the one selected joint (a new one when the joint changed), nil without exactly one
+---@param a string[]?
+---@param b string[]?
+---@return boolean the same connect line
+local function sameLink(a, b)
+    if not a or not b then return a == b end
+    return a[1] == b[1] and a[2] == b[2]
+end
+
+---The draft of the one selected joint (a new one when the joint or its link changed), nil without exactly one
 ---@return LinkDraft?
 function PartList.linkDraftFor()
     local list = PartList.selected("joint")
@@ -485,11 +494,12 @@ function PartList.linkDraftFor()
         return nil
     end
     local d = PartList.linkDraft
-    if d and d.player == one.player and d.joint == one.name then return d end
+    local same = d ~= nil and d.player == one.player and d.joint == one.name
     -- the file's link (else the classic layout), not the game's: right after Update the reload hasn't run yet
     local now = BodyParts.linkOf(nil, one.name, BodyParts.section(ModData.parsed, one.player))
+    if same and sameLink(d.now, now) then return d end -- else undo, Reset or a rename changed it
     PartList.linkDraft = { player = one.player, joint = one.name, a = now and now[1], b = now and now[2], now = now }
-    PartList.linkPick = nil
+    if not same then PartList.linkPick = nil end
     return PartList.linkDraft
 end
 
@@ -515,11 +525,14 @@ function PartList.mapKind()
 end
 
 ---Lit on the map / extras list: the selection, or the draft's two bodies while picking
----@return boolean
+---@return boolean|"faint" faint: the body the pick replaces
 local function isLit(player, name, kind)
     if PartList.picking() and kind == "body" then
         local d = PartList.linkDraft --[[@as LinkDraft]]
-        return d.player == player and (d.a == name or d.b == name)
+        if d.player ~= player then return false end
+        local side = PartList.linkPick
+        if d[side] == name then return "faint" end
+        return d[side == "a" and "b" or "a"] == name
     end
     return Main.selectedParts[key(player, name, kind)] == true
 end
@@ -595,7 +608,10 @@ function PartList.updateLink()
         local twin = mirrorX and BodyParts.twin(d.joint, section, "joint")
         if not twin then return end
         local home = restoring and BodyParts.LINKS[twin]
-        local function twinBody(n) return n:match("^[lr]_") and BodyParts.twin(n, section, "body") or n end
+        local function twinBody(n) -- nil: a sided body without its twin
+            if n:match("^[lr]_") then return BodyParts.twin(n, section, "body") end
+            return n
+        end
         local ta, tb
         if home then ta, tb = home[1], home[2] else ta, tb = twinBody(d.a), twinBody(d.b) end
         if not (ta and tb) then
@@ -810,12 +826,15 @@ local function buildMap(el, player)
         for _, it in ipairs(items) do
             if it.kind == pickKind or jointsTab then -- other tabs: no joints
                 local c
+                local lit = it.kind == pickKind and isLit(player, it.name, it.kind)
                 if it.kind ~= pickKind then
                     c = FAINT
-                elseif isLit(player, it.name, it.kind) then
+                elseif lit == true then
                     c = { sel[1], sel[2], sel[3], 0.9 }
                 elseif it == hovered then
                     c = HOVER
+                elseif lit == "faint" then
+                    c = { sel[1], sel[2], sel[3], 0.4 }
                 else
                     c = it.kind == "joint" and JOINT_COLOR or COLOR
                 end
@@ -976,7 +995,9 @@ local function buildExtraList(side, rect, player, kind, names, section)
         end, Widgets.TEXT_SCALE_SMALL, Widgets.PANEL_STYLE)
         -- on the row, drawn before the button (which draws its text): however the selection changed
         row:addCustomDisplay(false, function()
-            cell.bgColor = isLit(player, name, kind) and Widgets.ACTIVE_COLOR or Widgets.PANEL_STYLE.bg
+            local lit, bg = isLit(player, name, kind), Widgets.PANEL_STYLE.bg
+            cell.bgColor = lit == "faint" and Widgets.mix(bg, Widgets.ACTIVE_COLOR, 0.4)
+                or lit and Widgets.ACTIVE_COLOR or bg
         end)
         local short, hover = linkText(name)
         local pad = Widgets.px(6)
@@ -1001,6 +1022,7 @@ end
 ---the Player tab's model info, or the part tabs' extra limbs and their counts (the selection shows lit)
 ---@param view UIElement list area, emptied by the caller
 function PartList.create(view)
+    if PartList.linkPick then PartList.linkDraftFor() end -- a changed selection ends the pick before the map shows
     local count = Main.getPlayerCount() -- keeps Main.selectedPlayer in range
     local playerTab = Main.activeTabs.players == "player"
     buildActions(playerTab)

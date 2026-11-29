@@ -236,30 +236,6 @@ end
 -- new joints are visible: shown in game and clickable from any list
 Joints.NEW_VISIBLE = "1"
 
----New visible joint between two objects, anchored halfway; game defaults for the rest
----@param obj1 FileParserEnvObj
----@param obj2 FileParserEnvObj
----@param id integer? the joint id (an empty slot), default the lowest free one
----@return integer? id of the new joint, nil when the objects are the same, the id is taken or the joints are full
-function Joints.addBetween(obj1, obj2, id)
-    if obj1 == obj2 or obj1.id == obj2.id then return nil end
-    if id then
-        if id < 1 or id > MGE.MAX_ENV_JOINTS or Joints.find(id) then return nil end
-    else
-        id = Joints.haveRoom(1) and Joints.nextId() or nil
-    end
-    if not id then return nil end
-    local joint = { kind = "env_obj_joint", id = id, obj1 = obj1.id, obj2 = obj2.id, lines = {},
-        props = { pos = Joints.midpoint(obj1, obj2), visible = Joints.NEW_VISIBLE } }
-    table.insert(ModData.parsed.env_obj_joint, joint)
-    sortJoints()
-    unstaticLinked(obj1.id, obj2.id)
-    fitLinkedIds(id, obj1.id, obj2.id)
-    MGE.History.commit()
-    MGE.apply()
-    return id
-end
-
 -- Joints panel edits: each is one undo step and a reload
 
 ---Numbers in a prop value, missing ones 0 ("3.6 -3.6" for range, "0 0 1" for axis)
@@ -461,6 +437,8 @@ end
 ---@field jointId integer the slot (joint id) the draft is for
 ---@field obj1 integer?
 ---@field obj2 integer?
+---@field was1 integer? the joint's link when the draft began
+---@field was2 integer?
 
 ---@type JointDraft?
 Joints.draft = nil
@@ -470,15 +448,16 @@ Joints.linkPick = nil
 ---@type fun()
 Joints.onDraftChanged = function() end
 
----The slot's draft: the edited one, else its saved link. Reading doesn't keep it (the highlight reads
----every frame), so undo and reloads show through
+---The slot's draft: the edited one, else its saved link, which also wins once undo or a reindex changed it.
+---Reading doesn't keep it (the highlight reads every frame)
 ---@param slotId integer
 ---@return JointDraft
 function Joints.draftFor(slotId)
-    local draft = Joints.draft
-    if draft and draft.jointId == slotId then return draft end
     local joint = Joints.find(slotId)
-    return { jointId = slotId, obj1 = joint and joint.obj1, obj2 = joint and joint.obj2 }
+    local was1, was2 = joint and joint.obj1, joint and joint.obj2
+    local draft = Joints.draft
+    if draft and draft.jointId == slotId and draft.was1 == was1 and draft.was2 == was2 then return draft end
+    return { jointId = slotId, obj1 = was1, obj2 = was2, was1 = was1, was2 = was2 }
 end
 
 ---The slot's draft, kept for changing it (a draft for another slot is dropped)

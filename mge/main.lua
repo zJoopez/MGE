@@ -401,6 +401,12 @@ local function writeMod(path)
     else
         text = Atmo.bundledText(FileHandler.modText(parsed)) -- the mod with its atmo inside
     end
+    -- the source's video, read before path is written (it may be the source). An export has none: then the
+    -- replaced project's
+    local video = Atmo.videoBlock(MGE.sourcePath)
+    local _, sourceName = splitModPath(MGE.sourcePath)
+    if not video and sourceName ~= MGE.projectName(sourceName) then video = Atmo.videoBlock(path) end
+    if video then text = text .. "\n" .. video end
     if not writeText(path, text) then
         MGE.say("couldn't save " .. path)
         return
@@ -416,6 +422,7 @@ local function writeMod(path)
         MGE.say("saved " .. path .. (count > 0 and (" (+" .. count .. " atmo objects)") or ""))
     end
     Atmo.markSaved()
+    if video then MGE.say("video kept: " .. (video:match("name=([%w_-]+)") or "?")) end
     local warning = MGE.Main and MGE.Main.dynamicWarning()
     if warning then MGE.say("saved with " .. warning) end
     MGE.apply()

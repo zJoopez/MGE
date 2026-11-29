@@ -263,7 +263,7 @@ end
 function AtmoLayer.toObjects()
     local before = #ModData.parsed.atmo
     AtmoLayer.moveOut()
-    if #ModData.parsed.atmo < before and MGE.Main then MGE.Main.setListTab("objects") end
+    if #ModData.parsed.atmo < before and MGE.Main then MGE.Main.show("objects", "core") end -- not the Joints tab
 end
 
 ---Adds objects to the atmo, selected (an import's overflow). The caller commits and applies

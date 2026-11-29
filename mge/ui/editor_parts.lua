@@ -291,11 +291,15 @@ local thrustBeforeOff = {} ---@type table<string, string>
 local function editThrust(edit)
     editSelected(function(section, player, names, mirrorX)
         BodyParts.setThrust(section, names, function(name, line)
-            local id = player .. ":" .. name
+            local id = tostring(MGE.sourcePath) .. ":" .. player .. ":" .. name -- not another mod's
             local current = Thrust.parse(line) or Thrust.parse(thrustBeforeOff[id]) or Thrust.DEFAULT
             local thrust = edit({ frames = current.frames, dir = { current.dir[1], current.dir[2], current.dir[3] },
                 space = current.space })
-            thrustBeforeOff[id] = not thrust and line or nil
+            if thrust then
+                thrustBeforeOff[id] = nil
+            elseif line then -- Off again keeps the remembered one
+                thrustBeforeOff[id] = line
+            end
             return thrust and Thrust.format(thrust) or nil
         end, mirrorX ~= nil)
     end)
@@ -388,7 +392,7 @@ local function linkRows(holder)
         pick = L.toggleLinkPick,
         write = L.updateLink,
         help = "The selected joint's two bodies. Click one,\nthen a body on the map or in the world (the\n" ..
-            "map shows bodies, lit: the draft's). Nothing\nchanges until Update. A re-wired classic\n" ..
+            "map: lit stays, faint gets replaced). Nothing\nchanges until Update. A re-wired classic\n" ..
             "joint: Classic puts it back.",
         actionHelp = restores and "Back to its classic bodies (Mirror: the twin too).\nOne undo step."
             or "Writes the link (Mirror: the twin joint's too,\nwith the twin bodies). One undo step.",

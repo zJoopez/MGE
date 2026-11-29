@@ -144,3 +144,17 @@ T.test("joints: Link picks go into the picked side, the other side's object trad
         T.eq(Joints.draftState(1), "changed")
     end)
 end)
+
+T.test("joints: a draft drops when the joint's link changes under it", function()
+    local parsed = mod()
+    withJoints(parsed, POSITIONS, function(Joints)
+        Joints.togglePick("obj2")
+        Joints.pickDraft(1, 3)
+        T.eq(Joints.draftFor(1).obj2, 3, "edited")
+        parsed.env_obj_joint[1].obj2 = 3
+        parsed.env_obj_joint[1].obj1 = 2 -- undo, reindex
+        local d = Joints.draftFor(1)
+        T.eq(d.obj1, 2, "the joint's link again")
+        T.eq(Joints.draftState(1), "unchanged")
+    end)
+end)

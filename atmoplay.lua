@@ -47,7 +47,7 @@ ATMOPLAY = { scriptPath = findRoot() .. "atmoplay/", running = false }
 
 -- modules register on ATMOPLAY_LOADING while they load (MGE loads the same ones into its own table)
 local ok, err = pcall(function()
-    for _, module in ipairs({ "mat3.lua", "format.lua", "colliders.lua", "pool.lua", "driver.lua", "flight.lua", "dynamics.lua", "drawer.lua", "runtime.lua", "ui.lua" }) do
+    for _, module in ipairs({ "mat3.lua", "format.lua", "colliders.lua", "pool.lua", "driver.lua", "flight.lua", "dynamics.lua", "drawer.lua", "video.lua", "runtime.lua", "ui.lua" }) do
         ATMOPLAY_LOADING = ATMOPLAY
         dofile(ATMOPLAY.scriptPath .. module)
     end

@@ -11,6 +11,7 @@ local Pool = NS.Pool
 local Driver = NS.Driver
 local Dynamics = NS.Dynamics
 local Drawer = NS.Drawer
+local Video = NS.Video
 
 ---@class AtmoPlayRuntime
 local Runtime = {
@@ -30,6 +31,8 @@ local Runtime = {
 ---@field driver AtmoPlayDriver
 ---@field missing integer pool objects not in the world (the file changed since /lm)
 ---@field dynamics table? nil without props
+---@field screens table[]? the atmo's video screens (Drawer.split's)
+---@field video AtmoPlayVideo?
 
 local state = {
     modName = nil, ---@type string? the mod gamerule last seen
@@ -215,6 +218,7 @@ end
 ---@param atmoLines string[]
 ---@param dynamics table? the props
 ---@return boolean drawn
+---@return table[]? screens
 local function drawModAtmo(atmoLines, dynamics)
     state.drawer = nil
     if not manager() then
@@ -230,7 +234,18 @@ local function drawModAtmo(atmoLines, dynamics)
     end
     local drawn = loadAtmo(Runtime.CACHE_ATMO)
     state.drawnByUs = drawn
-    return drawn
+    return drawn, split.screens
+end
+
+---The player of the atmo's first screen's video (one video a mod), nil without screens
+---@param screens table[]?
+---@param block string? the mod's video block
+---@return AtmoPlayVideo?
+local function openVideo(screens, block)
+    if not (screens and screens[1]) then return nil end
+    local video, err = Video.new(screens[1].video, block)
+    if not video then say(tostring(err)) end
+    return video
 end
 
 ---The lines Files:readAll gives for a text: CRs dropped, split at LF, the last empty line dropped
@@ -245,9 +260,10 @@ end
 
 ---Reads a playable mod and draws its atmo; nil when it isn't playable
 ---@param path string under data/mod
----@param raw string? its text when already read (a 5k atmo's mod: ~6 MB, read once)
+---@param raw string? its text when already read (a 5k atmo's mod: ~6 MB, read once), the video block taken out
+---@param videoBlock string?
 ---@return AtmoPlayLoaded?
-local function loadPlayable(path, raw)
+local function loadPlayable(path, raw, videoBlock)
     local lines = raw and splitLines(raw) or readLines(Runtime.MOD_FOLDER .. path)
     if not lines then return nil end
     local file = Format.read(lines)
@@ -255,8 +271,9 @@ local function loadPlayable(path, raw)
     local name = path:match("([^/]+)%.tbm$") or path
     if Runtime.mgeRunning() then return nil end -- MGE plays it itself (two drivers would move the same objects)
     if Format.isDrawOnly(file.header) then
-        local drawn = drawModAtmo(file.atmo)
-        return { path = path, name = name, file = file, drawn = drawn, drawOnly = true }
+        local drawn, screens = drawModAtmo(file.atmo)
+        return { path = path, name = name, file = file, drawn = drawn, drawOnly = true, screens = screens,
+            video = openVideo(screens, videoBlock) }
     end
     -- pool objects the world lacks (the file changed since /lm) are left out
     local missing = 0
@@ -285,12 +302,13 @@ local function loadPlayable(path, raw)
             statics = colliders, level = Runtime.settings.flight, pauseFar = Runtime.settings.pauseFar })
         driver.moreCenters = function() return Dynamics.centers(dynamics) end
     end
-    local drawn = drawModAtmo(file.atmo, dynamics)
+    local drawn, screens = drawModAtmo(file.atmo, dynamics)
     if missing > 0 then
         say(missing .. " pool objects missing: load the mod again (/lm)")
     end
     return { path = path, name = name, file = file, colliders = colliders, stats = stats, pool = pool,
-        driver = driver, missing = missing, drawn = drawn, dynamics = dynamics }
+        driver = driver, missing = missing, drawn = drawn, dynamics = dynamics, screens = screens,
+        video = openVideo(screens, videoBlock) }
 end
 
 ---Cached replays misplace teleported dynamic objects: a mod with props has the replay cache off while it's loaded
@@ -321,6 +339,7 @@ local function restoreReplayCache()
 end
 
 local function leavePlayable()
+    if state.loaded and state.loaded.video then pcall(state.loaded.video.close, state.loaded.video) end
     state.loaded, state.drawer = nil, nil
     Drawer.release()
     Dynamics.release()
@@ -353,7 +372,12 @@ local function switchMod(name, raw, path)
     state.drawError, state.ghostError = nil, nil -- each mod reports its own once
     if state.loaded then leavePlayable() end
     path = path or resolveModPath(name)
-    if path then state.loaded = loadPlayable(path, raw) end
+    if path then
+        local rest, block = raw, nil
+        if raw then rest, block = Format.extractVideo(raw) end
+        state.loaded = loadPlayable(path, rest, block)
+    end
+    if NS.UI and NS.UI.shown and NS.UI.shown() then NS.UI.refresh() end
     if state.loaded and state.loaded.dynamics and #state.loaded.dynamics.entries > 0 then replayCacheOff() end
 end
 
@@ -471,6 +495,20 @@ local function onDraw3d()
         end
     end
     local loaded = state.loaded
+    if loaded and loaded.video and not Runtime.mgeRunning() then
+        local video = loaded.video
+        local ok, ended = pcall(function()
+            local over = video:update()
+            video:draw(loaded.screens)
+            return over
+        end)
+        if not ok then
+            say("video stopped: " .. tostring(ended))
+            pcall(video.close, video)
+            loaded.video = nil
+        end
+        if (not ok or ended) and NS.UI and NS.UI.shown and NS.UI.shown() then NS.UI.refresh() end
+    end
     if loaded and loaded.dynamics and Runtime.settings.ghosts and not Runtime.mgeRunning() then
         local onScreen = view and function(x, y, z, r) return Drawer.onScreen(view, x, y, z, r) end or nil
         local ok, err = pcall(Dynamics.drawGhosts, loaded.dynamics, get_world_state(), onScreen)
@@ -497,6 +535,29 @@ function Runtime.setFlight(level)
     Runtime.saveSettings()
     local loaded = state.loaded
     if loaded and loaded.dynamics then Dynamics.setLevel(loaded.dynamics, level) end
+end
+
+---@return "stopped"|"playing"|"paused"|nil state nil without a video
+function Runtime.videoState()
+    local video = state.loaded and state.loaded.video
+    return video and video.state or nil
+end
+
+---Plays, pauses or stops the loaded mod's video
+---@param wanted "playing"|"paused"|"stopped"
+function Runtime.setVideo(wanted)
+    local video = state.loaded and state.loaded.video
+    if not video then
+        say("this mod has no video")
+        return
+    end
+    local call = wanted == "playing" and video.play or wanted == "paused" and video.pause or video.stop
+    local ok, err = pcall(call, video)
+    if not ok then say("video: " .. tostring(err)) end
+    if ok and wanted == "playing" and get_option then
+        local got, volume = pcall(get_option, "musicvolume")
+        if got and tonumber(volume) == 0 then say("music volume is 0: /music volume 64 for sound") end
+    end
 end
 
 ---Ghosts; off frees the predictions at once
