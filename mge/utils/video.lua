@@ -1,6 +1,7 @@
 -- Video screens (docs/atmo-video-plan.md): attaching converted videos (Toribash/custom/<name>/, from
--- tools/video_convert.ps1) to atmo boxes, previewing them with Atmo Play's player, and the blocks Save puts in the
--- mod. Screens showing the same video share its playback and loop; one video of the mod has the sound
+-- tools/video_convert.ps1) to atmo boxes, previewing them with Atmo Play's player, and the blocks World > Export >
+-- Video mod writes (Save writes none). Screens showing the same video share its playback and loop; one video of
+-- the mod has the sound
 
 local ModData = MGE.ModData
 local Atmo = MGE.Atmo
@@ -123,7 +124,7 @@ function Video.writeBlock(name, info, write)
     write("#atmovideo end\r\n")
 end
 
----The folder's video as one block (tests; Save writes it straight into the file)
+---The folder's video as one block (tests; the export writes it straight into the file)
 ---@return string? block
 ---@return string? err
 function Video.pack(name)
@@ -500,8 +501,6 @@ local function readyScreens()
     return screens, names, firsts
 end
 
----draw3d: the videos that are on play on their screens (started again when which are on changes); off ones black.
----Called by highlight's hook before the atmo: see-through atmo writes depth, so screens drawn after it were hidden
 -- this frame's camera for isSeen (WorldSelect's, measured once a frame)
 local view = nil
 
@@ -512,6 +511,18 @@ local function isSeen(screen)
 end
 local function never() return false end
 
+---A preview frame: loop flags as edited, frames due, the screens
+---@param set AtmoPlayVideoSet?
+local function step(set, screens, firsts, shown)
+    if set then
+        for _, player in ipairs(set.players) do player.loop = isOn(firsts[player.name].video_loop) end
+        set:update(screens, shown and isSeen or never)
+    end
+    if shown then Player.drawScreens(set, screens) end
+end
+
+---draw3d: the videos that are on play on their screens (started again when which are on changes); off ones black.
+---Called by highlight's hook before the atmo: see-through atmo writes depth, so screens drawn after it were hidden
 ---@param shown boolean false: the lists where atmo shows as ghosts. The screens aren't drawn (their boxes show as the
 ---ghosts they are) and their videos load nothing; time and sound go on
 function Video.draw(shown)
@@ -523,14 +534,7 @@ function Video.draw(shown)
         Video.close()
         if names[1] then open(names) else preview = { key = key } end
     end
-    local set = preview.set
-    local ok, err = pcall(function()
-        if set then
-            for _, player in ipairs(set.players) do player.loop = isOn(firsts[player.name].video_loop) end
-            set:update(screens, shown and isSeen or never)
-        end
-        if shown then Player.drawScreens(set, screens) end
-    end)
+    local ok, err = pcall(step, preview and preview.set, screens, firsts, shown)
     if not ok then
         MGE.say("video stopped: " .. tostring(err))
         Video.close()

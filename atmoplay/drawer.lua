@@ -16,8 +16,6 @@ local Driver = NS.Driver
 ---@field rot table MatrixTB, shared by every shape with the same rot line
 ---@field color number[] r g b a as the game reads it
 ---@field noDepth boolean?
----@field minLevel integer
----@field maxLevel integer
 ---@field radius number
 
 ---@class AtmoPlayDrawer
@@ -113,8 +111,7 @@ function Drawer.split(atmoLines, props, level)
             local pos = numbers(p.pos)
             items[#items + 1] = {
                 index = index, shape = shape, pos = { pos[1] or 0, pos[2] or 0, pos[3] or 0 }, size = size, rot = rot,
-                color = color, noDepth = p.no_depth ~= nil and p.no_depth:match("^1") ~= nil or nil,
-                minLevel = tonumber(p.min_level) or 0, maxLevel = tonumber(p.max_level) or 2, radius = radius,
+                color = color, noDepth = p.no_depth ~= nil and p.no_depth:match("^1") ~= nil or nil, radius = radius,
             }
         end
     end
@@ -261,9 +258,9 @@ Drawer.onScreen = onScreen
 local lastColor, lastShade = nil, 1 -- set_color only when either changes
 
 -- Shade (a setting in Atmo Play and MGE): shapes darkened by distance from the camera, strength x
--- (1 - e^(-d / SHADE_SCALE)), so
--- one color's faces at different depths tell apart (the game shades a face by its facing only). In SHADE_BANDS
--- steps: shapes go in distance order, so set_color stays rare. Kept light: 0.35 / 0.6 made maps look dark (user)
+-- (1 - e^(-d / SHADE_SCALE)), so one color's faces at different depths tell apart (the game shades a face by its
+-- facing only). In SHADE_BANDS steps: shapes go in distance order, so set_color stays rare. Kept light: 0.35 / 0.6
+-- made maps look dark
 Drawer.SHADE_STRENGTH = 0.2 -- with Shade on
 Drawer.SHADE_SCALE = 20 -- game units: 63% of the strength this far, ~95% at 60
 Drawer.SHADE_BANDS = 16
@@ -356,8 +353,9 @@ local function orderNearest(n, most)
     for k = 1, m do visible[first + k - 1] = boundary[k] end
 end
 
----draw3d: the nearest maxDraws on-screen shapes, solid near to far, see-through far to near. Cells go nearest first; once maxDraws are found,
----the farthest of them is a threshold past which cells and shapes are skipped (same result, less work)
+---draw3d: the nearest maxDraws on-screen shapes, solid near to far, see-through far to near. Cells go nearest
+---first; once maxDraws are found, the farthest of them is a threshold past which cells and shapes are skipped (same
+---result, less work)
 ---@param view table? Drawer.measureView's (nil: unordered, the first maxDraws)
 ---@param maxDraws integer? nil or 0: all
 ---@param shade number? Shade strength 0-1 (Drawer.SHADE_STRENGTH when on); nil or 0: off

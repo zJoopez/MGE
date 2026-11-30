@@ -76,8 +76,8 @@ end
 
 -- atmoplay.cfg next to atmoplay.lua, "key value" lines: flight simple|shapes|full, ghosts on|off,
 -- farprops move|pause, maxdraws N, shade on|off, video on|off, ui on|off (window open at start), uipos X Y,
--- replaycache N (the player's
--- value while Atmo Play has it off: given back on the next start if the game closed first)
+-- replaycache N (the player's value while Atmo Play has it off: given back on the next start if the game closed
+-- first)
 Runtime.settings = { flight = Dynamics.DEFAULT_LEVEL, ghosts = true, pauseFar = false, maxDraws = 1000, ui = true,
     video = true, shade = false,
     uiPos = nil, cacheBefore = nil }
@@ -219,7 +219,7 @@ end
 
 ---------------------------------------------------------------------------------------------------- mods
 
----Draws a mod's atmo: Atmo Play draws the plain shapes (state.drawer: the nearest on screen, far to near), the game's atmo
+---Draws a mod's atmo: Atmo Play draws the plain shapes (state.drawer: the nearest on screen), the game's atmo
 ---manager the rest (the cache atmo: models, animated shapes, the header)
 ---@param atmoLines string[]
 ---@param dynamics table? the props
@@ -414,8 +414,6 @@ local function readMod(name)
 end
 
 ---Leaves the old playable mod, reads the new one
----@param raw string? its text, if already read
----@param path string? where readRaw found it
 ---@param name string
 ---@param mod AtmoPlayRead? readMod's, if already read
 local function switchMod(name, mod)
@@ -524,6 +522,17 @@ local function onDraw2d()
     end
 end
 
+local seenView = nil -- this frame's, for seenNow
+
+local function seenNow(screen) return Video.isSeen(screen, seenView, state.occluders) end
+
+---@return boolean ended
+local function playVideo(video, screens, isSeen)
+    local ended = video:update(screens, isSeen)
+    video:draw(screens)
+    return ended
+end
+
 ---draw3d: screens, our own atmo, then the props' ghosts. See-through shapes write depth, so anything drawn
 ---after one is hidden behind it: opaque screens go first, ghosts after their props
 local function onDraw3d()
@@ -535,12 +544,8 @@ local function onDraw3d()
     end
     if loaded and loaded.video and not Runtime.mgeRunning() then
         local video = loaded.video
-        local isSeen = view and function(screen) return Video.isSeen(screen, view, state.occluders) end or nil
-        local ok, ended = pcall(function()
-            local over = video:update(loaded.screens, isSeen)
-            video:draw(loaded.screens)
-            return over
-        end)
+        seenView = view
+        local ok, ended = pcall(playVideo, video, loaded.screens, view and seenNow or nil)
         if not ok then
             say("video stopped: " .. tostring(ended))
             pcall(video.close, video)

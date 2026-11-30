@@ -125,11 +125,11 @@ the mod.
   top of the one you're editing. Your default atmo setting isn't changed.
 - **Players tab:** atmo objects remain visible as translucent ghosts, like on the Objects tab.
 - **Drawing:** the game draws only so many shapes per frame, and how many depends on its graphics settings.
-  MGE draws the atmo objects on screen, nearest first: in color on the Atmo list, as faint ghosts on the
-  Objects list. **Settings → Max atmos** (default 1000) caps how many a frame; lower keeps big maps' fps
-  steady. **Settings → Shade** (off by default) fades atmo slightly with distance, so walls of one color stay
-  apart. On the Atmo list the selected atmo objects show in
-  the highlight color (no extra shape each), so every selected one shows however many there are.
+  MGE draws the nearest atmo objects on screen: in color on the Atmo list, as faint ghosts on the Objects
+  list. **Settings → Max atmos** (default 1000) caps how many a frame; lower keeps big maps' fps steady.
+  **Settings → Shade** (off by default) fades atmo slightly with distance, so walls of one color stay apart.
+  On the Atmo list the selected atmo objects show in the highlight color (no extra shape each), so every
+  selected one shows however many there are.
 - **Convert map** has two budgets: **Budget** is how many boxes become objects (up to the free ids),
   **Atmo** is how many more go to the atmo (the smaller boxes). Budget 0 puts every box in the atmo and
   leaves the object ids free. The placement view draws those boxes in purple.
@@ -186,7 +186,8 @@ A box in the atmo can show a video, with sound, for players running **Atmo Play*
   `-Fps`) shrink it and lighten playback.
 - A video mod takes up to 200 MB of video (over about 70 MB haven't been tried). The converter tells the size
   before it starts; Export leaves out what doesn't fit.
-- While MGE is open the video only shows in Preview.
+- In MGE the videos play on the Atmo list and with the window hidden (F1); the other lists show screens as
+  ghosts.
 
 ## Keyboard shortcuts
 

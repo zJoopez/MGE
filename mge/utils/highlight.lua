@@ -190,8 +190,8 @@ local function ghostOnScreen(x, y, z, r)
     return onScreen(ghostProbe)
 end
 
--- Atmo drawing: at most AtmoLayer.maxDraws on-screen ghosts a frame, the nearest (solid near to far, see-through far to near).
--- Objects list: translucent ghosts in AtmoLayer.color. Atmo list: own colors, selected ones in the
+-- Atmo drawing: at most AtmoLayer.maxDraws on-screen ghosts a frame, the nearest (solid near to far, see-through
+-- far to near). Objects list: translucent ghosts in AtmoLayer.color. Atmo list: own colors, selected ones in the
 -- highlight color (color only, so thousands selected all show), where a drag has them
 
 -- drawAtmo's on-screen ghosts this frame (reused): ghost, color, alpha, grow, distance, draw order

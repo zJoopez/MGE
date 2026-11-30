@@ -258,7 +258,7 @@ T.test("cached atmo text: reused while nothing changed, written again on any cha
     T.ok(Atmo.cachedText(objects, { "shader y" }) ~= Atmo.cachedText(objects, { "shader x" }), "the header")
 end)
 
-T.test("a saved mod keeps its source's video block: LF, read from the file", function()
+T.test("a mod's video blocks are found in its file and read back byte for byte", function()
     local Format = MGE.AtmoPlay.Format
     local block = "#atmovideo 2 name=clip fps=10 frames=1\n#vf\n#v YWJj\n#atmovideo end"
     local folder = MGE.modFolder
@@ -274,6 +274,46 @@ T.test("a saved mod keeps its source's video block: LF, read from the file", fun
     T.eq(#none + #missing, 0)
     local _, again = Format.extractVideos("env_obj 1\n" .. bytes(kept[1]))
     T.eq(again[1], block .. "\n")
+end)
+
+T.test("a mod's videos are scanned once until its file changes", function()
+    local function mod(name, before)
+        return before .. "\r\n#atmovideo 2 name=" .. name .. " fps=10 frames=1\r\n#vf\r\n#v abc\r\n#atmovideo end\r\n"
+    end
+    -- byte access, as in game
+    local realOpen, disk = io.open, {}
+    io.open = function(path, mode, root)
+        if path:sub(1, 9) ~= "data/mod/" then return realOpen(path, mode, root) end
+        if not disk[path] then return nil end
+        local at = 0
+        return { close = function() end,
+            seek = function(_, whence, to)
+                at = whence == "end" and #disk[path] or to
+                return at
+            end,
+            read = function(_, n) return disk[path]:sub(at + 1, at + n) end }
+    end
+    local folder = MGE.modFolder
+    MGE.modFolder = "../data/mod/"
+    local ok, err = pcall(function()
+        disk["data/mod/cached.tbm"] = mod("one", "env_obj 1")
+        local first = Atmo.videos("cached.tbm")
+        T.ok(Atmo.videos("cached.tbm") == first, "same file: the same scan")
+        disk["data/mod/cached.tbm"] = mod("two", "env_obj 1")
+        local renamed = Atmo.videos("cached.tbm")
+        T.eq(renamed[1].name, "two", "same size, other bytes at an end: scanned again")
+        disk["data/mod/cached.tbm"] = mod("two", "env_obj 12")
+        local moved = Atmo.videos("cached.tbm")
+        T.ok(moved ~= renamed and moved[1].from == renamed[1].from + 1, "another size: scanned again")
+    end)
+    io.open = realOpen
+    -- no byte access: the whole text is read, and not kept
+    MGE.modFolder = ""
+    T.files["held.tbm"] = mod("one", "env_obj 1")
+    local held = Atmo.videos("held.tbm")
+    T.ok(held[1] ~= nil and Atmo.videos("held.tbm") ~= held, "a text held whole isn't cached")
+    MGE.modFolder = folder
+    assert(ok, err)
 end)
 
 T.test("an atmo box keeps its video line through read and write", function()

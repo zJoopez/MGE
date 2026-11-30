@@ -38,10 +38,7 @@ local function add(p, ms) p.sum, p.max = p.sum + ms, math.max(p.max, ms) end
 
 local function quit()
     remove_hooks(HOOKS)
-    if ATMOPLAY then
-        ATMOPLAY.Video.measure = nil
-
-    end
+    if ATMOPLAY then ATMOPLAY.Video.measure = nil end
     VIDEO_STRESS = nil
 end
 VIDEO_STRESS = { quit = quit }

@@ -293,30 +293,42 @@ end
 ---@param path string under data/mod
 ---@return (fun(first: integer, count: integer): string)? read
 ---@return integer? size
+---@return boolean? held the whole text is held in memory (no byte access)
 local function modReader(path)
     local Format = MGE.AtmoPlay.Format
     local read, size = Format.fileReader(((MGE.modFolder .. path):gsub("^%.%./", "")))
     if read then return read, size end
     local raw = FileHandler.readRaw(MGE.modFolder .. path) -- no byte access
     if not raw then return nil end
-    return Format.reader(raw)
+    local textRead, textSize = Format.reader(raw)
+    return textRead, textSize, true
 end
 Atmo.modReader = modReader
 
+-- Atmo.videos' last scan per file: a scan reads all of it (~0.35 s per 100 MB offline) and the preview asks once a
+-- video. Kept while the file's size and both ends match; not for a text held whole (it would stay in memory)
+local scans = {}
+local SCAN_SIGN = 4096
+
 ---A saved mod's videos (docs/atmo-video-plan.md), found without reading it whole: they run to hundreds of MB
 ---@param path string? under data/mod
----@return AtmoModVideo[]
+---@return AtmoModVideo[] shared with later calls: don't change it
 function Atmo.videos(path)
+    if not path then return {} end
+    local read, size, held = modReader(path)
+    if not read or not size then return {} end
+    local n = math.min(size, SCAN_SIGN)
+    local sign = read(1, n) .. read(size - n + 1, n)
+    local last = scans[path]
+    if last and last.size == size and last.sign == sign then return last.videos end
     local out = {}
-    if not path then return out end
-    local read, size = modReader(path)
-    if not read then return out end
     for _, video in ipairs(MGE.AtmoPlay.Format.scanVideos(read, size)) do
         if video.name and video.to then
             out[#out + 1] = { name = video.name, header = video.header, index = video.index, from = video.from,
                 to = video.to, size = video.to - video.from + 1, file = path, read = read }
         end
     end
+    scans[path] = not held and { size = size, sign = sign, videos = out } or nil
     return out
 end
 

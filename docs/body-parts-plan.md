@@ -2,7 +2,8 @@
 
 Edit the selected players' body parts like objects: select parts (list or world), Core / Advanced rows,
 gizmo, undo. Players today only edit the whole body (Pos, Rot, Scale, part averages: `utils/players.lua`,
-`ui/editor_player.lua`). Not started; probes first.
+`ui/editor_player.lua`). **Status:** built (Steps); the rows are now the Parts / Joints pages' groups, and extra
+bodies have their own doc: docs/extra-limbs-plan.md.
 
 ## What the mod file holds (seen in shipped mods, not measured)
 
@@ -77,7 +78,7 @@ for `rot` lines, the miss of each Euler reading against the groin's turn. `/bpro
 
 - **Where:** the **Players** list (merged after building it as its own Parts list: the map's player switch
   covers the players' selection). Tabs **Player** (whole players, as the old Players list), **Parts**,
-  **Advanced**, **Joints**; the active tab decides what clicks, keys, box select and the gizmo act on
+  **Joints** (collapsible groups: extra-limbs-plan.md, C); the active tab decides what clicks, keys, box select and the gizmo act on
   (`Main.partsShown`). Player tab buttons: select all, new, duplicate, import, export, delete; part tabs: select
   all, Mirror.
 - **Tori map** (the list's selector): a 2D back view of the player, every part a clickable shape, as RPH's
@@ -128,5 +129,6 @@ for `rot` lines, the miss of each Euler reading against the groin's turn. `/bpro
    exists but what it does to the bodies isn't measured); joints alone: Move only.
 7. Box select and selection back / forward on Parts: written, not yet checked in game. Shift + drag: the parts
    and joints the box's rays reach first (`WorldSelect.pickPartsBox`, its own small ray pass: a few dozen
-   shapes); Ctrl + Shift: every part the box touches (was: every center inside). Selection history: a "parts" layer of Main.selectedParts keys.
-8. Later: extra bodies (5.78+: indices after the classic 21).
+   shapes); Ctrl + Shift: every part the box touches (was: every center inside). Selection history: a "parts"
+   layer of Main.selectedParts keys.
+8. Extra bodies (5.78+): docs/extra-limbs-plan.md.

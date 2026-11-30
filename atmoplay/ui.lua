@@ -1,5 +1,5 @@
--- Atmo Play's window in MGE's look: Detail, Ghosts, Distant, Max draws, Shade, Video and Quit, the current choices lit (nothing
--- redrawn per frame). The cross hides it behind a small "AP" button. Only atmoplay.lua loads this
+-- Atmo Play's window in MGE's look: Detail, Ghosts, Distant, Max draws, Shade, Video and Quit, the current choices
+-- lit (nothing redrawn per frame). The cross hides it behind a small "AP" button. Only atmoplay.lua loads this
 local NS = ATMOPLAY_LOADING
 
 ---@class AtmoPlayUI

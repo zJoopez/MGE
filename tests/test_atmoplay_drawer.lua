@@ -54,7 +54,6 @@ env_obj many
     T.nearList(box.size, { 2, 4, 6 }, 1e-12, "size is sides")
     T.nearList(box.color, { 255 / 256, 128 / 256, 0, 1 }, 1e-12, "a 0-256 color as the game reads it")
     T.eq(box.noDepth, true, "no_depth")
-    T.eq(box.minLevel, 1, "min_level")
     T.eq(split.items[3].shape, "capsule", "capsule")
     T.eq(split.items[1].index, 1, "atmo index (props match by it)")
 end)

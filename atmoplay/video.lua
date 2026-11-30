@@ -152,6 +152,8 @@ end
 ---@field state "stopped"|"playing"|"paused"
 ---@field loop boolean? starts over at the end
 ---@field silent boolean? its sound isn't played (another video's is)
+---@field dir string the write folder (video/)
+---@field hasDir boolean? dir was found
 local Player = {}
 Player.__index = Player
 
@@ -190,7 +192,10 @@ function Player:show(i)
         path = string.format("../../%sf%05d.png", self.source.folder, i)
         t1 = t0
     else
-        if not hasFolder(self.dir) then error("the folder " .. self.dir .. " is missing (unzip Atmo Play again)", 0) end
+        if not self.hasDir then -- checked once: a file open a load
+            if not hasFolder(self.dir) then error("the folder " .. self.dir .. " is missing (unzip Atmo Play again)", 0) end
+            self.hasDir = true
+        end
         path = self.dir .. self.name .. "_" .. k .. ".png"
         local data = self.source.frame(i)
         if measure then t1 = os.clock_real() end
@@ -250,8 +255,8 @@ function Player:stop()
 end
 
 ---Once a drawn frame: the frame due now (the first while stopped). Time runs on whether it's loaded or not
----@param visible (boolean|fun(): boolean)? false: no screen of it can be seen, nothing loaded (but a first texture).
----A function is asked only when a texture is due (a wall check costs)
+---@param visible (boolean|fun(player: AtmoPlayVideo): boolean)? false: no screen of it can be seen, nothing loaded
+---(but a first texture). A function is asked only when a texture is due (a wall check costs)
 ---@param mayLoad boolean? false: another video loaded this drawn frame, wait for the next
 ---@return boolean ended the video just played out
 ---@return boolean loaded a texture was loaded
@@ -275,7 +280,7 @@ function Player:update(visible, mayLoad)
     if math.floor((index - 1) / Video.PER) + 1 ~= self.shown then
         if mayLoad == false then return ended, false end
         if self.texture and visible ~= nil then
-            if type(visible) == "function" then visible = visible() end
+            if type(visible) == "function" then visible = visible(self) end
             if visible == false then return ended, false end
         end
         self:show(index)
@@ -468,18 +473,18 @@ function Set:update(screens, isSeen)
     local now = os.clock_real()
     self:pace(now)
     local count, first, used = #self.players, self.turn or 1, false
+    local visible = true ---@type boolean|fun(player: AtmoPlayVideo): boolean
+    if isSeen then
+        visible = function(player)
+            for _, s in ipairs(screens or {}) do
+                if s.video == player.name and isSeen(s) then return true end
+            end
+            return false
+        end
+    end
     for k = 0, count - 1 do
         local i = (first - 1 + k) % count + 1
         local player = self.players[i]
-        local visible = true
-        if isSeen then
-            visible = function()
-                for _, s in ipairs(screens or {}) do
-                    if s.video == player.name and isSeen(s) then return true end
-                end
-                return false
-            end
-        end
         local due = not self.slow or not player.texture or now - (player.loadedAt or 0) >= Video.YIELD_EVERY
         local _, loaded = player:update(visible, not used and due)
         if loaded then
@@ -697,11 +702,13 @@ function Video.occludersOf(items, props)
     return out
 end
 
+local playing = {} -- drawScreens': the names with a picture, reused a frame to the next
+
 ---draw3d: the players' screens; the others (off, missing, or no set: videos off) black
 ---@param set AtmoPlayVideoSet?
 ---@param screens table[]
 function Video.drawScreens(set, screens)
-    local playing = {}
+    for name in pairs(playing) do playing[name] = nil end
     for _, player in ipairs(set and set.players or {}) do
         if player.texture then
             playing[player.name] = true
@@ -731,8 +738,6 @@ function Set:reloadTextures()
     Video.forgetLight()
     for _, player in ipairs(self.players) do player:reloadTextures() end
 end
-
-
 
 NS.Video = Video
 return Video
