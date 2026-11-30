@@ -291,6 +291,14 @@ local function videoReport(now)
         local line = string.format("%s %s: game %.0f fps (worst frame %.0f ms); %d of %d textures; ms avg (worst): " ..
             "read %s, write %s, load %s", loaded.name, player.source.folder and "from folder" or "from mod",
             v.frames / seconds, v.worst, v.shown, due, part(v.read), part(v.write), part(v.load))
+        local sizes = {}
+        for _, div in ipairs({ 1, 2, 4 }) do
+            if v.divs[div] then sizes[#sizes + 1] = (div == 1 and "full" or "1/" .. div) .. " " .. v.divs[div] end
+        end
+        line = line .. "; loaded " .. table.concat(sizes, ", ")
+        if (loaded.video.coarser or 0) > 0 then
+            line = line .. string.format("; over budget: %d size(s) smaller", loaded.video.coarser)
+        end
         if loaded.video.slow then line = line .. "; yielding (game slow)" end
         say(line)
         local file = Files.Open(VIDEO_LOG, FILES_MODE_APPEND)
@@ -299,7 +307,7 @@ local function videoReport(now)
             file:close()
         end
     end
-    video.started, video.frames, video.shown, video.worst = now, 0, 0, 0
+    video.started, video.frames, video.shown, video.worst, video.divs = now, 0, 0, 0, {}
     video.read, video.write, video.load = { sum = 0, max = 0 }, { sum = 0, max = 0 }, { sum = 0, max = 0 }
 end
 
@@ -314,8 +322,9 @@ function DebugLog.videoTiming()
     end
     video = {}
     videoReport(os.clock_real())
-    Video.measure = function(readMs, writeMs, loadMs)
+    Video.measure = function(readMs, writeMs, loadMs, _, div)
         video.shown = video.shown + 1
+        video.divs[div or 1] = (video.divs[div or 1] or 0) + 1
         addTime(video.read, readMs)
         addTime(video.write, writeMs)
         addTime(video.load, loadMs)
@@ -325,7 +334,7 @@ function DebugLog.videoTiming()
         local loaded = Runtime.state.loaded
         local videos = loaded and loaded.video
         if not (videos and videos:state() == "playing") then
-            video.started, video.last, video.frames, video.shown, video.worst = now, nil, 0, 0, 0
+            video.started, video.last, video.frames, video.shown, video.worst, video.divs = now, nil, 0, 0, 0, {}
             return
         end
         if video.last then

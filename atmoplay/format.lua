@@ -71,7 +71,22 @@ local MARKS = { "\n#atmovideo ", "\n#vf", "\n#va" }
 ---@field to integer? its last byte, nil when it's cut short
 ---@field header string
 ---@field name string?
----@field index table? the player's: name, fps, frames, first[i] / last[i] of texture i's lines, audio = { first, last }
+---@field index AtmoVideoIndex? nil for one Atmo Play can't play
+
+---@class AtmoVideoSize one size of a video's textures: texture i's lines from first[i] to last[i]
+---@field div integer the picture's height is the full one's / div
+---@field first integer[]
+---@field last integer[]
+
+---@class AtmoVideoIndex
+---@field name string
+---@field fps integer
+---@field frames integer video frames (4 a texture)
+---@field height integer? the full size's frame height in pixels
+---@field sizes AtmoVideoSize[] full size first, then smaller ones (div 2, 4)
+---@field first integer[] the full size's (sizes[1])
+---@field last integer[]
+---@field audio integer[]? { first, last }
 
 ---A text as a reader
 ---@param text string
@@ -101,28 +116,70 @@ function Format.fileReader(path)
     end, size
 end
 
+---A texture's marker line: its div, nil for another line. "#vf <div> <length>" (length: its "#v " lines' bytes,
+---line breaks included, so a scan jumps to the next marker); without a length "#vf" (full) and "#vf <div>" (2, 4)
+---@param line string
+---@return integer?
+function Format.textureDiv(line)
+    if line == "#vf" then return 1 end
+    local div, length = line:match("^#vf (%d+) ?(%d*)$")
+    div = tonumber(div)
+    if not div then return nil end
+    if length == "" then return div >= 2 and div or nil end
+    return div >= 1 and div or nil
+end
+
+---An item marker's data length ("#vf <div> <length>", "#va <length>"), nil without one
+---@param line string
+---@return integer?
+function Format.itemLength(line)
+    return tonumber(line:match("^#vf %d+ (%d+)$") or line:match("^#va (%d+)$"))
+end
+
+local function isAudio(line) return line == "#va" or line:match("^#va %d+$") ~= nil end
+
 -- a block's index from its frame and audio marker lines; nil for one Atmo Play can't play
+---@return AtmoVideoIndex?
 local function indexOf(block, items, finish)
     local header = block.header
     local fps, frames = tonumber(header:match("fps=(%d+)")), tonumber(header:match(" frames=(%d+)"))
     if not header:match("^#atmovideo 2 .* per=4 ") or not block.name or not fps or fps < 1 or not frames then
         return nil
     end
-    local index = { name = block.name, fps = fps, frames = frames, first = {}, last = {} }
+    local index = { name = block.name, fps = fps, frames = frames, sizes = {},
+        height = tonumber(header:match(" frame=%d+x(%d+)")) }
+    local byDiv = {}
     for k, item in ipairs(items) do
         -- the data runs to the line break before the next marker
         local first, last = item.after, (items[k + 1] and items[k + 1].at or finish) - 2
-        if item.line == "#vf" then
-            index.first[#index.first + 1], index.last[#index.last + 1] = first, last
+        local div = Format.textureDiv(item.line)
+        if div then
+            local size = byDiv[div]
+            if not size then
+                size = { div = div, first = {}, last = {} }
+                byDiv[div] = size
+                index.sizes[#index.sizes + 1] = size
+            end
+            size.first[#size.first + 1], size.last[#size.last + 1] = first, last
         else
             index.audio = { first, last }
         end
     end
-    if #index.first == 0 then return nil end
+    local full = byDiv[1]
+    if not full or #full.first == 0 then return nil end
+    -- smaller sizes only with every texture
+    local sizes = { full }
+    for _, size in ipairs(index.sizes) do
+        if size.div > 1 and #size.first == #full.first then sizes[#sizes + 1] = size end
+    end
+    table.sort(sizes, function(a, b) return a.div < b.div end)
+    index.sizes, index.first, index.last = sizes, full.first, full.last
     return index
 end
 
----Every video block, in order. Data lines start "#v " and hold no line break, so markers only match at line starts
+---Every video block, in order. Data lines start "#v " and hold no line break, so markers only match at line starts.
+---Read a chunk at a time; a block whose items give their lengths is jumped through marker to marker (a 1 GB mod
+---reads its markers, not its data). A length that doesn't land on a marker: that block is read in chunks
 ---@param read fun(first: integer, count: integer): string
 ---@param size integer
 ---@param chunk integer? bytes read at a time (tests)
@@ -131,23 +188,52 @@ function Format.scanVideos(read, size, chunk)
     chunk = chunk or CHUNK
     local marks = {}
     ---A marker line at `i` of `text`, whose first byte is file position `base`
-    local function mark(text, i, base)
+    local function markOf(text, i, base)
         local line = text:match("^[^\r\n]*", i)
         local brk = text:match("^\r?\n", i + #line)
-        marks[#marks + 1] = { at = base + i - 1, line = line, after = base + i - 1 + #line + (brk and #brk or 0) }
+        return { at = base + i - 1, line = line, after = base + i - 1 + #line + (brk and #brk or 0) }
     end
-    if read(1, 11) == "#atmovideo " then mark(read(1, OVERLAP), 1, 1) end
-    local pos = 1
+    ---From a header, marker to marker by the lengths: the items and end line, and where the block ends; nil when a
+    ---length is missing or wrong
+    local function follow(header)
+        local found, pos = {}, header.after
+        while pos <= size do
+            local m = markOf(read(pos, OVERLAP), 1, pos)
+            found[#found + 1] = m
+            if m.line:match("^#atmovideo end") then return found, m.after end
+            local length = Format.itemLength(m.line)
+            if not length then return nil end
+            pos = m.after + length
+        end
+        return nil
+    end
+    local pos, lineStart = 1, true
     while pos <= size do
         local text = read(pos, chunk + OVERLAP)
+        local starts = {}
+        if lineStart and text:sub(1, 11) == "#atmovideo " then starts[1] = 1 end
         for _, pattern in ipairs(MARKS) do
             local i = text:find(pattern, 1, true)
             while i and i <= chunk do -- later ones are the next chunk's
-                mark(text, i + 1, pos)
+                starts[#starts + 1] = i + 1
                 i = text:find(pattern, i + 1, true)
             end
         end
-        pos = pos + chunk
+        table.sort(starts)
+        local jumped = nil
+        for _, i in ipairs(starts) do
+            local m = markOf(text, i, pos)
+            marks[#marks + 1] = m
+            if m.line:match("^#atmovideo %d") then
+                local items, after = follow(m)
+                if items then
+                    for _, item in ipairs(items) do marks[#marks + 1] = item end
+                    jumped = after
+                    break -- the rest of this chunk is the block's
+                end
+            end
+        end
+        pos, lineStart = jumped or pos + chunk, jumped ~= nil
     end
     table.sort(marks, function(a, b) return a.at < b.at end)
 
@@ -161,7 +247,7 @@ function Format.scanVideos(read, size, chunk)
             open.to = m.after - 1
             open.index = indexOf(open, items, m.at)
             open = nil
-        elseif open and (m.line == "#vf" or m.line == "#va") then
+        elseif open and (Format.textureDiv(m.line) or isAudio(m.line)) then
             items[#items + 1] = m
         end
     end

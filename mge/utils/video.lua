@@ -20,9 +20,9 @@ local Video = {
     INSET = 0.01,
     SCREEN_WIDTH = 6.4, -- a new screen's (newScreen)
     SCREEN_DEPTH = 0.2,
-    -- a mod's videos together: the game runs out of memory far above (1.7 GB crashed it). Mods up to ~70 MB were
-    -- loaded in game
-    MAX_PACK = 200 * 1024 * 1024,
+    -- a mod's videos together: a 1.48 GB export and its /lm worked in game (1.7 GB crashed MGE when its Save held
+    -- it whole). Kept under 2 GB: Lua 5.1 seeks with 32-bit offsets on Windows (inferred)
+    MAX_PACK = 1900 * 1024 * 1024,
 }
 MGE.Video = Video
 
@@ -41,13 +41,13 @@ function Video.folderInfo(name)
     if not text or not text:match("^atmovideo %d") then return nil end
     local info = {
         fps = tonumber(text:match("fps (%d+)")), frames = tonumber(text:match("frames (%d+)")),
-        audio = text:match("audio audio%.ogg") ~= nil,
+        audio = text:match("audio audio%.ogg") ~= nil, divs = Player.folderDivs(text),
     }
     if not text:match("\nper 4") then return nil end -- converted by an older version
     local w, h = text:match("frame (%d+) (%d+)")
     local tw, th = text:match("texture (%d+) (%d+)")
     if not (info.fps and info.frames and w and tw) then return nil end
-    info.frame, info.texture = w .. "x" .. h, tw .. "x" .. th
+    info.frame, info.texture, info.sizes = w .. "x" .. h, tw .. "x" .. th, table.concat(info.divs, ",")
     return info
 end
 
@@ -59,6 +59,7 @@ function Video.stale(entry, name)
     for _, key in ipairs({ "fps", "frames", "frame", "texture" }) do
         if entry.header:match(" " .. key .. "=([%dx]+)") ~= tostring(info[key]) then return true end
     end
+    if (entry.header:match(" sizes=([%d,]+)") or "1") ~= info.sizes then return true end
     local index = entry.index
     if not index then return true end
     local first = entry.read(index.first[1], index.last[1] - index.first[1] + 1)
@@ -70,20 +71,29 @@ local ESCAPE = { ["\0"] = "=0", ["\n"] = "=n", ["\r"] = "=r", ["\26"] = "=z", ["
 local LINE = 240
 local LINE_PATTERN = string.rep(".", LINE)
 
----Writes data's "#v " lines
+---Writes an item: its marker with the length of its data lines (scans jump by it), then data's "#v " lines
 ---@param write fun(text: string)
-function Video.encode(write, data)
+---@param marker string "#vf <div>" or "#va"
+function Video.encode(write, data, marker)
     local text = data:gsub("[%z\n\r\26=]", ESCAPE)
     local full = #text - #text % LINE
+    local length = full / LINE * (LINE + 5) + (full < #text and #text - full + 5 or 0) -- "#v " and CRLF a line
+    write(marker .. " " .. length .. "\r\n")
     if full > 0 then write((text:sub(1, full):gsub(LINE_PATTERN, "#v %0\r\n"))) end
     if full < #text then write("#v " .. text:sub(full + 1) .. "\r\n") end
 end
 
----@return string[] files a converted video's, in block order
+---@return { file: string, marker: string }[] files a converted video's, in block order: every size's textures
+---(full first), then the sound
 local function videoFiles(info)
     local files = {}
-    for i = 1, math.ceil(info.frames / Player.PER) do files[i] = string.format("f%05d.png", i) end
-    if info.audio then files[#files + 1] = "audio.ogg" end
+    for _, div in ipairs(info.divs) do
+        local marker = "#vf " .. div
+        for i = 1, math.ceil(info.frames / Player.PER) do
+            files[#files + 1] = { file = Player.textureFile(i, div), marker = marker }
+        end
+    end
+    if info.audio then files[#files + 1] = { file = "audio.ogg", marker = "#va" } end
     return files
 end
 
@@ -96,11 +106,11 @@ function Video.check(name, limit)
     local info = Video.folderInfo(name)
     if not info then return nil, "no video " .. tostring(name) .. " in Toribash/" .. Video.FOLDER end
     local total = 0
-    for _, file in ipairs(videoFiles(info)) do
-        local handle = io.open(Video.FOLDER .. name .. "/" .. file, "rb", true)
+    for _, each in ipairs(videoFiles(info)) do
+        local handle = io.open(Video.FOLDER .. name .. "/" .. each.file, "rb", true)
         local size = handle and handle:seek("end") or 0
         if handle then handle:close() end
-        if size == 0 then return nil, name .. ": " .. file .. " is missing" end
+        if size == 0 then return nil, name .. ": " .. each.file .. " is missing" end
         total = total + size
         if total > (limit or Video.MAX_PACK) then
             return nil, string.format("%s is too big for a mod (%d MB for all videos): convert it smaller", name,
@@ -113,13 +123,12 @@ end
 ---Writes a converted folder as a mod block (as video_convert.ps1 writes it), a file at a time
 ---@param write fun(text: string)
 function Video.writeBlock(name, info, write)
-    write(string.format("#atmovideo 2 name=%s fps=%d frames=%d per=4 frame=%s texture=%s\r\n", name, info.fps,
-        info.frames, info.frame, info.texture))
-    for _, file in ipairs(videoFiles(info)) do
-        write(file == "audio.ogg" and "#va\r\n" or "#vf\r\n")
-        local data = readRoot(Video.FOLDER .. name .. "/" .. file)
-        if not data then error(name .. ": " .. file .. " is missing", 0) end
-        Video.encode(write, data)
+    write(string.format("#atmovideo 2 name=%s fps=%d frames=%d per=4 frame=%s texture=%s sizes=%s\r\n", name,
+        info.fps, info.frames, info.frame, info.texture, info.sizes))
+    for _, each in ipairs(videoFiles(info)) do
+        local data = readRoot(Video.FOLDER .. name .. "/" .. each.file)
+        if not data then error(name .. ": " .. each.file .. " is missing", 0) end
+        Video.encode(write, data, each.marker)
     end
     write("#atmovideo end\r\n")
 end
@@ -507,7 +516,8 @@ local view = nil
 ---Whether a screen's picture can be seen now (facing, on screen, not behind walls): videos no one sees load no frames
 ---(as in Atmo Play)
 local function isSeen(screen)
-    return not view or Player.isSeen(screen, view, ready.occluders)
+    if not view then return true end
+    return Player.isSeen(screen, view, ready.occluders) -- seen, and its height on screen (the size loaded)
 end
 local function never() return false end
 

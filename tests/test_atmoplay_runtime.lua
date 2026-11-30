@@ -843,6 +843,7 @@ run("video timing (dev): starts, reports after 5 s of playing, stops", function(
         end
         local said = table.concat(game.said, "\n")
         T.ok(said:find("from mod", 1, true) ~= nil and said:find("load 3.00", 1, true) ~= nil, said)
+        T.ok(said:find("loaded full ", 1, true) ~= nil, "the sizes loaded: " .. said)
         Runtime.state.loaded = nil
         Runtime.command("atmoplay video")
         T.eq(Video.measure, nil)

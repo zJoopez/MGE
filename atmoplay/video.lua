@@ -27,7 +27,7 @@ local Video = {
     RECOVERED_FRAME = 1 / 59,
     YIELD_EVERY = 0.5,
     ---Dev builds only (debuglog.lua's timing): ms to get a frame's data, write it, load it
-    ---@type fun(readMs: number, writeMs: number, loadMs: number, frame: integer)?
+    ---@type fun(readMs: number, writeMs: number, loadMs: number, texture: integer, div: integer)?
     measure = nil,
 }
 
@@ -90,13 +90,31 @@ function Video.index(text, from)
     return nil
 end
 
+---@class AtmoPlayVideoSource
+---@field fps integer
+---@field frames integer
+---@field divs integer[] the sizes there are, full first: 1, then 2 and 4 (half, quarter height)
+---@field height integer? the full size's frame height in pixels (picking a size needs it)
+---@field frame (fun(i: integer, div: integer): string)? texture i's bytes at a size (the mod's)
+---@field audio (fun(): string)?
+---@field folder string? custom/<name>/ (files instead of frame / audio)
+---@field hasAudio boolean?
+
+---@param index AtmoVideoIndex
 ---@param read fun(first: integer, last: integer): string the indexed text's bytes
+---@return AtmoPlayVideoSource
 local function blockSource(index, read)
-    local first, last, audio = index.first, index.last, index.audio
+    local audio, byDiv, divs = index.audio, {}, {}
+    for _, size in ipairs(index.sizes) do
+        byDiv[size.div] = size
+        divs[#divs + 1] = size.div
+    end
     return {
-        -- frame(i): texture i's bytes
-        fps = index.fps, frames = math.min(index.frames, #first * Video.PER),
-        frame = function(i) return Video.decode(read(first[i], last[i])) end,
+        fps = index.fps, frames = math.min(index.frames, #index.first * Video.PER), divs = divs, height = index.height,
+        frame = function(i, div)
+            local size = byDiv[div] or byDiv[1]
+            return Video.decode(read(size.first[i], size.last[i]))
+        end,
         audio = audio and function() return Video.decode(read(audio[1], audio[2])) end or nil,
     }
 end
@@ -116,8 +134,28 @@ local function fromMod(mod, name)
     return blockSource(index, function(a, b) return read(a, b - a + 1) end)
 end
 
+---A converted folder's sizes (info.txt's "sizes 1 2 4"; none: the full size only)
+---@param text string info.txt
+---@return integer[] divs full first
+function Video.folderDivs(text)
+    local divs = { 1 }
+    for div in (text:match("\nsizes ([%d ]+)") or ""):gmatch("%d+") do
+        if tonumber(div) > 1 then divs[#divs + 1] = tonumber(div) end
+    end
+    table.sort(divs)
+    return divs
+end
+
+---A folder texture's file: f00001.png at full size, f00001_2.png at half...
+---@return string
+function Video.textureFile(i, div)
+    if div == 1 then return string.format("f%05d.png", i) end
+    return string.format("f%05d_%d.png", i, div)
+end
+
 ---Toribash/custom/<name>/, by its info.txt
----@return table? source
+---@return AtmoPlayVideoSource? source
+---@return string? err
 local function fromFolder(name)
     local file = io.open("custom/" .. name .. "/info.txt", "r", true)
     if not file then return nil end
@@ -127,8 +165,8 @@ local function fromFolder(name)
     if not text:match("^atmovideo %d") or not fps or fps < 1 or not frames or frames < 1 then return nil end
     if not text:match("\nper 4") then return nil, name .. " was converted by an older version: convert it again" end
     return {
-        fps = fps, frames = frames, folder = "custom/" .. name .. "/",
-        hasAudio = text:match("audio audio%.ogg") ~= nil,
+        fps = fps, frames = frames, folder = "custom/" .. name .. "/", divs = Video.folderDivs(text),
+        height = tonumber(text:match("\nframe %d+ (%d+)")), hasAudio = text:match("audio audio%.ogg") ~= nil,
     }
 end
 
@@ -154,6 +192,10 @@ end
 ---@field silent boolean? its sound isn't played (another video's is)
 ---@field dir string the write folder (video/)
 ---@field hasDir boolean? dir was found
+---@field source AtmoPlayVideoSource
+---@field div integer? the loaded texture's size
+---@field cost number? s the last texture took (read, write, load)
+---@field loadedAt number?
 local Player = {}
 Player.__index = Player
 
@@ -170,8 +212,10 @@ function Video.new(name, mod)
         dir = ((NS.scriptPath .. "video/"):gsub("[^/]+/%.%./", "")) }, Player) -- the game's io.open can't do "../"
 end
 
----Shows video frame i: loads its texture into the next slot unless it's the one shown
-function Player:show(i)
+---Shows video frame i: loads its texture into the next slot unless it's the one shown. A new texture loads at size
+---div (default the full one); the one shown keeps its size
+---@param div integer?
+function Player:show(i, div)
     local strip = (i - 1) % Video.PER + 1
     i = math.floor((i - 1) / Video.PER) + 1 -- the texture's number from here on
     if i == self.shown then
@@ -179,17 +223,18 @@ function Player:show(i)
         return
     end
     self.shown = i
+    div = div or 1
     local k = self.slot % Video.SLOTS + 1
     -- freed first: a path still loaded would give the old texture back
     if self.slots[k] then
         unload_texture(self.slots[k])
         self.slots[k], self.paths[k] = nil, nil
     end
-    local measure = Video.measure
-    local path, t0, t1, t2
-    if measure then t0 = os.clock_real() end
-    if self.source.folder then
-        path = string.format("../../%sf%05d.png", self.source.folder, i)
+    local source = self.source
+    local path, t1
+    local t0 = os.clock_real()
+    if source.folder then
+        path = "../../" .. source.folder .. Video.textureFile(i, div)
         t1 = t0
     else
         if not self.hasDir then -- checked once: a file open a load
@@ -197,20 +242,48 @@ function Player:show(i)
             self.hasDir = true
         end
         path = self.dir .. self.name .. "_" .. k .. ".png"
-        local data = self.source.frame(i)
-        if measure then t1 = os.clock_real() end
+        local data = source.frame(i, div)
+        t1 = os.clock_real()
         if not writeFile(path, data) then error("can't write " .. path, 0) end
         self.written[path] = true
     end
-    if measure then t2 = os.clock_real() end
+    local t2 = os.clock_real()
     local id = load_texture(path)
-    if measure then measure((t1 - t0) * 1000, (t2 - t1) * 1000, (os.clock_real() - t2) * 1000, i) end
+    local t3 = os.clock_real()
+    self.cost = t3 - t0
+    if Video.measure then Video.measure((t1 - t0) * 1000, (t2 - t1) * 1000, (t3 - t2) * 1000, i, div) end
     if not id or id < 0 then return end -- the last frame stays
     for j, other in pairs(self.slots) do
         if other == id then self.slots[j], self.paths[j] = nil, nil end -- the same path again: one texture, one slot
     end
     self.slots[k], self.paths[k], self.slot, self.texture = id, path, k, id
-    self.loaded, self.strip = i, strip
+    self.loaded, self.strip, self.div = i, strip, div
+end
+
+-- Sizes (docs/atmo-video-plan.md): a smaller picture can't be told apart on a screen that shows few pixels
+Video.FIT = 0.75 -- the picture's height at least this share of its screen's height on screen
+Video.COARSER_MARGIN = 1.25 -- and this much more room to go smaller than the size shown (no back and forth)
+
+---The size to load for a screen `pixels` high on screen (nil: unknown, full size), then `coarser` sizes smaller
+---(the load-time budget's)
+---@param pixels number?
+---@param coarser integer?
+---@return integer div
+function Player:pickDiv(pixels, coarser)
+    local divs, height = self.source.divs, self.source.height
+    if not divs or #divs < 2 then return 1 end
+    local k = 1
+    if pixels and height then
+        local current = self.div or 1
+        for j = #divs, 1, -1 do -- the smallest that fits
+            local need = pixels * Video.FIT * (divs[j] > current and Video.COARSER_MARGIN or 1)
+            if height / divs[j] >= need or j == 1 then
+                k = j
+                break
+            end
+        end
+    end
+    return divs[math.min(k + (coarser or 0), #divs)]
 end
 
 ---@return string? path for the music player
@@ -255,12 +328,14 @@ function Player:stop()
 end
 
 ---Once a drawn frame: the frame due now (the first while stopped). Time runs on whether it's loaded or not
----@param visible (boolean|fun(player: AtmoPlayVideo): boolean)? false: no screen of it can be seen, nothing loaded
----(but a first texture). A function is asked only when a texture is due (a wall check costs)
+---@param visible (boolean|fun(player: AtmoPlayVideo): boolean, number?)? false: no screen of it can be seen, nothing
+---loaded (but a first texture, at the smallest size). A function also gives the largest seen screen's height on screen
+---(its size); it's asked only when a texture is due (a wall check costs). nil / true: seen, full size
 ---@param mayLoad boolean? false: another video loaded this drawn frame, wait for the next
+---@param coarser integer? sizes smaller than the screen needs (the load-time budget's)
 ---@return boolean ended the video just played out
 ---@return boolean loaded a texture was loaded
-function Player:update(visible, mayLoad)
+function Player:update(visible, mayLoad, coarser)
     local index, ended = 1, false
     if self.state ~= "stopped" then
         local now = self.state == "paused" and self.pausedAt or os.clock_real()
@@ -279,11 +354,13 @@ function Player:update(visible, mayLoad)
     -- a texture due: only a visible one's, one a drawn frame across the videos
     if math.floor((index - 1) / Video.PER) + 1 ~= self.shown then
         if mayLoad == false then return ended, false end
-        if self.texture and visible ~= nil then
-            if type(visible) == "function" then visible = visible(self) end
-            if visible == false then return ended, false end
+        local seen, pixels = visible ~= false, nil
+        if type(visible) == "function" then seen, pixels = visible(self) end
+        if not seen then
+            if self.texture then return ended, false end
+            pixels = 0 -- not seen yet: a first picture all the same, the smallest
         end
-        self:show(index)
+        self:show(index, self:pickDiv(pixels, coarser))
         return ended, true
     end
     self:show(index) -- same texture: its strip
@@ -376,6 +453,8 @@ end
 ---@class AtmoPlayVideoSet one player a video, played, paused and stopped together; one of them has the sound
 ---@field players AtmoPlayVideo[]
 ---@field slow boolean? the game is slow: videos yield
+---@field coarser integer? sizes smaller than the screens need: over the load-time budget (Set:budget)
+---@field window { at: number, spent: number }? the budget's current second
 local Set = {}
 Set.__index = Set
 
@@ -462,34 +541,63 @@ function Set:pace(now)
     self.last, self.spent = now, 0
 end
 
+-- Load-time budget: over BUDGET of the time spent on textures (a second at a time), every video goes a size smaller
+-- than its screens need; back when a size sharper (~4x the pixels) would fit with room to spare
+Video.BUDGET = 0.15
+Video.BUDGET_EVERY = 1 -- s
+Video.SHARPER_COST = 4
+
+---Checks the last BUDGET_EVERY's loading against the budget: Set.coarser
+function Set:budget(now)
+    local window = self.window
+    if not window then
+        self.window = { at = now, spent = 0 }
+        return
+    end
+    if now - window.at < Video.BUDGET_EVERY then return end
+    local share, coarser = window.spent / (now - window.at), self.coarser or 0
+    if share > Video.BUDGET and coarser < 2 then
+        coarser = coarser + 1
+    elseif coarser > 0 and share * Video.SHARPER_COST < Video.BUDGET * 0.8 then
+        coarser = coarser - 1
+    end
+    self.coarser, window.at, window.spent = coarser, now, 0
+end
+
 ---Once a drawn frame. At most one video loads a texture in it (their hitches don't add up; whose turn goes round),
----and videos nobody can see load none
+---videos nobody can see load none, and each loads the size its largest seen screen needs (Player:pickDiv)
 ---@param screens table[]? with isSeen
----@param isSeen (fun(screen: table): boolean)? whether a screen's picture can be seen (asked only when one of its
----video's textures is due)
+---@param isSeen (fun(screen: table): boolean, number?)? whether a screen's picture can be seen, and its height on
+---screen in pixels (asked only when one of its video's textures is due)
 ---@return boolean ended the last one playing just played out
 function Set:update(screens, isSeen)
     local before = self:state()
     local now = os.clock_real()
     self:pace(now)
+    self:budget(now)
     local count, first, used = #self.players, self.turn or 1, false
-    local visible = true ---@type boolean|fun(player: AtmoPlayVideo): boolean
+    local visible = true ---@type boolean|fun(player: AtmoPlayVideo): boolean, number?
     if isSeen then
         visible = function(player)
+            local seen, most = false, 0
             for _, s in ipairs(screens or {}) do
-                if s.video == player.name and isSeen(s) then return true end
+                if s.video == player.name then
+                    local yes, pixels = isSeen(s)
+                    if yes then seen, most = true, math.max(most, pixels or math.huge) end
+                end
             end
-            return false
+            return seen, seen and most or nil
         end
     end
     for k = 0, count - 1 do
         local i = (first - 1 + k) % count + 1
         local player = self.players[i]
         local due = not self.slow or not player.texture or now - (player.loadedAt or 0) >= Video.YIELD_EVERY
-        local _, loaded = player:update(visible, not used and due)
+        local _, loaded = player:update(visible, not used and due, self.coarser)
         if loaded then
             used, self.turn, player.loadedAt = true, i % count + 1, now
             self.spent = os.clock_real() - now
+            self.window.spent = self.window.spent + (player.cost or 0)
         end
     end
     return before ~= "stopped" and self:state() == "stopped"
@@ -627,6 +735,17 @@ end
 local CORNERS = { { 1, 1 }, { 1, -1 }, { -1, -1 }, { -1, 1 } }
 local NEAR = 0.05
 local depths, sides, ups = {}, {}, {} -- reused: the corners from the eye in view axes
+local lox, loy, hix, hiy -- inView's running bounds
+local px, py = {}, {} -- inView's corners on screen (from the view's middle)
+
+local function grow(view, d, a, b)
+    local sx = view.cx + view.m11 * a / d + view.m12 * b / d
+    local sy = view.cy + view.m21 * a / d + view.m22 * b / d
+    if sx < lox then lox = sx end
+    if sx > hix then hix = sx end
+    if sy < loy then loy = sy end
+    if sy > hiy then hiy = sy end
+end
 
 ---Whether a screen's picture (its front rectangle) is in the view: the part in front of the eye (corners behind it cut
 ---off at NEAR) projected, its bounds against the screen's. A sphere round the screen counted one close behind the
@@ -634,6 +753,8 @@ local depths, sides, ups = {}, {}, {} -- reused: the corners from the eye in vie
 ---@param screen table Drawer.split's
 ---@param view table Drawer.measureView's or MGE's WorldSelect projection (eye, axes, cx, cy, m11..m22, w, h)
 ---@return boolean
+---@return number pixels the picture's height on screen, uncut by the view's edges: its longer side edge, or its
+---longer top / bottom edge in the screen's shape (whichever needs more of the texture). Cut at the eye: its bounds
 function Video.inView(screen, view)
     local p, m, s = screen.pos, screen.rot, screen.size
     local e, f, r, u = view.eye, view.forward, view.right, view.up
@@ -646,25 +767,31 @@ function Video.inView(screen, view)
         depths[k], sides[k], ups[k] = x * f[1] + y * f[2] + z * f[3], x * r[1] + y * r[2] + z * r[3],
             x * u[1] + y * u[2] + z * u[3]
     end
-    local lox, loy, hix, hiy = math.huge, math.huge, -math.huge, -math.huge
-    local function add(d, a, b)
-        local sx = view.cx + view.m11 * a / d + view.m12 * b / d
-        local sy = view.cy + view.m21 * a / d + view.m22 * b / d
-        if sx < lox then lox = sx end
-        if sx > hix then hix = sx end
-        if sy < loy then loy = sy end
-        if sy > hiy then hiy = sy end
-    end
+    lox, loy, hix, hiy = math.huge, math.huge, -math.huge, -math.huge
     for k = 1, 4 do
         local n = k % 4 + 1
         local d1, d2 = depths[k], depths[n]
-        if d1 >= NEAR then add(d1, sides[k], ups[k]) end
+        if d1 >= NEAR then grow(view, d1, sides[k], ups[k]) end
         if (d1 >= NEAR) ~= (d2 >= NEAR) then -- the edge crosses the cut: where
             local t = (d1 - NEAR) / (d1 - d2)
-            add(NEAR, sides[k] + (sides[n] - sides[k]) * t, ups[k] + (ups[n] - ups[k]) * t)
+            grow(view, NEAR, sides[k] + (sides[n] - sides[k]) * t, ups[k] + (ups[n] - ups[k]) * t)
         end
     end
-    return hix >= 0 and lox <= view.w and hiy >= 0 and loy <= view.h
+    if hix < lox then return false, 0 end -- all of it behind the eye
+    local inView = hix >= 0 and lox <= view.w and hiy >= 0 and loy <= view.h
+    local pixels = math.max(hiy - loy, hix - lox)
+    if depths[1] >= NEAR and depths[2] >= NEAR and depths[3] >= NEAR and depths[4] >= NEAR then
+        -- corners 1-2 and 3-4 are side edges (along its height), 2-3 and 4-1 top and bottom
+        for k = 1, 4 do
+            local d = depths[k]
+            px[k] = view.m11 * sides[k] / d + view.m12 * ups[k] / d
+            py[k] = view.m21 * sides[k] / d + view.m22 * ups[k] / d
+        end
+        local function edge(a, b) return math.sqrt((px[a] - px[b]) ^ 2 + (py[a] - py[b]) ^ 2) end
+        local across = math.max(edge(2, 3), edge(4, 1)) * (w > 0 and h / w or 1)
+        pixels = math.max(edge(1, 2), edge(3, 4), across)
+    end
+    return inView, pixels
 end
 
 ---Whether a screen's picture can be seen from the view's eye: from its front (-y; the back is black), in the view,
@@ -673,16 +800,19 @@ end
 ---@param view table see Video.inView
 ---@param occluders table[]? Video.occluder's
 ---@return boolean
+---@return number? pixels when seen: the picture's height on screen (Video.inView)
 function Video.isSeen(screen, view, occluders)
     local p, m, eye = screen.pos, screen.rot, view.eye
     if (eye[1] - p[1]) * -m.r1 + (eye[2] - p[2]) * -m.r5 + (eye[3] - p[3]) * -m.r9 <= 0 then return false end
-    if not Video.inView(screen, view) then return false end
-    if not (occluders and occluders[1]) then return true end
+    local inView, pixels = Video.inView(screen, view)
+    if not inView then return false end
+    if not (occluders and occluders[1]) then return true, pixels end
     local now = os.clock_real()
     if not screen.hiddenAt or now - screen.hiddenAt >= Video.OCCLUSION_EVERY then
         screen.hiddenAt, screen.hidden = now, Video.hidden(screen, eye, occluders)
     end
-    return not screen.hidden
+    if screen.hidden then return false end
+    return true, pixels
 end
 
 ---Atmo Play's occluders: its drawn shapes (Drawer.split's items, those of the graphics level) that hide what's behind

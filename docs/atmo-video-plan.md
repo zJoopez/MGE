@@ -3,9 +3,11 @@
 Current design and the game facts it rests on. History: git log of this file (condensed 2026-11-30).
 
 **Status:** works in game: Atmo Play's player (from the mod and from `custom/`), several videos a mod, 4 frames
-a texture, the raw-bytes block, skipping unseen screens, on / off, MGE's Video tab and preview. The converter
-in mge.zip was checked from an unzipped zip. Built, offline-tested only (no in-game result yet): World > Export > Video mod, the wall and view
-tests, yield under 60 fps, the edge and flicker fixes, the texture reload after a graphics change.
+a texture, the raw-bytes block, skipping unseen screens, on / off, MGE's Video tab and preview, sizes and the
+load-time budget (dust3, rr3 + ba3 720p: 92-93 fps of 96, mostly half size at ~9 ms a load; on a Ryzen 9800X3D /
+RTX 5080, an average PC likely 2-3x the load time). The converter in mge.zip was checked from an unzipped zip.
+Built, offline-tested only (no in-game result yet): item lengths (2026-11-30), World > Export > Video mod, the wall and view tests, yield under 60 fps, the edge
+and flicker fixes, the texture reload after a graphics change.
 
 User decisions (2026-11-29): ~5 min videos (Bad Apple) the target, higher resolution a bonus; everything in the
 .tbm; real time first, match frames a second option; sound nice to have; keep streaming (no extraction); several
@@ -16,22 +18,32 @@ videos a mod; per-video on / off instead of Play / Pause / Stop.
 - **Screen:** an atmo box with `video <name>` (the game's atmo parser skips unknown lines), thin in y, the
   picture on its front (-y). `video_loop 1`, `video_off 1` (black), `video_sound 1` (the one heard; else the
   first screen's). Screens of one video share its playback; its first screen's lines count.
-- **Block** in the mod, one a video: `#atmovideo 2 name=<n> fps=<f> frames=<n> per=4 frame=WxH texture=WxH`,
-  then `#vf` (a texture) and `#va` (the ogg) items of `#v ` lines (240 bytes), `#atmovideo end`. Near-raw
-  bytes: `=` escapes NUL, LF, CR, Ctrl-Z (end of file to Windows text reads) and `=`. Markers count only at
-  line starts: data can hold them. Base64 (`1`) and 1-frame-a-texture videos: convert again.
-- **Folder** `Toribash/custom/<name>/`: `f00001.png`..., `audio.ogg`, `info.txt` (`fps`, `frames`, `per 4`,
-  `frame`, `texture`, `audio`).
+- **Block** in the mod, one a video: `#atmovideo 2 name=<n> fps=<f> frames=<n> per=4 frame=WxH texture=WxH
+  sizes=1,2,4`, then `#vf 1 <length>` (a texture), after all of them the smaller sizes' `#vf 2 <length>` /
+  `#vf 4 <length>`, then `#va <length>` (the ogg); items of `#v ` lines (240 bytes); `#atmovideo end`.
+  `<length>`: the item's `#v ` lines' bytes, line breaks included, so scans jump marker to marker. Near-raw
+  bytes: `=` escapes NUL, LF, CR, Ctrl-Z (end of file to Windows text reads) and `=`. Markers count only at line
+  starts: data can hold them. A smaller size counts only with every texture (`frame` / `texture` are the full
+  size's). Base64 (`1`) and 1-frame-a-texture videos: convert again; blocks without lengths (`#vf`, `#vf 2`)
+  are still read, in chunks; ones without sizes play at full size only.
+- **Folder** `Toribash/custom/<name>/`: `f00001.png`..., the smaller sizes' `f00001_2.png` / `f00001_4.png`,
+  `audio.ogg`, `info.txt` (`fps`, `frames`, `per 4`, `frame`, `texture`, `sizes 1 2 4`, `audio`).
 - **Texture:** 4 video frames, one a quarter of its height; strips 3 and 4 stored turned 180 (as their faces
   show them). Widths in steps of 16, the texture 5/4 as wide (faces show u 0-0.8), last column smeared right.
   Each frame's top and bottom row black: filtering at a strip's edge mixed in the next frame (a flicker).
 
 ## Converter (`tools/video_convert.ps1`, `.cmd`; in mge.zip)
 
-ffmpeg. Drag a video onto the .cmd: asks name, color, height, fps. Defaults: 192 high, 15 fps, gray 8 levels;
-`-Color` uses 256 colors a texture (no dithering; `-Colors 0` full color), PNG level 4. Writes the folder; `-Mod`
-also a `<mod>-video.tbm` with the block (and a screen plus a draw-only header if the mod has none). Estimates
-the size from three samples and asks before it starts.
+ffmpeg. Drag a video onto the .cmd: asks name, colors (1 gray, 2-4 = 64 / 128 / 256, 5 full), height, fps; at the
+end "Convert another one? [y/n]" (`choice`, a new PowerShell each time).
+Defaults: 192 high, 15 fps, gray 8 levels; `-Color` uses 256 colors a texture (no dithering), PNG level 4.
+`-Sizes 3` (default): also half and quarter height, each 36+ high (widths in steps of 16 again), all from one
+decode. Writes the folder; `-Mod` also a `<mod>-video.tbm` with the block (and a screen plus a draw-only header
+if the mod has none), written a file at a time (it held the whole mod in memory, failing near 1 GB); the given
+mod is read whole, so over 256 MB is refused (give one without video). Estimates the size from three samples (every size) and asks before it starts.
+
+The smaller sizes add ~45% (a 720p 256-color test clip: half 35%, quarter 11% of the full size's bytes; small
+PNGs compress worse than their pixels suggest).
 
 Sizes, 3.5 min at 15 fps: full color 1.9 GB at 720, 625 MB at 360, 230 MB at 192; gray 192: 19 MB. 640x352
 full color 640 MB, 256 colors 222, 64 colors 140. Bad Apple (3:39, 256x192 gray, 8 levels, 1 frame a texture):
@@ -39,8 +51,9 @@ full color 640 MB, 256 colors 222, 64 colors 140. Bad Apple (3:39, 256x192 gray,
 
 ## Atmo Play (`atmoplay/video.lua`, `runtime.lua`)
 
-- **Reading:** `Format.scanVideos` finds the blocks a 1 MB chunk at a time; the rest of the mod is read as
-  usual; a texture's lines are read from the file when due (`Format.fileReader`). Video is never held whole. A
+- **Reading:** `Format.scanVideos` reads the mod a 1 MB chunk at a time until a block, then jumps marker to marker
+  by the lengths (a length off a marker: that block in chunks). 1.2 GB mod (rr3 packed, offline): 97 ms, 1.8 MB
+  read, 3,201 reads; reading it all was 3.9 s. The rest of the mod is read as usual; a texture's lines are read from the file when due (`Format.fileReader`). Video is never held whole. A
   new fight compares the size, the part before the first block and the last 4 KB instead of reading again.
 - **Source:** the mod's block, else `custom/<name>/`.
 - **Playing:** real time from the mod's load, a player a video (`Video.newSet`), all together, one heard
@@ -59,13 +72,22 @@ full color 640 MB, 256 colors 222, 64 colors 140. Bad Apple (3:39, 256x192 gray,
   spheres, pills; see-through, no_depth, props and shapes outside the graphics level don't count, nor the
   game's objects and players). The answer is kept 0.25 s. dust3 (3,201 shapes): built in 4 ms, a check 0.2 ms
   at most. At most one video loads a drawn frame, turns going round. Time and sound go on regardless.
+- **Sizes:** a texture's load costs by its pixels (~11 ns a pixel at 256 colors: a 720p texture ~50 ms), and a
+  smaller picture can't be told apart on a screen small on screen. Each texture loads the smallest size at least
+  `FIT` 0.75 of its largest seen screen's height on screen (`Video.inView`: the longer side edge, or top / bottom
+  edge in the screen's shape, so a turned screen counts right; the bounds when cut at the eye). Going smaller
+  needs `COARSER_MARGIN` 1.25 more room than the size shown (no back and forth); sizes change only at the next
+  texture. A video not seen yet loads its first picture at the smallest size.
+- **Budget:** over `BUDGET` 0.15 of the time spent on textures (read, write, load; a second at a time), every
+  video loads a size smaller than its screens need (`Set.coarser`, up to 2); back when the sharper size (x4
+  `SHARPER_COST`) would stay under 0.8 of the budget. The yield below only answers a game slow without videos.
 - **Yield:** a smoothed game frame (without the videos' loading) over 1/57 s, until under 1/59 (a 60 cap isn't
   slow; with `fpscap` 60 or less, against the cap, re-read every second) → each video loads at most twice a
   second.
 - **Graphics reload** (`resolution_changed`) gives loaded ids to other textures (screens swapped videos):
   each slot's path is loaded again (`Player:reloadTextures`) and the shader light read again.
-- Dev: `/atmoplay video` (debuglog.lua) logs costs every 5 s to `atmoplay_video.log`; `tools/video_stress.lua`
-  runs the stress mods.
+- Dev: `/atmoplay video` (debuglog.lua) logs costs, the sizes loaded and the budget's step every 5 s to
+  `atmoplay_video.log`; `tools/video_stress.lua` runs the stress mods.
 
 ## MGE (`mge/utils/video.lua`, `ui/editor_video.lua`)
 
@@ -79,10 +101,12 @@ full color 640 MB, 256 colors 222, 64 colors 140. Bad Apple (3:39, 256x192 gray,
 - **Save writes no video** (a 260 MB mod ran MGE out of memory when Save packed); saving over a file holding
   video that's in no `custom/` folder asks. **World > Export > Video mod** writes `exp_<name>_video.tbm`:
   blocks copied byte for byte from the open file when they match `custom/` (header and first texture), else
-  packed from it, a piece at a time. At most 200 MB of video (`MAX_PACK`; 1.7 GB crashed the game).
+  packed from it, a piece at a time. At most 1,900 MB of video (`MAX_PACK`). In game 2026-11-30: dust3
+  with ba3 + rr3 exported to 1,476 MB (a freeze of seconds, then fine), `/lm` worked and played with `custom/`
+  deleted (scan 306 ms offline). 1.7 GB crashed the game when MGE's Save held it whole. Likely hard limit 2 GB: Lua 5.1 on Windows
+  seeks with 32-bit offsets (inferred, not tried); the game is 32-bit (large address aware).
 - Opening cuts the blocks out before splitting lines (`FileHandler.readModLines`). `Atmo.videos` keeps each
-  file's scan while its size and both 4 KB ends match, unless read whole (a scan ~0.35 s per 100 MB offline; the preview asks once
-  a video).
+  file's scan while its size and both 4 KB ends match, unless read whole (the preview asks once a video).
 
 ## Game facts (5.78, measured in game 2026-11-29 / 30)
 
@@ -141,15 +165,24 @@ Streaming, 1 frame a texture (`tools/video_stress.lua`):
 | 1280x720 color 30, 2 in 3 frames kept or fewer | 17 / 20 | 51 / 47 | 4.7 |
 
 Base64 decoding was the mod route's cost (53 ms a 720p color frame); raw blocks closed most of the gap. What's
-left is load time, by texture size; extracting to files isn't worth it.
+left is load time, by texture size (hence the sizes); extracting to files isn't worth it.
+
+## The game's Lua (toribash.exe's startup script, read 2026-11-30)
+
+`os.execute`, `os.exit`, `os.getenv`, `os.remove`, `os.rename`, `os.setlocale`, `io.popen` and `package.loadlib`
+are set to nil; `require` empties `package.cpath` (no C modules); `io.open` refuses `../` and `tb_login.dat`. No
+outside programs or native code: converting stays outside the game. The exe's function names (951 with an
+underscore) against system_defines.lua: none loads textures in the background or in part. Names without an
+underscore not checked (an in-game dump of `_G` would).
 
 ## Open
 
+- Tune `BUDGET`, `FIT` in game (`/atmoplay video`): two 720 videos on a 3k-shape map dropped fps before sizes.
 - Match-frame timing (in step in replays, pauses with the fight).
 - The start hitch (may be gone).
 - A picture on the back (screens have a black back).
-- Not confirmed in game: everything under Built in Status; a real Explorer drag onto the converter; mods over
-  ~70 MB.
+- Not confirmed in game: everything under Built in Status; a real Explorer drag onto the converter; mods of
+  1.5-1.9 GB; the timing log playing from a 1.4 GB mod.
 - Not measured: the boost facing away (kept at side-on's); other shaders' light (0.69 / 0.31 are default.inc's);
   cold-cache disk reads.
 - The stress mods (`mge_tests/video_load-video`, `stress_*`) were deleted 2026-11-29: make them again for

@@ -167,6 +167,7 @@ A box in the atmo can show a video, with sound, for players running **Atmo Play*
 
 1. **Convert** (on your PC, needs ffmpeg: `winget install Gyan.FFmpeg`): drag a video file onto
    `data/script/mge/tools/video_convert.cmd` and answer its questions. It lands in `Toribash/custom/<name>/`.
+   At the end it offers another one: drag the next video into its window.
 2. **Add a screen:** on the Atmo list's **Video** tab, **Add screen** and pick the video: a box in its shape
    appears facing you. Or select a box you have and give it one with **Video**. It plays right away, here and
    in game: **On** (the default) / off, **Loop** repeats it, **Sound** picks the one video heard.
@@ -181,10 +182,11 @@ A box in the atmo can show a video, with sound, for players running **Atmo Play*
 - Videos play when the mod loads; players can turn all of them off in Atmo Play's window. Only one is heard:
   the game's music player plays one track.
 - Size and speed: the default (192 pixels high, gray) is about 3.5 MB a minute for black and white footage.
-  Up to 360 high keeps every frame; 720 costs a lot of fps. Color uses 256 colors a texture by default (a third
-  of full color's size, loading 2.4x faster); `-Colors 0` keeps full color. Fewer frames per second (asked, or
-  `-Fps`) shrink it and lighten playback.
-- A video mod takes up to 200 MB of video (over about 70 MB haven't been tried). The converter tells the size
+  Each video also gets half and quarter height copies (~45% more): screens small on screen load those, so a high
+  video costs its full price only up close. Colors (one question): 1 gray (default), 2 / 3 / 4 = 64 / 128 / 256
+  colors a texture (256: a third of full color's size, loading 2.4x faster; 64 ~20% faster still), 5 full color.
+  Fewer frames per second (asked, or `-Fps`) shrink it and lighten playback.
+- A video mod takes up to 1.9 GB of video (1.5 GB tried). The converter tells the size
   before it starts; Export leaves out what doesn't fit.
 - In MGE the videos play on the Atmo list and with the window hidden (F1); the other lists show screens as
   ghosts.

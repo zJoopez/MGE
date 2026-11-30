@@ -275,15 +275,16 @@ T.test("video: whether a screen is seen is asked only when one of its video's te
         local screens = { { video = "clip" } }
         set:play()
         set:update(screens, isSeen)
-        T.eq(asked, 0, "the first picture loads without asking")
+        T.eq(asked, 1, "the first picture asks (its size)")
+        T.ok(set.players[1].texture ~= nil, "and loads unseen")
         for _ = 1, 3 do
             game.now = game.now + 0.01
             set:update(screens, isSeen)
         end
-        T.eq(asked, 0, "the same texture: not asked")
+        T.eq(asked, 1, "the same texture: not asked")
         game.now = game.now + 0.1 -- the second texture is due
         set:update(screens, isSeen)
-        T.eq(asked, 1, "a texture due: asked")
+        T.eq(asked, 2, "a texture due: asked")
         set:close()
     end)
 end)
@@ -538,6 +539,15 @@ T.test("video: a screen is seen from its front with its picture in the view only
     T.ok(Video.isSeen(turned(0), view({ 0, 5.5, 3 }, { 1, 0, 0 }, { 0, -1, 0 })),
         "right in front, looking along it: half of it in view (cut at the eye)")
     T.ok(Video.isSeen(turned(0), view({ 2, 3, 3 }, { 0, 1, 0 }, { 1, 0, 0 })), "a corner in view")
+    -- the picture's height on screen: 4 high, its front 10.9 ahead, 500 px a unit at depth 1
+    local _, pixels = Video.isSeen(turned(0), along)
+    T.near(pixels, 4 / 10.9 * 500, 1e-6, "height on screen")
+    local _, nearer = Video.isSeen(turned(0), view({ 0, 0, 3 }, { 0, 1, 0 }, { 1, 0, 0 }))
+    T.near(nearer, 4 / 5.9 * 500, 1e-6, "closer: taller")
+    local sideways = { pos = { 0, 6, 3 }, size = { 6, 0.2, 4 },
+        rot = ATMOPLAY.Driver.matrixTB(ATMOPLAY.Colliders.frameOf({ 0, 90, 0 })) }
+    local _, turnedPixels = Video.isSeen(sideways, along)
+    T.near(turnedPixels, pixels, 1e-6, "turned on its side: its width on screen in its shape")
 end)
 
 T.test("video: unseen videos load nothing; one load a drawn frame, in turns", function()
@@ -672,6 +682,184 @@ T.test("video: blocks found a chunk at a time, whatever the chunk splits", funct
     for _, chunk in ipairs({ 1, 2, 3, 5, 7, 16, 33, 100, 257 }) do
         T.eq(describe(Format.scanVideos(read, size, chunk)), want, "chunk " .. chunk)
     end
+end)
+
+---A block with every size: texture t's data "t<t>/<div>", frames 400 high
+local function sizedBlock(textures, fps)
+    local lines = { string.format("#atmovideo 2 name=clip fps=%d frames=%d per=4 frame=400x400 texture=500x1600 " ..
+        "sizes=1,2,4", fps, textures * 4) }
+    for _, div in ipairs({ 1, 2, 4 }) do
+        for t = 1, textures do
+            lines[#lines + 1] = div == 1 and "#vf" or "#vf " .. div
+            dataLines(lines, "t" .. t .. "/" .. div)
+        end
+    end
+    lines[#lines + 1] = "#atmovideo end"
+    return table.concat(lines, "\n")
+end
+
+T.test("video: a block's sizes: full first, smaller ones only with every texture", function()
+    local lines = { "#atmovideo 2 name=clip fps=10 frames=8 per=4 frame=8x6 texture=10x24 sizes=1,2,4" }
+    for _, marker in ipairs({ "#vf 2", "#vf", "#vf 4", "#vf 2", "#vf" }) do
+        lines[#lines + 1] = marker
+        dataLines(lines, marker)
+    end
+    lines[#lines + 1] = "#atmovideo end"
+    local index = assert(Video.index(table.concat(lines, "\n")))
+    T.eq(#index.sizes, 2, "the quarter size lacks a texture")
+    T.eq(index.sizes[1].div .. " " .. index.sizes[2].div, "1 2")
+    T.eq(index.first, index.sizes[1].first)
+    T.eq(index.height, 6)
+    T.eq(Format.textureDiv("#vf 2"), 2)
+    T.eq(Format.textureDiv("#vf 1"), nil)
+    T.eq(Format.textureDiv("#vfx"), nil)
+end)
+
+T.test("video: sizes: the smallest whose picture fills its screen's height on screen, back and forth with a margin", function()
+    withGame(function()
+        local video = assert(Video.new("clip", sizedBlock(2, 10)))
+        T.eq(table.concat(video.source.divs, " "), "1 2 4")
+        -- 400 high: half 200, quarter 100; at least FIT (0.75) of the screen's pixels
+        T.eq(video:pickDiv(nil), 1, "unknown: full")
+        T.eq(video:pickDiv(500), 1, "close")
+        T.eq(video:pickDiv(200), 2)
+        T.eq(video:pickDiv(100), 4, "far")
+        T.eq(video:pickDiv(0), 4)
+        T.eq(video:pickDiv(500, 1), 2, "the budget's one smaller")
+        T.eq(video:pickDiv(500, 5), 4, "no smaller than the smallest")
+        video.div = 2 -- shown at half: going smaller needs COARSER_MARGIN more room, going sharper none
+        T.eq(video:pickDiv(120), 2, "near the edge: stays")
+        T.eq(video:pickDiv(100), 4)
+        video.div = 4
+        T.eq(video:pickDiv(140), 2, "sharper at once")
+        video:close()
+    end)
+end)
+
+T.test("video: each texture loads at the size its largest seen screen needs; unseen first pictures the smallest", function()
+    withGame(function(game)
+        local set = assert(Video.newSet({ { video = "clip" } }, { clip = sizedBlock(3, 10) }))
+        local screens = { { video = "clip", near = true }, { video = "clip" } }
+        local pixels = { 90, 60 } -- on screen
+        local seen = true
+        local function isSeen(s) return seen, s.near and pixels[1] or pixels[2] end
+        local function shown()
+            return game.textures[set.players[1].texture]
+        end
+        seen = false
+        set:update(screens, isSeen)
+        T.eq(shown(), "t1/4", "nothing seen yet: the smallest")
+        set:play()
+        seen = true
+        pixels = { 180, 60 }
+        game.now = game.now + 0.45 -- the second texture
+        set:update(screens, isSeen)
+        T.eq(shown(), "t2/2", "by the larger screen")
+        pixels = { 500, 60 }
+        game.now = game.now + 0.1 -- same texture, a closer screen: the size waits for the next one
+        set:update(screens, isSeen)
+        T.eq(shown(), "t2/2")
+        game.now = game.now + 0.4
+        set:update(screens, isSeen)
+        T.eq(shown(), "t3/1")
+        set:close()
+        -- from a folder: the size's file
+        game.files["custom/clip/info.txt"] = "atmovideo 1\nfps 10\nframes 8\nper 4\nframe 400 400\nsizes 1 2 4\n"
+        set = assert(Video.newSet({ { video = "clip" } }))
+        pixels = { 100, 100 }
+        set:update(screens, isSeen)
+        T.eq(game.loaded[set.players[1].texture], "../../custom/clip/f00001_4.png")
+        set:close()
+    end)
+end)
+
+T.test("video: over the load-time budget videos go a size smaller; back when the sharper size would fit", function()
+    withGame(function(game)
+        local set = assert(Video.newSet({ { video = "clip" } }, { clip = sizedBlock(200, 40) })) -- a texture 0.1 s
+        local screens = { { video = "clip" } }
+        local function isSeen() return true, 1000 end -- close: full size wanted
+        local cost = { 0.03, 0.0075, 0.002 } -- s a load, full / half / quarter
+        local load = load_texture
+        load_texture = function(path)
+            local div = tonumber(game.files[path]:match("/(%d)$"))
+            game.now = game.now + cost[div == 1 and 1 or div == 2 and 2 or 3]
+            return load(path)
+        end
+        set:play()
+        local function run(seconds)
+            local till = game.now + seconds
+            while game.now < till do
+                set:update(screens, isSeen)
+                game.now = game.now + 0.01
+            end
+            return set.players[1].div
+        end
+        T.eq(run(0.5), 1, "full at first")
+        T.eq(run(2), 2, "0.3 of the time loading: half")
+        T.eq(run(3), 2, "half fits the budget, full wouldn't: stays")
+        cost = { 0.002, 0.0005, 0.0001 }
+        T.eq(run(3), 1, "cheap loads: full again")
+        T.eq(set.coarser, 0)
+        cost = { 0.2, 0.05, 0.01 }
+        T.eq(run(4), 4, "still over at half: quarter")
+        set:close()
+    end)
+end)
+
+---A block whose items give their lengths (as MGE and the converter write them): `textures` of `bytes` each
+local function lengthBlock(name, textures, bytes, eol)
+    local out = { "#atmovideo 2 name=" .. name .. " fps=10 frames=" .. textures * 4 .. " per=4 frame=8x8 texture=10x32" ..
+        " sizes=1" .. eol }
+    local function item(marker, data)
+        local lines = {}
+        dataLines(lines, data)
+        local body = table.concat(lines, eol) .. eol
+        out[#out + 1] = marker .. " " .. #body .. eol .. body
+    end
+    for t = 1, textures do item("#vf 1", string.rep(string.char(t % 256), bytes) .. "\n=\0") end
+    item("#va", AUDIO)
+    out[#out + 1] = "#atmovideo end" .. eol
+    return table.concat(out)
+end
+
+T.test("video: items with lengths are jumped through: markers read, not data; a wrong length reads it all", function()
+    for _, eol in ipairs({ "\n", "\r\n" }) do
+        local mod = "env_obj 1" .. eol .. lengthBlock("big", 40, 3000, eol) .. "between" .. eol .. block(eol)
+            .. lengthBlock("two", 3, 100, eol) .. "after" .. eol
+        local read, size = Format.reader(mod)
+        local bytes = 0
+        local function counted(first, count)
+            bytes = bytes + count
+            return read(first, count)
+        end
+        local fast = Format.scanVideos(counted, size, 4096)
+        T.ok(bytes < size / 4, "read " .. bytes .. " of " .. size)
+        T.eq(#fast, 3)
+        T.eq(fast[1].name .. " " .. fast[2].name .. " " .. fast[3].name, "big clip two")
+        local function describe(videos)
+            local out = {}
+            for _, v in ipairs(videos) do
+                out[#out + 1] = v.from .. "-" .. v.to
+                for i = 1, #v.index.first do out[#out + 1] = Video.decode(mod:sub(v.index.first[i], v.index.last[i])) end
+                out[#out + 1] = Video.decode(mod:sub(v.index.audio[1], v.index.audio[2]))
+            end
+            return table.concat(out, "|")
+        end
+        T.ok(describe(fast):find(string.rep("\2", 3000) .. "\n=\0", 1, true) ~= nil, "data decodes")
+        -- the same blocks read in chunks: a length off by one lands off the marker
+        local broken = mod:gsub("#vf 1 (%d+)", function(n) return "#vf 1 " .. (tonumber(n) + 1) end, 1)
+        local slow = Format.scanVideos(Format.reader(broken), #broken, 4096)
+        T.eq(#slow, 3)
+        T.eq(describe(slow), describe(fast), "the same blocks")
+        for _, chunk in ipairs({ 7, 100, 333 }) do
+            T.eq(describe(Format.scanVideos(read, size, chunk)), describe(fast), "chunk " .. chunk)
+        end
+    end
+    T.eq(Format.itemLength("#vf 2 123"), 123)
+    T.eq(Format.itemLength("#va 9"), 9)
+    T.eq(Format.itemLength("#vf 2"), nil)
+    T.eq(Format.textureDiv("#vf 1 50"), 1)
+    T.eq(Format.textureDiv("#vf 4 50"), 4)
 end)
 
 T.test("video: screens turned off get no player", function()

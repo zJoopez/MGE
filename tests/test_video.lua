@@ -78,6 +78,39 @@ T.test("video: a folder packs into a block that reads back identical", function(
     end)
 end)
 
+T.test("video: a folder's smaller sizes pack after the full ones; a different set of sizes is a new conversion", function()
+    with(function(_, convert, files)
+        convert("clip")
+        files["custom/clip/info.txt"] = files["custom/clip/info.txt"] .. "sizes 1 2\r\n"
+        T.ok(not Video.pack("clip"), "a size's files missing")
+        files["custom/clip/f00001_2.png"], files["custom/clip/f00002_2.png"] = "half one", "half two"
+        local block = assert(Video.pack("clip"))
+        T.ok(block:find(" sizes=1,2\r\n", 1, true) ~= nil, "in the header")
+        local index = assert(MGE.AtmoPlay.Video.index(block, 1))
+        T.eq(#index.sizes, 2)
+        local Player = MGE.AtmoPlay.Video
+        local half = index.sizes[2]
+        T.eq(Player.decode(block:sub(half.first[2], half.last[2])), "half two")
+        T.eq(Player.decode(block:sub(index.first[1], index.last[1])), files["custom/clip/f00001.png"])
+        T.eq(Player.decode(block:sub(index.audio[1], index.audio[2])), "OggS")
+        T.ok(not Video.stale(entryOf(block), "clip"), "the same")
+        -- every item's length lands on the next marker (a wrong one would only slow the scan down)
+        local items, landed = 0, 0
+        for at, marker, len in block:gmatch("()(#v[fa][^\r\n]-) (%d+)\r\n") do
+            items = items + 1
+            local next = at + #marker + 1 + #len + 2 + tonumber(len)
+            if block:sub(next, next + 2) == "#vf" or block:sub(next, next + 2) == "#va"
+                or block:sub(next, next + 13) == "#atmovideo end" then
+                landed = landed + 1
+            end
+        end
+        T.eq(items, 5, "4 textures, the sound")
+        T.eq(landed, items)
+        files["custom/clip/info.txt"] = files["custom/clip/info.txt"]:gsub("sizes 1 2", "sizes 1")
+        T.ok(Video.stale(entryOf(block), "clip"), "converted again with other sizes")
+    end)
+end)
+
 ---What an export would write, as entries
 local function exported(sources)
     local items, notes, complete = Video.exportPlan(sources)
