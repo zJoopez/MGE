@@ -382,7 +382,8 @@ function ModData.reloadObjects()
 
     if MGE.modPath then
         -- a playable or drawn mod: its pool / atmo lines aren't parsed as the mod
-        local lines = FileHandler.readModLines(MGE.modFolder .. MGE.modPath) or {}
+        local scan = MGE.Atmo and MGE.Atmo.scan(MGE.modPath) -- kept for the preview's Atmo.videos
+        local lines = FileHandler.readModLines(MGE.modFolder .. MGE.modPath, scan) or {}
         local split = MGE.Playable and MGE.Playable.split(lines)
         if split and split.header then
             if MGE.AtmoPlay.Format.isDrawOnly(split.header) then

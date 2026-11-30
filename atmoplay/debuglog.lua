@@ -288,9 +288,10 @@ local function videoReport(now)
         local function part(p) return string.format("%.2f (%.1f)", p.sum / v.shown, p.max) end
         local due = 0
         for _, each in ipairs(players) do due = due + math.floor(seconds * each.source.fps / NS.Video.PER + 0.5) end
-        local line = string.format("%s %s: game %.0f fps (worst frame %.0f ms); %d of %d textures; ms avg (worst): " ..
-            "read %s, write %s, load %s", loaded.name, player.source.folder and "from folder" or "from mod",
-            v.frames / seconds, v.worst, v.shown, due, part(v.read), part(v.write), part(v.load))
+        local line = string.format("%s %s: game %.0f fps (worst frame %.0f ms); %d of %d textures (%d written " ..
+            "ahead); ms avg (worst): read %s, write %s, load %s", loaded.name,
+            player.source.folder and "from folder" or "from mod", v.frames / seconds, v.worst, v.shown, due, v.ahead,
+            part(v.read), part(v.write), part(v.load))
         local sizes = {}
         for _, div in ipairs({ 1, 2, 4 }) do
             if v.divs[div] then sizes[#sizes + 1] = (div == 1 and "full" or "1/" .. div) .. " " .. v.divs[div] end
@@ -307,7 +308,7 @@ local function videoReport(now)
             file:close()
         end
     end
-    video.started, video.frames, video.shown, video.worst, video.divs = now, 0, 0, 0, {}
+    video.started, video.frames, video.shown, video.ahead, video.worst, video.divs = now, 0, 0, 0, 0, {}
     video.read, video.write, video.load = { sum = 0, max = 0 }, { sum = 0, max = 0 }, { sum = 0, max = 0 }
 end
 
@@ -322,8 +323,9 @@ function DebugLog.videoTiming()
     end
     video = {}
     videoReport(os.clock_real())
-    Video.measure = function(readMs, writeMs, loadMs, _, div)
+    Video.measure = function(readMs, writeMs, loadMs, _, div, ahead)
         video.shown = video.shown + 1
+        if ahead then video.ahead = video.ahead + 1 end
         video.divs[div or 1] = (video.divs[div or 1] or 0) + 1
         addTime(video.read, readMs)
         addTime(video.write, writeMs)
@@ -334,7 +336,8 @@ function DebugLog.videoTiming()
         local loaded = Runtime.state.loaded
         local videos = loaded and loaded.video
         if not (videos and videos:state() == "playing") then
-            video.started, video.last, video.frames, video.shown, video.worst, video.divs = now, nil, 0, 0, 0, {}
+            video.started, video.last, video.frames, video.shown, video.ahead = now, nil, 0, 0, 0
+            video.worst, video.divs = 0, {}
             return
         end
         if video.last then

@@ -2,13 +2,22 @@
 --   /ls mgeDev/tools/frame_timing.lua
 --   /ls mgeDev/mge.lua          (hooks added after the probe are timed)
 -- Every 2 s chat shows the frame time and the biggest costs in ms a frame: each hook (event:set) added after the
--- probe, UI drawing by globalid (UIElement / UIElement3D drawVisuals). /ftime stops it.
+-- probe, UI drawing by globalid (UIElement / UIElement3D drawVisuals); also appended to data/script/frame_timing.log
+-- with Atmo Play's Video setting when it runs. /ftime stops it.
 if FRAME_TIMING and FRAME_TIMING.stop then FRAME_TIMING.stop() end
 
 local clock = os.clock
 local probe = { sums = {}, frames = 0, last = nil, frameSum = 0, started = clock() }
 FRAME_TIMING = probe
-local HOOKS = "frame_timing"
+local HOOKS, LOG = "frame_timing", "frame_timing.log"
+
+local function log(line)
+    local file = io.open(LOG, "a")
+    if not file then return end
+    file:write(line, "\n")
+    file:close()
+end
+log("-- started " .. os.date("%Y-%m-%d %H:%M:%S"))
 
 local function add(name, ms)
     probe.sums[name] = (probe.sums[name] or 0) + ms
@@ -54,8 +63,12 @@ local function report()
     table.sort(list, function(a, b) return a.ms > b.ms end)
     local parts = {}
     for i = 1, math.min(6, #list) do parts[#parts + 1] = string.format("%s %.2f", list[i].name, list[i].ms) end
-    echo(string.format("^04[ftime] ^07%.1f ms a frame (%.0f fps): %s", probe.frameSum / n, 1000 / (probe.frameSum / n),
-        table.concat(parts, ", ")))
+    local line = string.format("%.1f ms a frame (%.0f fps): %s", probe.frameSum / n, 1000 / (probe.frameSum / n),
+        table.concat(parts, ", "))
+    echo("^04[ftime] ^07" .. line)
+    local atmo = rawget(_G, "ATMOPLAY")
+    local settings = type(atmo) == "table" and atmo.Runtime and atmo.Runtime.settings
+    log(os.date("%H:%M:%S ") .. (settings and ("video " .. (settings.video and "on" or "off") .. ": ") or "") .. line)
     probe.sums, probe.frames, probe.frameSum = {}, 0, 0
 end
 

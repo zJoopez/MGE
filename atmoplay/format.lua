@@ -96,7 +96,10 @@ function Format.reader(text)
     return function(first, count) return text:sub(first, first + count - 1) end, #text
 end
 
----A file as a reader, opened for each read
+-- a file reader's batch (Format.batch), weak: gone with the reader
+local batches = setmetatable({}, { __mode = "k" })
+
+---A file as a reader, opened for each read (nothing held between frames; Format.batch holds it for a scan)
 ---@param path string from Toribash's folder
 ---@return (fun(first: integer, count: integer): string)? read nil when the file can't be read byte for byte
 ---@return integer? size
@@ -106,14 +109,36 @@ function Format.fileReader(path)
     local size = file:seek("end")
     file:close()
     if not size then return nil end
-    return function(first, count)
-        local handle = io.open(path, "rb", true)
+    local held = nil
+    local function read(first, count)
+        local handle = held or io.open(path, "rb", true)
         if not handle then error("can't read " .. path, 0) end
         handle:seek("set", first - 1)
         local bytes = handle:read(count)
-        handle:close()
+        if handle ~= held then handle:close() end
         return bytes or ""
-    end, size
+    end
+    batches[read] = function(fn)
+        if held then return fn() end
+        held = io.open(path, "rb", true)
+        local results = { pcall(fn) }
+        if held then held:close() end
+        held = nil
+        if not results[1] then error(results[2], 0) end
+        return unpack(results, 2, table.maxn(results))
+    end
+    return read, size
+end
+
+---Runs fn with a file reader's file kept open: a scan's thousands of reads each opened it (1.48 GB mod: 318 ms,
+---62 held). Other readers just run fn. Don't yield inside
+---@param read fun(first: integer, count: integer): string
+---@param fn fun(): ...
+---@return ... fn's
+function Format.batch(read, fn)
+    local batch = batches[read]
+    if batch then return batch(fn) end
+    return fn()
 end
 
 ---A texture's marker line: its div, nil for another line. "#vf <div> <length>" (length: its "#v " lines' bytes,
@@ -266,13 +291,39 @@ end
 ---@param videos AtmoVideoBlock[] Format.scanVideos'
 ---@return string
 function Format.withoutVideos(read, size, videos)
-    local parts, at = {}, 1
+    local parts = {}
+    for _, gap in ipairs(Format.videoGaps(size, videos)) do parts[#parts + 1] = read(gap.from, gap.length) end
+    return Format.dropPads(table.concat(parts))
+end
+
+---The parts of a file outside its video blocks (a cut block takes all after it)
+---@param size integer
+---@param videos AtmoVideoBlock[] Format.scanVideos', in order
+---@return { from: integer, length: integer }[]
+function Format.videoGaps(size, videos)
+    local gaps, at = {}, 1
     for _, video in ipairs(videos) do
-        if video.from > at then parts[#parts + 1] = read(at, video.from - at) end
+        if video.from > at then gaps[#gaps + 1] = { from = at, length = video.from - at } end
         at = video.to and video.to + 1 or size + 1
     end
-    if at <= size then parts[#parts + 1] = read(at, size - at + 1) end
-    return table.concat(parts)
+    if at <= size then gaps[#gaps + 1] = { from = at, length = size - at + 1 } end
+    return gaps
+end
+
+-- MGE's in-place save fills room the mod's lines left with these comment lines (a file can't shrink)
+local PAD = "#atmovideo pad"
+
+---A mod's text without MGE's pad: its pad lines, and lines of spaces only (room too short for a pad line)
+---@param text string
+---@return string
+function Format.dropPads(text)
+    if not (text:find(PAD, 1, true) or text:find("^ +\r?\n") or text:find("\n +\r?\n")) then return text end
+    local out = {}
+    for line in (text .. "\n"):gmatch("([^\n]*)\n") do
+        local bare = line:gsub("\r$", "")
+        if bare:sub(1, #PAD) ~= PAD and not bare:match("^ +$") then out[#out + 1] = line end
+    end
+    return table.concat(out, "\n")
 end
 
 ---Takes the video blocks out of a mod's text

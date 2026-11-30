@@ -380,19 +380,23 @@ end
 ---@field videos table<string, table>? by name (Video.new)
 ---@field signature table? a video mod's: compared instead of reading it whole again
 
--- A mod with a video isn't read whole (hundreds of MB): its size, what precedes the video and its end
-local SIGNATURE_TAIL = 4096
-
+-- A mod with a video isn't read whole (hundreds of MB): its size, everything outside the blocks (MGE rewrites the
+-- mod's lines in place, after the blocks, keeping the size) and each block's header line (a replaced one is turned
+-- off in place)
 local function signatureOf(read, size, videos, file)
-    local tail = math.min(size, SIGNATURE_TAIL)
-    return { path = file, size = size, head = read(1, videos[1].from - 1), tail = read(size - tail + 1, tail) }
+    local parts = {}
+    for _, gap in ipairs(Format.videoGaps(size, videos)) do parts[#parts + 1] = { gap.from, read(gap.from, gap.length) } end
+    for _, video in ipairs(videos) do parts[#parts + 1] = { video.from, read(video.from, #video.header) } end
+    return { path = file, size = size, parts = parts }
 end
 
 local function unchanged(signature)
     local read, size = Format.fileReader(signature.path)
     if not read or size ~= signature.size then return false end
-    return read(1, #signature.head) == signature.head
-        and read(size - #signature.tail + 1, #signature.tail) == signature.tail
+    for _, part in ipairs(signature.parts) do
+        if read(part[1], #part[2]) ~= part[2] then return false end
+    end
+    return true
 end
 
 ---@return AtmoPlayRead
@@ -409,17 +413,19 @@ local function readMod(name)
         handle:close()
         read, size = Format.reader(whole)
     end
-    local videos = Format.scanVideos(read, size)
-    if not videos[1] then
-        local raw = whole or read(1, size)
-        return { path = path, raw = raw, rest = raw }
-    end
-    local mods = {}
-    for _, video in ipairs(videos) do
-        if video.name and video.index then mods[video.name] = { read = read, index = video.index } end
-    end
-    return { path = path, raw = whole, rest = Format.withoutVideos(read, size, videos), videos = mods,
-        signature = not whole and signatureOf(read, size, videos, file) or nil }
+    return Format.batch(read, function()
+        local videos = Format.scanVideos(read, size)
+        if not videos[1] then
+            local raw = whole or read(1, size)
+            return { path = path, raw = raw, rest = raw }
+        end
+        local mods = {}
+        for _, video in ipairs(videos) do
+            if video.name and video.index then mods[video.name] = { read = read, index = video.index } end
+        end
+        return { path = path, raw = whole, rest = Format.withoutVideos(read, size, videos), videos = mods,
+            signature = not whole and signatureOf(read, size, videos, file) or nil }
+    end)
 end
 
 ---Leaves the old playable mod, reads the new one

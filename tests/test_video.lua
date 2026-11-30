@@ -193,6 +193,76 @@ T.test("video: an export writes the mod and videos, copying from the file a piec
     end)
 end)
 
+T.test("video: the export over frames writes what the export at once does, a slice a frame", function()
+    with(function(objects, convert)
+        convert("clip")
+        convert("two")
+        Video.attach({ objects[1] }, "clip")
+        Video.attach({ objects[2] }, "two")
+        local block = assert(Video.pack("clip"))
+        local realOpen = io.open
+        local disk = { ["data/mod/m.tbm"] = "old\r\n" .. block }
+        io.open = function(path, mode, root)
+            if path:sub(1, 9) ~= "data/mod/" then return realOpen(path, mode, root) end
+            if mode == "wb" then
+                disk[path] = ""
+                return { write = function(_, part) disk[path] = disk[path] .. part end, close = function() end }
+            end
+            if not disk[path] then return nil end
+            local at = 0
+            return { close = function() end,
+                seek = function(_, whence, to)
+                    at = whence == "end" and #disk[path] or to
+                    return at
+                end,
+                read = function(_, n) return disk[path]:sub(at + 1, at + n) end }
+        end
+        local folder, hooks, clock = MGE.modFolder, {}, os.clock_real
+        local saved = { add_hook = add_hook, remove_hooks = remove_hooks, slice = Video.EXPORT_SLICE }
+        add_hook = function(event, set, fn) hooks[event .. "/" .. set] = fn end
+        remove_hooks = function(set)
+            for key in pairs(hooks) do
+                if key:sub(-#set - 1) == "/" .. set then hooks[key] = nil end
+            end
+        end
+        local now = 0
+        os.clock_real = function()
+            now = now + 0.001 -- every look at the clock: time passes
+            return now
+        end
+        MGE.modFolder = "../data/mod/"
+        local ok, err = pcall(function()
+            local items = Video.exportPlan(Atmo.videos("m.tbm"))
+            T.ok(items[1].entry ~= nil and items[2].name == "two", "one copied, one packed")
+            T.ok(Video.writeExport("../data/mod/once.tbm", "env_obj 1", items))
+            Video.EXPORT_SLICE = 0.0015
+            local result = nil
+            T.ok(Video.startExport("../data/mod/frames.tbm", "env_obj 1", items, function(done) result = done end))
+            T.ok(Video.exporting())
+            T.ok(not Video.startExport("../data/mod/again.tbm", "env_obj 1", items), "one at a time")
+            local frames = 0
+            while hooks["draw2d/mge_video_export"] and frames < 1000 do
+                hooks["draw2d/mge_video_export"]()
+                frames = frames + 1
+            end
+            T.ok(frames > 2, "over several frames: " .. frames)
+            T.eq(result, true)
+            T.ok(not Video.exporting())
+            T.eq(disk["data/mod/frames.tbm"], disk["data/mod/once.tbm"], "the same file")
+            -- stopped midway (MGE quitting): told, not done
+            result = nil
+            Video.startExport("../data/mod/cut.tbm", "env_obj 1", items, function(done) result = done end)
+            hooks["draw2d/mge_video_export"]()
+            Video.stopExport()
+            T.eq(result, false)
+            T.eq(hooks["draw2d/mge_video_export"], nil, "the hook gone")
+        end)
+        io.open, MGE.modFolder, os.clock_real = realOpen, folder, clock
+        add_hook, remove_hooks, Video.EXPORT_SLICE = saved.add_hook, saved.remove_hooks, saved.slice
+        assert(ok, err)
+    end)
+end)
+
 T.test("video: a file holding video custom/ lost is known before saving over it", function()
     with(function(_, convert, files)
         convert("clip")
@@ -206,6 +276,179 @@ T.test("video: a file holding video custom/ lost is known before saving over it"
         MGE.modFolder = folder
         T.eq(before, "")
         T.eq(after, "clip")
+    end)
+end)
+
+---Runs fn(disk, frames) with data/mod/ on a fake disk that writes in place as "r+b" does, and the job hook driven by
+---frames() (runs it until the job ends)
+local function withDisk(fn)
+    local disk = {}
+    local realOpen = io.open
+    local previous = io.open
+    io.open = function(path, mode, root)
+        if path:sub(1, 9) ~= "data/mod/" then return previous(path, mode, root) end
+        if mode == "wb" then disk[path] = "" elseif not disk[path] then return nil end
+        local at = 0
+        return {
+            close = function() end,
+            seek = function(_, whence, to)
+                at = whence == "end" and #disk[path] + (to or 0) or whence == "cur" and at + (to or 0) or to or 0
+                return at
+            end,
+            read = function(_, n)
+                local part = disk[path]:sub(at + 1, at + n)
+                at = at + #part
+                return part
+            end,
+            write = function(_, part)
+                if mode == "rb" then error("read only") end
+                local data = disk[path]
+                if #data < at then data = data .. string.rep("\0", at - #data) end
+                disk[path] = data:sub(1, at) .. part .. data:sub(at + #part + 1)
+                at = at + #part
+            end,
+        }
+    end
+    local hooks, clock, now = {}, os.clock_real, 0
+    local saved = { add_hook = add_hook, remove_hooks = remove_hooks, folder = MGE.modFolder }
+    add_hook = function(event, set, f) hooks[event .. "/" .. set] = f end
+    remove_hooks = function(set)
+        for key in pairs(hooks) do
+            if key:sub(-#set - 1) == "/" .. set then hooks[key] = nil end
+        end
+    end
+    os.clock_real = function()
+        now = now + 0.001
+        return now
+    end
+    MGE.modFolder = "../data/mod/"
+    local function frames()
+        local n = 0
+        while hooks["draw2d/mge_video_export"] and n < 10000 do
+            hooks["draw2d/mge_video_export"]()
+            n = n + 1
+        end
+        return n
+    end
+    local ok, err = pcall(fn, disk, frames)
+    io.open, os.clock_real, MGE.modFolder = realOpen, clock, saved.folder
+    add_hook, remove_hooks = saved.add_hook, saved.remove_hooks
+    assert(ok, err)
+end
+
+---What the game and MGE read of a saved mod: its lines without video blocks and pad, and its playable videos
+local function readBack(disk, path)
+    local data = disk["data/mod/" .. path]
+    local read, size = Format.reader(data)
+    local videos = Format.scanVideos(read, size)
+    local playable = {}
+    for _, v in ipairs(videos) do
+        if v.index then playable[#playable + 1] = v.name .. ":" .. MGE.AtmoPlay.Video.decode(read(v.index.first[1],
+            v.index.last[1] - v.index.first[1] + 1)) end
+    end
+    return Format.withoutVideos(read, size, videos), table.concat(playable, " "), #data
+end
+
+T.test("video: Save keeps the video: blocks first, the mod's lines rewritten in place after them", function()
+    with(function(objects, convert, files)
+        withDisk(function(disk, frames)
+            convert("clip")
+            Video.attach({ objects[1] }, "clip")
+            local saved, calls = nil, 0
+            local function done(ok) saved, calls = ok, calls + 1 end
+            ---fn's results after the number of scans it made
+            local function counted(fn)
+                local scanVideos, n = Format.scanVideos, 0
+                Format.scanVideos = function(...)
+                    n = n + 1
+                    return scanVideos(...)
+                end
+                local ok, a, b = pcall(fn)
+                Format.scanVideos = scanVideos
+                assert(ok, a)
+                return n, a, b
+            end
+            -- the first save with video: written over frames, the lines first
+            local how = Video.save("m.tbm", "env_obj 1\n    pos 0 0 5", nil, done)
+            T.eq(how, "started")
+            T.ok(frames() >= 1)
+            T.eq(saved, true)
+            T.eq(calls, 1)
+            local rest, playable = readBack(disk, "m.tbm")
+            T.eq(rest, "env_obj 1\r\n    pos 0 0 5\r\n", "the mod's lines")
+            T.eq(playable, "clip:" .. files["custom/clip/f00001.png"], "the video")
+            -- the usual save: in place, now; the old lines become pad, the new ones go after the block
+            files["custom/clip/info.txt"] = nil -- custom/ gone: the file's copy is the only one
+            how = Video.save("m.tbm", "env_obj 1\n    pos 0 0 7\n    color 1 0 0 1", "m.tbm", done)
+            T.eq(how, "done")
+            local size
+            rest, playable, size = readBack(disk, "m.tbm")
+            T.eq(rest, "env_obj 1\r\n    pos 0 0 7\r\n    color 1 0 0 1\r\n")
+            T.eq(playable, "clip:" .. files["custom/clip/f00001.png"], "kept")
+            -- shorter lines: the file keeps its size, pad fills the rest. The last save kept its scan (the blocks didn't
+            -- move): none again
+            local scans
+            scans, how = counted(function() return Video.save("m.tbm", "env_obj 1", "m.tbm", done) end)
+            T.eq(how .. " " .. scans, "done 0")
+            local shorter, _, sameSize = readBack(disk, "m.tbm")
+            T.eq(shorter, "env_obj 1\r\n")
+            T.eq(sameSize, size)
+            T.ok(disk["data/mod/m.tbm"]:find("#atmovideo pad", 1, true) ~= nil)
+            -- longer: grows
+            local long = "env_obj 1\n" .. string.rep("# a long comment line\n", 200)
+            T.eq(Video.save("m.tbm", long, "m.tbm", done), "done")
+            local grown, kept2, bigger = readBack(disk, "m.tbm")
+            T.eq(grown, (long:gsub("\n", "\r\n")) .. "\r\n")
+            T.ok(bigger > size and kept2 == playable)
+            T.eq(calls, 1, "a save done now doesn't call onDone: the caller finishes it")
+            -- the kept scan is right, and opening the file reads its lines through it
+            local fresh = Format.scanVideos(Format.reader(disk["data/mod/m.tbm"]))
+            local entry = Atmo.videos("m.tbm")[1]
+            T.eq(entry.from .. "-" .. entry.to, fresh[1].from .. "-" .. fresh[1].to)
+            local lines
+            scans, lines = counted(function()
+                return MGE.FileHandler.readModLines("../data/mod/m.tbm", Atmo.scan("m.tbm"))
+            end)
+            T.eq(scans .. " " .. lines[1] .. " " .. #lines, "0 env_obj 1 " .. select(2, grown:gsub("\n", "")))
+        end)
+    end)
+end)
+
+T.test("video: Save adds a reconverted or new video after the end, turns the old block off, copies from the open file", function()
+    with(function(objects, convert, files)
+        withDisk(function(disk, frames)
+            convert("clip")
+            Video.attach({ objects[1] }, "clip")
+            Video.save("m.tbm", "env_obj 1", nil)
+            frames()
+            convert("clip", "converted again")
+            T.eq(Video.save("m.tbm", "env_obj 2", "m.tbm"), "started", "a newer conversion: packed again")
+            frames()
+            local rest, playable = readBack(disk, "m.tbm")
+            T.eq(rest, "env_obj 2\r\n")
+            T.eq(playable, "clip:converted again", "only the new one plays")
+            T.ok(disk["data/mod/m.tbm"]:find("#atmovideo 0 name=clip", 1, true) ~= nil, "the old one off")
+            -- the open file (an export) to a new file: copied from it, custom/ gone
+            files["custom/clip/info.txt"] = nil
+            T.eq(Video.saveWarning("m.tbm", "other.tbm"), nil, "the open file has it")
+            T.eq(Video.save("other.tbm", "env_obj 3", "m.tbm"), "started")
+            frames()
+            rest, playable = readBack(disk, "other.tbm")
+            T.eq(rest, "env_obj 3\r\n")
+            T.eq(playable, "clip:converted again")
+            -- nowhere: said, the rest saved
+            Video.attach({ objects[2] }, "gone")
+            local warning = Video.saveWarning("m.tbm", "third.tbm")
+            T.ok(warning and warning:find("gone", 1, true) ~= nil and not warning:find("clip", 1, true), tostring(warning))
+            local how, missing = Video.save("third.tbm", "env_obj 4", "m.tbm")
+            T.eq(how .. " " .. table.concat(missing, ","), "started gone")
+            frames()
+            rest, playable = readBack(disk, "third.tbm")
+            T.eq(playable, "clip:converted again")
+            -- no screens and no blocks: the plain save
+            Video.detach({ objects[1], objects[2] })
+            T.eq((Video.save("plain.tbm", "env_obj 5", nil)), "plain")
+        end)
     end)
 end)
 

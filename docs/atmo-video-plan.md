@@ -6,6 +6,9 @@ Current design and the game facts it rests on. History: git log of this file (co
 a texture, the raw-bytes block, skipping unseen screens, on / off, MGE's Video tab and preview, sizes and the
 load-time budget (dust3, rr3 + ba3 720p: 92-93 fps of 96, mostly half size at ~9 ms a load; on a Ryzen 9800X3D /
 RTX 5080, an average PC likely 2-3x the load time). The converter in mge.zip was checked from an unzipped zip.
+Write ahead (2026-11-30, dust3 export, both videos, `/atmoplay video`): 61-64 of 63 textures a 5 s written
+ahead, quarter loads 5.4 → 2.6 ms (as from `custom/`: 2.66), 96-97 fps at the 96 cap (was 88-94), worst frame
+13-21 ms (was 21-27). The faster decode and scan ran in that test (not timed apart).
 Built, offline-tested only (no in-game result yet): item lengths (2026-11-30), World > Export > Video mod, the wall and view tests, yield under 60 fps, the edge
 and flicker fixes, the texture reload after a graphics change.
 
@@ -52,17 +55,26 @@ full color 640 MB, 256 colors 222, 64 colors 140. Bad Apple (3:39, 256x192 gray,
 ## Atmo Play (`atmoplay/video.lua`, `runtime.lua`)
 
 - **Reading:** `Format.scanVideos` reads the mod a 1 MB chunk at a time until a block, then jumps marker to marker
-  by the lengths (a length off a marker: that block in chunks). 1.2 GB mod (rr3 packed, offline): 97 ms, 1.8 MB
-  read, 3,201 reads; reading it all was 3.9 s. The rest of the mod is read as usual; a texture's lines are read from the file when due (`Format.fileReader`). Video is never held whole. A
-  new fight compares the size, the part before the first block and the last 4 KB instead of reading again.
+  by the lengths (a length off a marker: that block in chunks), the file kept open meanwhile (`Format.batch`:
+  opening it for each read was 80% of a scan). 1.48 GB export (ba3 + rr3, offline): 63 ms, 8,133 reads (326 ms
+  opening for each); reading a 1.2 GB mod whole was 3.9 s. The rest of the mod is read as usual; a texture's
+  lines are read from the file when due (`Format.fileReader`, opened a read: nothing held between frames). Video
+  is never held whole. A new fight compares the size, everything outside the blocks and each block's header
+  instead of reading again.
 - **Source:** the mod's block, else `custom/<name>/`. One from `custom/` is named in chat at load: players the
   mod is shared with see a black screen there (a lighter export once passed for complete).
 - **Playing:** real time from the mod's load, a player a video (`Video.newSet`), all together, one heard
   (`music play`; a block's ogg written to `atmoplay/video/<name>.ogg`). Player setting Video on / off
   (`video` in atmoplay.cfg): off loads nothing, screens black.
-- **Frames:** a texture written to `atmoplay/video/<name>_<k>.png` (3 slots: the shown one and the one before
-  may still be queued) and loaded; unloaded before its name is reused. Files emptied on close (scripts can't
-  delete). `video/readme.txt` ships so the folder exists; checked once a player.
+- **Frames:** a texture written to `atmoplay/video/<name>_<k>.png` (3 slots: the shown one, the one before (may
+  still be queued), the next one's file) and loaded; unloaded before its name is reused. Files emptied on close
+  (scripts can't delete). `video/readme.txt` ships so the folder exists; checked once a player.
+- **Write ahead** (`Player:prepareNext`): a drawn frame without a load writes one video's next texture into the
+  third slot's file (its texture, two loads old, freed first): the one due when it may load next, at the size it
+  would load now. Its load then only loads: no read, decode or write in that frame, and no scan on open (see
+  Costs). Another texture or size due (skipped, size changed): written at its load as before. Only from the mod,
+  playing and seen. Offline (both videos of the 1.48 GB export, 10 s at 96 fps): 123 of 125 loads written ahead
+  (each video's first isn't).
 - **Drawing** (draw3d, before the atmo: see-through atmo writes depth and hid screens drawn after it): the
   picture is a flat box (`FLAT` 0.00001) at the front, turned per strip (`Video.slice`); the rest a black box
   from `RECESS` 0.01 behind (0.001 z-fought). A box's other faces show other frames: they get no area, and back
@@ -80,15 +92,16 @@ full color 640 MB, 256 colors 222, 64 colors 140. Bad Apple (3:39, 256x192 gray,
   needs `COARSER_MARGIN` 1.25 more room than the size shown (no back and forth); sizes change only at the next
   texture. A video not seen yet loads its first picture at the smallest size.
 - **Budget:** over `BUDGET` 0.15 of the time spent on textures (read, write, load; a second at a time), every
-  video loads a size smaller than its screens need (`Set.coarser`, up to 2); back when the sharper size (x4
-  `SHARPER_COST`) would stay under 0.8 of the budget. The yield below only answers a game slow without videos.
+  video loads a size smaller than its screens need (`Set.coarser`, up to 2), as soon as the second's budget is
+  spent (at its end it hitched 2 s at the start: below); back when the sharper size (x4 `SHARPER_COST`) would stay
+  under 0.8 of the budget, a whole second measured. The yield below only answers a game slow without videos.
 - **Yield:** a smoothed game frame (without the videos' loading) over 1/57 s, until under 1/59 (a 60 cap isn't
   slow; with `fpscap` 60 or less, against the cap, re-read every second) → each video loads at most twice a
   second.
 - **Graphics reload** (`resolution_changed`) gives loaded ids to other textures (screens swapped videos):
   each slot's path is loaded again (`Player:reloadTextures`) and the shader light read again.
-- Dev: `/atmoplay video` (debuglog.lua) logs costs, the sizes loaded and the budget's step every 5 s to
-  `atmoplay_video.log`; `tools/video_stress.lua` runs the stress mods.
+- Dev: `/atmoplay video` (debuglog.lua) logs costs, how many loads were written ahead, the sizes loaded and the
+  budget's step every 5 s to `atmoplay_video.log`; `tools/video_stress.lua` runs the stress mods.
 
 ## MGE (`mge/utils/video.lua`, `ui/editor_video.lua`)
 
@@ -99,15 +112,33 @@ full color 640 MB, 256 colors 222, 64 colors 140. Bad Apple (3:39, 256x192 gray,
   a mod switch; saving keeps them). Drawn on the Atmo list and with F1; the other lists draw no screens and
   load nothing. Same seen test, occluders rebuilt per undo step. The preview box is 0.06 thicker in front of
   MGE's own box and 0.01 narrower a side (`FRONT`, `INSET`: faces in one plane z-fought).
-- **Save writes no video** (a 260 MB mod ran MGE out of memory when Save packed); saving over a file holding
-  video that's in no `custom/` folder asks. **World > Export > Video mod** writes `exp_<name>_video.tbm`:
+- **Save keeps the video** (`Video.save`, 2026-11-30; offline-tested, not run in game). Layout: video blocks
+  first, the mod's own lines last. The usual Save rewrites those lines in place (`r+b`; probe in game: opening a
+  loaded mod `r+b`, rewriting its start, the bytes after untouched, appending at the end all worked; scripts
+  can't rename or delete, and a file can't be copied onto itself). Shorter lines: the rest becomes
+  `#atmovideo pad` comment lines, each at most 202 bytes (a file can't shrink; the game's line limit is unknown);
+  `Format.withoutVideos` drops them and lines of spaces. A video new to the file or reconverted in `custom/`
+  (header or first texture differ): its block is written after the end over frames, the replaced block's header
+  turned `#atmovideo 0` (one byte: unplayable), the old lines padded, the new lines last; a save cut short keeps
+  the old lines. The first save with video writes the lines first, then the blocks (the next save moves the
+  lines). Each video comes from the target's own block, else the open file's (copied), else `custom/` (packed);
+  none: Save asks and says so. Atmo Play's "same mod" check compares everything outside the blocks and each
+  block's header. Dead weight (replaced blocks, pad) stays until an Export writes a clean copy. A `/lm` of the
+  same name doesn't read the file again: the probe reloads under another spelling (`mge_tests//`).
+  Before (2026-11-29): Save wrote no video (a 260 MB mod ran MGE out of memory when Save packed it whole).
+  **World > Export > Video mod** writes `exp_<name>_video.tbm`, a clean copy:
   blocks copied byte for byte from the open file when they match `custom/` (header and first texture), else
-  packed from it, a piece at a time. A video that doesn't fit: a confirmation names it before writing. At most 1,900 MB of video (`MAX_PACK`). In game 2026-11-30: dust3
+  packed from it, a piece at a time. A video that doesn't fit: a confirmation names it before writing.
+  Written over frames (`Video.startExport`): a coroutine resumed from draw2d, `EXPORT_SLICE` 25 ms a frame,
+  progress in chat every 3 s, Save waits for it (it may copy from the file Save writes), quitting MGE leaves it
+  incomplete. Estimate (not measured in game): packing 1.2 GB from custom/ is ~21 s of work offline, so ~30 s at
+  ~28 fps; copying from the open file is far lighter. At most 1,900 MB of video (`MAX_PACK`). In game 2026-11-30: dust3
   with ba3 + rr3 exported to 1,476 MB (a freeze of seconds, then fine), `/lm` worked and played with `custom/`
   deleted (scan 306 ms offline). 1.7 GB crashed the game when MGE's Save held it whole. Likely hard limit 2 GB: Lua 5.1 on Windows
   seeks with 32-bit offsets (inferred, not tried); the game is 32-bit (large address aware).
-- Opening cuts the blocks out before splitting lines (`FileHandler.readModLines`). `Atmo.videos` keeps each
-  file's scan while its size and both 4 KB ends match, unless read whole (the preview asks once a video).
+- Opening cuts the blocks out before splitting lines (`FileHandler.readModLines`, with `Atmo.scan`'s scan).
+  `Atmo.scan` keeps each file's scan while its size and both 4 KB ends match, unless read whole; the usual Save
+  signs it again (`Atmo.keepVideos`: the blocks didn't move). Opening, the preview and Save share one scan.
 
 ## Game facts (5.78, measured in game 2026-11-29 / 30)
 
@@ -118,7 +149,8 @@ full color 640 MB, 256 colors 222, 64 colors 140. Bad Apple (3:39, 256x192 gray,
   24-bit). The same path twice gives the same id; unload is free and frees the slot; 100 held at once fine;
   toriui stops past slot 253 (shared with the UI).
 - Script writes: binary, byte-exact, under data/script and `custom/`; overwrite; empty to 0 bytes. **Scripts
-  can't create folders; writing into a missing one crashes the game** (cause inferred).
+  can't create folders; writing into a missing one crashes the game** (cause inferred). Except under `replay/`:
+  `add_replay_subfolder`, `remove_replay_subfolder`, `delete_replay`, `rename_replay` (untried for other files).
 - Sound: `run_cmd("music play <path>.ogg")`, `music pause` / `resume` / `stop` / `volume 0-128`; stays in
   sync; no seek. It takes over the player's music; at music volume 0 Atmo Play says how to raise it.
 - `/lm` of a 55 MB raw-block mod: no freeze; the block survives a binary read, MGE's text read and a save.
@@ -170,8 +202,16 @@ left is load time, by texture size (hence the sizes); extracting to files isn't 
 
 With sizes (dust3, ba3 + rr3 720p, budget mostly one size down), per load: from the folder half 9 ms, quarter
 2.7; from the 1.48 GB mod quarter 5.4 ms plus 1-2 ms read and decode (one 91 ms read, likely the first, uncached).
-Game 88-95 fps from the mod, 92-93 from the folder (96 without video). A just-written file loading ~2x slower may
-be the virus scanner checking it (a guess; an exclusion for atmoplay/video/ would test it).
+Game 88-95 fps from the mod, 92-93 from the folder (96 without video). A just-written file loads ~2x slower:
+Windows Defender's scan on open (offline, this PC, real-time protection on): opening a PNG within ~5 ms of
+writing it +3.3-3.7 ms (94-813 KB), 5 ms or more later nothing. A new file, a `wb` rewrite and an `r+b` edit in
+place alike. In game (`tools/texture_age_probe.lua`, rr3 half, 284 KB, median of 30): `load_texture` 16.3 ms
+written just before, 13.4 a frame before, 13.2 0.25 s before, 13.0 long before. Hence write ahead; extracting a
+mod's video instead would cost ~15 s of work and 1.4 GB more disk a mod swap for the same load.
+
+Decode (`Video.decode`, offline, the 1.48 GB export): plain finds, not patterns (an unanchored pattern is tried at
+every byte), halved it: rr3 full 12.4 → 6.3 ms, half 3.05 → 1.42, quarter 1.00 → 0.51; ba3 (gray) full 1.5 → 0.8;
+the ogg at play start 38-44 → 19-26 ms. Reading a texture's lines: 0.2-1.5 ms; writing it 0.3-1 ms.
 
 ## The game's Lua (toribash.exe's startup script, read 2026-11-30)
 
@@ -185,7 +225,22 @@ underscore not checked (an in-game dump of `_G` would).
 
 - Tune `BUDGET`, `FIT` in game (`/atmoplay video`): two 720 videos on a 3k-shape map dropped fps before sizes.
 - Match-frame timing (in step in replays, pauses with the fight).
-- The start hitch (may be gone).
+- The start hitch: the first ~2 s loaded full size (the budget stepped a size a second, from none): dust3 export
+  8-18 fps, full loads ~38 ms (worst 52). Then mostly quarter (`over budget: 2 size(s) smaller`): half loads
+  ~9-13 ms with ~2.5 ms prep each for 12.5 textures/s go over `BUDGET` 0.15. Now a size smaller once the
+  second's budget is spent. In game (2026-11-30, `tools/frame_timing.lua`, averages only): the first 2 s after
+  Video on 7.6-8.5 ms a frame (118-132 fps; before: the first 5 s at 18 fps), ~7.7 for a few seconds more (half
+  size), then 7.0. Worst frames not measured.
+- Switching mods (`/lm dust2`, then the dust3 export, 2026-11-30): the game's own `/lm` of the export froze ~2-3.5
+  s (a 2 s timing window stretched to 5); Atmo Play's `match_begin` ~380 ms loading the export, of it ~75 ms reading
+  the mod (scan, lines) and ~30 ms the ogg (decode, write) by offline times; the rest the atmo (3,201 shapes). A
+  kept scan per file would save the ~65 ms scan when switching back. A new fight on the same mod: the 2 ms check.
+
+Video's own cost (2026-11-30, dust3 export, one spot, fps cap 360, `tools/frame_timing.lua`): Video off 6.6 ms a
+frame (151-153 fps), on 6.9-7.1 (141-145) at quarter size, ~7.7 at half: +0.4 ms a frame at quarter, +1.1 at
+half (about `BUDGET`'s 0.15). Without Atmo Play 2.8 ms (360). Most of the rest is Atmo Play drawing the atmo
+(`draw3d:atmoplay` 5.8 ms with Video off; 3,201 shapes, `maxdraws 5000` in that cfg, default 1000). The 339 fps
+5 s earlier was another view.
 - A picture on the back (screens have a black back).
 - Not confirmed in game: everything under Built in Status; a real Explorer drag onto the converter; mods of
   1.5-1.9 GB; the timing log playing from a 1.4 GB mod.

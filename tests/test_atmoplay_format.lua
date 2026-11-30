@@ -57,3 +57,47 @@ T.test("a mod without header isn't playable", function()
     T.eq(#file.atmo, 0, "#@ lines before a header aren't atmo")
 end)
 
+
+T.test("a file reader opens the file for each read; Format.batch keeps it open, also through an error", function()
+    local text = "0123456789abcdef"
+    local realOpen, opened, holding = io.open, 0, 0
+    io.open = function(path)
+        if path ~= "data/mod/f.tbm" then return nil end
+        opened, holding = opened + 1, holding + 1
+        local at = 0
+        return {
+            seek = function(_, whence, offset)
+                at = whence == "end" and #text or offset
+                return at
+            end,
+            read = function(_, n)
+                local out = text:sub(at + 1, at + n)
+                at = at + #out
+                return out
+            end,
+            close = function() holding = holding - 1 end,
+        }
+    end
+    local ok, err = pcall(function()
+        local read, size = Format.fileReader("data/mod/f.tbm")
+        T.eq(size, 16)
+        opened = 0
+        T.eq(read(3, 4) .. read(11, 2), "2345ab")
+        T.eq(opened, 2, "an open a read")
+        opened = 0
+        local a, b = Format.batch(read, function()
+            return read(1, 2), Format.batch(read, function() return read(15, 9) end)
+        end)
+        T.eq(a .. " " .. b, "01 ef")
+        T.eq(opened .. " " .. holding, "1 0", "one open for the batch, nested too; closed after")
+        T.ok(not pcall(Format.batch, read, function()
+            read(1, 1)
+            error("x")
+        end), "the error goes on")
+        T.eq(holding, 0, "closed after an error")
+        T.eq(read(16, 1), "f", "reads open it again")
+        T.eq(Format.batch((Format.reader("xyz")), function() return "text" end), "text", "a text reader: fn runs")
+    end)
+    io.open = realOpen
+    assert(ok, err)
+end)

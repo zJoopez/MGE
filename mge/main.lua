@@ -403,29 +403,38 @@ local function modText()
     return Atmo.bundledText(FileHandler.modText(parsed)), nil -- the mod with its atmo inside
 end
 
----Writes the mod to path, which becomes the source, then applies
+---Writes the mod to path, which becomes the source, then applies. Screens' videos go in too (MGE.Video.save: the
+---usual save rewrites the mod's lines in place; a new video's block is written over frames, then this finishes)
 ---@param path string
 local function writeMod(path)
     local text, plan = modText()
-    if not writeText(path, text) then
-        MGE.say("couldn't save " .. path)
-        return
+    local function finish()
+        MGE.setSource(path)
+        MGE.saveName = nil
+        MGE.savedPlayable = plan ~= nil
+        if plan then
+            MGE.say(string.format("saved %s (playable: %d atmo, %d solid, %d pool objects)", path, plan.atmo,
+                plan.solid, #plan.objects))
+        else
+            local count = #(ModData.parsed.atmo or {})
+            MGE.say("saved " .. path .. (count > 0 and (" (+" .. count .. " atmo objects)") or ""))
+        end
+        Atmo.markSaved()
+        local warning = MGE.Main and MGE.Main.dynamicWarning()
+        if warning then MGE.say("saved with " .. warning) end
+        MGE.apply()
     end
-    MGE.setSource(path)
-    MGE.saveName = nil
-    MGE.savedPlayable = plan ~= nil
-    if plan then
-        MGE.say(string.format("saved %s (playable: %d atmo, %d solid, %d pool objects)", path, plan.atmo,
-            plan.solid, #plan.objects))
-    else
-        local count = #(ModData.parsed.atmo or {})
-        MGE.say("saved " .. path .. (count > 0 and (" (+" .. count .. " atmo objects)") or ""))
-    end
-    Atmo.markSaved()
-    if MGE.Video.names()[1] then MGE.say("video not in the file: World > Export > Video mod to share it") end
-    local warning = MGE.Main and MGE.Main.dynamicWarning()
-    if warning then MGE.say("saved with " .. warning) end
-    MGE.apply()
+    local how, missing = MGE.Video.save(path, text, MGE.sourcePath, function(ok) if ok then finish() end end)
+    for _, name in ipairs(missing) do MGE.say("video " .. name .. " isn't in the file: no copy of it found") end
+    if how == "plain" then
+        if not writeText(path, text) then
+            MGE.say("couldn't save " .. path)
+            return
+        end
+        finish()
+    elseif how == "done" then
+        finish()
+    end -- "started": finish() when the video is written; nil: failed (said)
 end
 
 ---World > Export's name prompt: write gets the name with EXPORT_PREFIX. Doesn't rename the project
@@ -473,9 +482,9 @@ function MGE.exportVideoMod()
             return
         end
         local function write()
-            if MGE.Video.writeExport(MGE.modFolder .. path, modText(), items) then
-                MGE.say("exported " .. path .. (complete and "" or " (not every video is in it)"))
-            end
+            MGE.Video.startExport(MGE.modFolder .. path, modText(), items, function(ok)
+                if ok then MGE.say("exported " .. path .. (complete and "" or " (not every video is in it)")) end
+            end)
         end
         if complete then return write() end
         -- a video left out plays only where its custom/ folder is: ask, a chat line was easy to miss
@@ -548,7 +557,13 @@ end
 
 ---Save / Ctrl + S: writes MGE.saveTarget(), asking first when that replaces a file that isn't the source
 function MGE.save()
+    if MGE.Video.exporting() then -- it may be copying video out of the file Save would write
+        MGE.say("wait for the video export to finish, then save")
+        return
+    end
     local target = MGE.saveTarget()
+    -- video only in the file overwritten or the file opened (Save writes none): asked either way
+    local video = MGE.Video.saveWarning(MGE.sourcePath, target)
     if wouldReplace(target) then
         local _, name = splitModPath(target)
         local _, sourceName = splitModPath(MGE.sourcePath)
@@ -556,17 +571,12 @@ function MGE.save()
         local fromExport = sourceName ~= MGE.projectName(sourceName)
         MGE.confirm(name .. ".tbm already exists in " .. MGE.saveFolder .. ". Overwrite it?\n" ..
             (fromExport and ("You loaded the export " .. sourceName .. ".tbm: this replaces the project " ..
-                "with it.\n") or "") ..
+                "with it.\n") or "") .. (video and video .. "\n" or "") ..
             "(World > Core > Name saves under another name)", function() writeMod(target) end)
+    elseif video then
+        MGE.confirm(video .. "\nSave anyway?", function() writeMod(target) end)
     else
-        local only = Files.Exists(MGE.modFolder .. target) and MGE.Video.onlyIn(target) or {}
-        if #only > 0 then
-            MGE.confirm(target .. " holds video that isn't in Toribash/custom/: " .. table.concat(only, ", ") ..
-                ".\nSaving writes the mod without it. Export > Video mod first to keep a copy.",
-                function() writeMod(target) end)
-        else
-            writeMod(target)
-        end
+        writeMod(target)
     end
 end
 

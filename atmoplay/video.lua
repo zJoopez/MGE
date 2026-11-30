@@ -8,7 +8,8 @@ local NS = ATMOPLAY_LOADING
 ---@class AtmoPlayVideoModule
 local Video = {
     PER = 4, -- video frames a texture
-    -- textures held: the shown one and the one before may still be queued for drawing
+    -- textures and their files: the shown one, the one before (may still be queued for drawing), and the next one's
+    -- file written ahead (Player:prepare)
     SLOTS = 3,
     -- set_color's boost for the picture (docs/atmo-video-plan.md, Brightness). Shaders off: the lit color is capped
     -- at the image's own, x4 fills it at any facing. Shaders on: uncapped, lit LIT_BASE + LIT_DIR x the face's
@@ -26,19 +27,33 @@ local Video = {
     SLOW_FRAME = 1 / 57,
     RECOVERED_FRAME = 1 / 59,
     YIELD_EVERY = 0.5,
-    ---Dev builds only (debuglog.lua's timing): ms to get a frame's data, write it, load it
-    ---@type fun(readMs: number, writeMs: number, loadMs: number, texture: integer, div: integer)?
+    ---Dev builds only (debuglog.lua's timing): ms to get a frame's data, write it, load it; ahead: written in an
+    ---earlier frame (Player:prepare)
+    ---@type fun(readMs: number, writeMs: number, loadMs: number, texture: integer, div: integer, ahead: boolean)?
     measure = nil,
 }
 
 -- A block's data is near-raw bytes in "#v " lines: "=" escapes NUL, LF, CR, Ctrl-Z (end of file to Windows text
 -- reads) and itself. It can hold "#vf": markers count only after a line break, which data never has
-local UNESCAPE = { ["0"] = "\0", n = "\n", r = "\r", z = "\26", ["="] = "=" }
+local UNESCAPE = { ["=0"] = "\0", ["=n"] = "\n", ["=r"] = "\r", ["=z"] = "\26", ["=="] = "=" }
 
+---Plain finds, not patterns: an unanchored pattern is tried at every byte (a 720p texture 11.7 ms, now 5.6)
 ---@param text string an item's "#v " lines, from the first one's "#" up to the next marker's line break
 ---@return string bytes
 function Video.decode(text)
-    return (text:gsub("\r$", ""):sub(4):gsub("\r?\n#v ", ""):gsub("=(.)", UNESCAPE))
+    if text:byte(-1) == 13 then text = text:sub(1, -2) end
+    local parts, n, at = {}, 0, 4
+    while true do
+        local i = text:find("\n#v ", at, true)
+        n = n + 1
+        if not i then
+            parts[n] = text:sub(at)
+            break
+        end
+        parts[n] = text:sub(at, text:byte(i - 1) == 13 and i - 2 or i - 1)
+        at = i + 4
+    end
+    return (table.concat(parts):gsub("=.", UNESCAPE))
 end
 
 -- A texture holds 4 video frames, one a quarter of its height; a box face shows one quarter, picked by
@@ -194,8 +209,12 @@ end
 ---@field hasDir boolean? dir was found
 ---@field source AtmoPlayVideoSource
 ---@field div integer? the loaded texture's size
----@field cost number? s the last texture took (read, write, load)
+---@field cost number? s the last texture took (read, write, load; a prepared one: its load)
 ---@field loadedAt number?
+---@field ready { i: integer, div: integer, k: integer, path: string, readMs: number, writeMs: number }? the next
+---texture's file, written ahead (Player:prepare)
+---@field seen boolean? the last answer to whether a screen of it can be seen
+---@field pixels number? its largest seen screen's height on screen, as last asked
 local Player = {}
 Player.__index = Player
 
@@ -212,8 +231,34 @@ function Video.new(name, mod)
         dir = ((NS.scriptPath .. "video/"):gsub("[^/]+/%.%./", "")) }, Player) -- the game's io.open can't do "../"
 end
 
+---Frees slot k's texture: a path still loaded would give the old texture back
+function Player:free(k)
+    if self.slots[k] then
+        unload_texture(self.slots[k])
+        self.slots[k], self.paths[k] = nil, nil
+    end
+end
+
+---Writes texture i at size div to slot k's file (a mod's video)
+---@return string path
+---@return number readMs
+---@return number writeMs
+function Player:write(k, i, div)
+    if not self.hasDir then -- checked once: a file open a load
+        if not hasFolder(self.dir) then error("the folder " .. self.dir .. " is missing (unzip Atmo Play again)", 0) end
+        self.hasDir = true
+    end
+    local path = self.dir .. self.name .. "_" .. k .. ".png"
+    local t0 = os.clock_real()
+    local data = self.source.frame(i, div)
+    local t1 = os.clock_real()
+    if not writeFile(path, data) then error("can't write " .. path, 0) end
+    self.written[path] = true
+    return path, (t1 - t0) * 1000, (os.clock_real() - t1) * 1000
+end
+
 ---Shows video frame i: loads its texture into the next slot unless it's the one shown. A new texture loads at size
----div (default the full one); the one shown keeps its size
+---div (default the full one); the one shown keeps its size. From the file written ahead when it's that texture
 ---@param div integer?
 function Player:show(i, div)
     local strip = (i - 1) % Video.PER + 1
@@ -225,33 +270,24 @@ function Player:show(i, div)
     self.shown = i
     div = div or 1
     local k = self.slot % Video.SLOTS + 1
-    -- freed first: a path still loaded would give the old texture back
-    if self.slots[k] then
-        unload_texture(self.slots[k])
-        self.slots[k], self.paths[k] = nil, nil
-    end
+    local ready = self.ready
+    self.ready = nil
+    self:free(k)
     local source = self.source
-    local path, t1
+    local path, readMs, writeMs, ahead = nil, 0, 0, false
     local t0 = os.clock_real()
-    if source.folder then
+    if ready and ready.i == i and ready.div == div and ready.k == k then
+        path, readMs, writeMs, ahead = ready.path, ready.readMs, ready.writeMs, true
+    elseif source.folder then
         path = "../../" .. source.folder .. Video.textureFile(i, div)
-        t1 = t0
     else
-        if not self.hasDir then -- checked once: a file open a load
-            if not hasFolder(self.dir) then error("the folder " .. self.dir .. " is missing (unzip Atmo Play again)", 0) end
-            self.hasDir = true
-        end
-        path = self.dir .. self.name .. "_" .. k .. ".png"
-        local data = source.frame(i, div)
-        t1 = os.clock_real()
-        if not writeFile(path, data) then error("can't write " .. path, 0) end
-        self.written[path] = true
+        path, readMs, writeMs = self:write(k, i, div)
     end
     local t2 = os.clock_real()
     local id = load_texture(path)
     local t3 = os.clock_real()
     self.cost = t3 - t0
-    if Video.measure then Video.measure((t1 - t0) * 1000, (t2 - t1) * 1000, (t3 - t2) * 1000, i, div) end
+    if Video.measure then Video.measure(readMs, writeMs, (t3 - t2) * 1000, i, div, ahead) end
     if not id or id < 0 then return end -- the last frame stays
     for j, other in pairs(self.slots) do
         if other == id then self.slots[j], self.paths[j] = nil, nil end -- the same path again: one texture, one slot
@@ -284,6 +320,54 @@ function Player:pickDiv(pixels, coarser)
         end
     end
     return divs[math.min(k + (coarser or 0), #divs)]
+end
+
+-- Write ahead (docs/atmo-video-plan.md): a file opened right after it's written is scanned first (Windows Defender:
+-- +3 ms a 284 KB load in game, none a frame later), so the next texture's file is written in an earlier frame, which
+-- also takes its read and decode out of the load's frame
+
+---The texture to write ahead: the one due at `at` (when it may load next), else the one after the shown one
+---@param at number clock time
+---@return integer? texture nil: none (played out)
+function Player:nextTexture(at)
+    local source = self.source
+    local index = math.floor((at - self.start) * source.fps) + 1
+    if index > source.frames then
+        if not self.loop then return nil end
+        index = (index - 1) % source.frames + 1
+    end
+    local i = math.floor((index - 1) / Video.PER) + 1
+    if i ~= self.shown then return i end
+    if i * Video.PER >= source.frames then return self.loop and 1 or nil end
+    return i + 1
+end
+
+---Writes texture i at size div into the next slot's file. That slot's texture is freed first: two loads old, it's
+---no longer drawn
+---@return number s it took
+function Player:prepare(i, div)
+    local t0 = os.clock_real()
+    local k = self.slot % Video.SLOTS + 1
+    self.ready = nil -- its file changes
+    self:free(k)
+    local path, readMs, writeMs = self:write(k, i, div)
+    self.ready = { i = i, div = div, k = k, path = path, readMs = readMs, writeMs = writeMs }
+    return os.clock_real() - t0
+end
+
+---Writes the texture due next ahead, at the size it would load now: a mod's video, playing and seen. Nothing when
+---it's written already
+---@param at number clock time it may load next
+---@param coarser integer? the load-time budget's (Player:pickDiv)
+---@return number? s it took, nil: nothing written
+function Player:prepareNext(at, coarser)
+    if self.source.folder or self.state ~= "playing" or not self.texture or not self.seen then return nil end
+    local i = self:nextTexture(at)
+    if not i then return nil end
+    local div = self:pickDiv(self.pixels, coarser)
+    local ready = self.ready
+    if ready and ready.i == i and ready.div == div then return nil end
+    return self:prepare(i, div)
 end
 
 ---@return string? path for the music player
@@ -356,6 +440,7 @@ function Player:update(visible, mayLoad, coarser)
         if mayLoad == false then return ended, false end
         local seen, pixels = visible ~= false, nil
         if type(visible) == "function" then seen, pixels = visible(self) end
+        self.seen, self.pixels = seen, pixels -- for writing the next texture ahead
         if not seen then
             if self.texture then return ended, false end
             pixels = 0 -- not seen yet: a first picture all the same, the smallest
@@ -443,7 +528,7 @@ end
 function Player:close()
     self:stop()
     for _, id in pairs(self.slots) do unload_texture(id) end
-    self.slots, self.paths, self.texture, self.shown, self.loaded = {}, {}, nil, nil, nil
+    self.slots, self.paths, self.texture, self.shown, self.loaded, self.ready = {}, {}, nil, nil, nil, nil
     for path in pairs(self.written) do writeFile(path, "") end
     self.written = {}
 end
@@ -542,20 +627,26 @@ function Set:pace(now)
 end
 
 -- Load-time budget: over BUDGET of the time spent on textures (a second at a time), every video goes a size smaller
--- than its screens need; back when a size sharper (~4x the pixels) would fit with room to spare
+-- than its screens need; back when a size sharper (~4x the pixels) would fit with room to spare. Smaller as soon as
+-- the second's budget is spent, not at its end: starting at full size hitched for 2 s (dust3: 8-18 fps)
 Video.BUDGET = 0.15
 Video.BUDGET_EVERY = 1 -- s
 Video.SHARPER_COST = 4
 
----Checks the last BUDGET_EVERY's loading against the budget: Set.coarser
+---Checks the loading against the budget: Set.coarser
 function Set:budget(now)
     local window = self.window
     if not window then
         self.window = { at = now, spent = 0 }
         return
     end
+    local coarser = self.coarser or 0
+    if coarser < 2 and window.spent > Video.BUDGET * Video.BUDGET_EVERY then -- over whatever the rest of it takes
+        self.coarser, window.at, window.spent = coarser + 1, now, 0
+        return
+    end
     if now - window.at < Video.BUDGET_EVERY then return end
-    local share, coarser = window.spent / (now - window.at), self.coarser or 0
+    local share = window.spent / (now - window.at)
     if share > Video.BUDGET and coarser < 2 then
         coarser = coarser + 1
     elseif coarser > 0 and share * Video.SHARPER_COST < Video.BUDGET * 0.8 then
@@ -598,6 +689,19 @@ function Set:update(screens, isSeen)
             used, self.turn, player.loadedAt = true, i % count + 1, now
             self.spent = os.clock_real() - now
             self.window.spent = self.window.spent + (player.cost or 0)
+        end
+    end
+    -- a drawn frame without a load writes one video's next texture ahead (when it may load next: yielding, later)
+    if not used then
+        for k = 0, count - 1 do
+            local player = self.players[(first - 1 + k) % count + 1]
+            local at = self.slow and math.max(now, (player.loadedAt or 0) + Video.YIELD_EVERY) or now
+            local spent = player:prepareNext(at, self.coarser)
+            if spent then
+                self.spent = (self.spent or 0) + spent
+                self.window.spent = self.window.spent + spent
+                break
+            end
         end
     end
     return before ~= "stopped" and self:state() == "stopped"

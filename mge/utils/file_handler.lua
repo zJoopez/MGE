@@ -130,19 +130,26 @@ end
 
 ---A mod file's lines without its video blocks: splitting 100 MB of them made opening slow
 ---@param path string
+---@param scan AtmoModScan? the file's, when the caller has it (MGE.Atmo.scan: kept, so it isn't scanned twice)
 ---@return string[]? lines
-function FileHandler.readModLines(path)
+function FileHandler.readModLines(path, scan)
     local Format = MGE.AtmoPlay.Format
-    local read, size = Format.fileReader((path:gsub("^%.%./", "")))
-    if not read then
-        local raw = FileHandler.readRaw(path)
-        if not raw then return nil end
-        read, size = Format.reader(raw)
+    local read, size, videos
+    if scan then
+        read, size, videos = scan.read, scan.size, scan.blocks
+    else
+        read, size = Format.fileReader((path:gsub("^%.%./", "")))
+        if not read then
+            local raw = FileHandler.readRaw(path)
+            if not raw then return nil end
+            read, size = Format.reader(raw)
+        end
+        videos = Format.batch(read, function() return Format.scanVideos(read, size) end)
     end
-    local videos = Format.scanVideos(read, size)
     if not videos[1] then return FileHandler.readLines(path) end
     local lines = {}
-    for line in (Format.withoutVideos(read, size, videos) .. "\n"):gmatch("([^\n]*)\n") do
+    local text = Format.batch(read, function() return Format.withoutVideos(read, size, videos) end)
+    for line in (text .. "\n"):gmatch("([^\n]*)\n") do
         lines[#lines + 1] = (line:gsub("\r$", ""))
     end
     if lines[#lines] == "" then lines[#lines] = nil end

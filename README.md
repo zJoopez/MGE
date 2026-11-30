@@ -171,9 +171,11 @@ A box in the atmo can show a video, with sound, for players running **Atmo Play*
 2. **Add a screen:** on the Atmo list's **Video** tab, **Add screen** and pick the video: a box in its shape
    appears facing you. Or select a box you have and give it one with **Video**. It plays right away, here and
    in game: **On** (the default) / off, **Loop** repeats it, **Sound** picks the one video heard.
-3. **Save** as usual: the video stays in `custom/<name>/`, so saving stays quick.
-4. **Share:** **World → Export → Video mod** writes `modmaker/exp_<name>_video.tbm` with the videos packed in,
-   the one file others need.
+3. **Save** as usual: the videos go into the mod. The first save with a video (or after converting it again)
+   packs it in a little each frame, with progress in chat; after that, saving only rewrites the mod's own lines
+   and stays quick. Once a video is in the mod, its `custom/<name>/` folder is no longer needed.
+4. **Share** the saved mod: it's the one file others need. **World → Export → Video mod** writes a clean copy
+   (`modmaker/exp_<name>_video.tbm`) without the room old saves left behind.
 
 - The picture is on the box's front (its -y side). Keep it thin along y; width and height are x and z, best
   in the video's shape (4:3: 6.4 and 4.8; 16:9: 6.4 and 3.6).

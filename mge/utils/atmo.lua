@@ -305,31 +305,73 @@ local function modReader(path)
 end
 Atmo.modReader = modReader
 
--- Atmo.videos' last scan per file: a scan reads all of it (~0.35 s per 100 MB offline) and the preview asks once a
--- video. Kept while the file's size and both ends match; not for a text held whole (it would stay in memory)
+-- The last scan per file: a scan jumps through every block (1.48 GB mod: 62 ms) and opening, the preview and Save
+-- each ask. Kept while the file's size and both ends match; not for a text held whole (it would stay in memory)
 local scans = {}
 local SCAN_SIGN = 4096
 
----A saved mod's videos (docs/atmo-video-plan.md), found without reading it whole: they run to hundreds of MB
+local function signOf(read, size)
+    local n = math.min(size, SCAN_SIGN)
+    return read(1, n) .. read(size - n + 1, n)
+end
+
+---@class AtmoModScan
+---@field read fun(first: integer, count: integer): string the mod's bytes
+---@field size integer
+---@field blocks AtmoVideoBlock[] Format.scanVideos': every block, cut and unnamed ones too
+---@field videos AtmoModVideo[] the whole, named ones
+
+---A saved mod's video blocks (docs/atmo-video-plan.md), found without reading it whole: they run to hundreds of MB
+---@param path string? under data/mod
+---@return AtmoModScan? scan shared with later calls: don't change it
+function Atmo.scan(path)
+    if not path then return nil end
+    local read, size, held = modReader(path)
+    if not read or not size then return nil end
+    local Format = MGE.AtmoPlay.Format
+    return Format.batch(read, function()
+        local sign = signOf(read, size)
+        local last = scans[path]
+        if last and last.size == size and last.sign == sign then return last end
+        local blocks, videos = Format.scanVideos(read, size), {}
+        for _, video in ipairs(blocks) do
+            if video.name and video.to then
+                videos[#videos + 1] = { name = video.name, header = video.header, index = video.index,
+                    from = video.from, to = video.to, size = video.to - video.from + 1, file = path, read = read }
+            end
+        end
+        local scan = { read = read, size = size, sign = sign, blocks = blocks, videos = videos }
+        scans[path] = not held and scan or nil
+        return scan
+    end)
+end
+
+---A saved mod's videos
 ---@param path string? under data/mod
 ---@return AtmoModVideo[] shared with later calls: don't change it
 function Atmo.videos(path)
-    if not path then return {} end
-    local read, size, held = modReader(path)
-    if not read or not size then return {} end
-    local n = math.min(size, SCAN_SIGN)
-    local sign = read(1, n) .. read(size - n + 1, n)
+    local scan = Atmo.scan(path)
+    return scan and scan.videos or {}
+end
+
+---Drops a file's kept scan (after MGE wrote it: a block turned off in place keeps size and ends)
+---@param path string? under data/mod
+function Atmo.forgetVideos(path)
+    if path then scans[path] = nil end
+end
+
+---Keeps a file's scan after MGE rewrote only what's outside its blocks (they didn't move): signed again, so the
+---next ask doesn't scan
+---@param path string? under data/mod
+function Atmo.keepVideos(path)
+    if not path or not scans[path] then return end
     local last = scans[path]
-    if last and last.size == size and last.sign == sign then return last.videos end
-    local out = {}
-    for _, video in ipairs(MGE.AtmoPlay.Format.scanVideos(read, size)) do
-        if video.name and video.to then
-            out[#out + 1] = { name = video.name, header = video.header, index = video.index, from = video.from,
-                to = video.to, size = video.to - video.from + 1, file = path, read = read }
-        end
+    local read, size = modReader(path)
+    if not read or not size then
+        scans[path] = nil
+        return
     end
-    scans[path] = not held and { size = size, sign = sign, videos = out } or nil
-    return out
+    last.size, last.sign = size, signOf(read, size)
 end
 
 ---Appends an atmo text's lines as Atmo Play's "#@ " comment lines (the game skips them)

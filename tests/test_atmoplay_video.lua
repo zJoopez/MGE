@@ -794,14 +794,23 @@ T.test("video: over the load-time budget videos go a size smaller; back when the
             end
             return set.players[1].div
         end
-        T.eq(run(0.5), 1, "full at first")
-        T.eq(run(2), 2, "0.3 of the time loading: half")
+        T.eq(run(0.3), 1, "full at first")
+        T.eq(run(0.4), 2, "0.3 of the time loading: half once the second's budget is spent, not at its end")
+        T.eq(run(2), 2)
         T.eq(run(3), 2, "half fits the budget, full wouldn't: stays")
         cost = { 0.002, 0.0005, 0.0001 }
         T.eq(run(3), 1, "cheap loads: full again")
         T.eq(set.coarser, 0)
         cost = { 0.2, 0.05, 0.01 }
+        local counts, counting = {}, load_texture
+        load_texture = function(path)
+            local div = game.files[path]:match("/(%d)$")
+            counts[div] = (counts[div] or 0) + 1
+            return counting(path)
+        end
         T.eq(run(4), 4, "still over at half: quarter")
+        T.eq((counts["1"] or 0) .. " " .. (counts["2"] or 0), "1 4",
+            "one full load spends the second's budget, four half ones the next (the hitch: was a second of each)")
         set:close()
     end)
 end)
@@ -872,5 +881,82 @@ T.test("video: screens turned off get no player", function()
         T.eq(set.players[1].silent, false, "the one heard: the first on")
         set:close()
         T.eq(Video.newSet({ { video = "clip", off = true } }, { clip = block("\n") }), nil)
+    end)
+end)
+
+T.test("video: the next texture is written ahead in a frame without a load; its load then only loads", function()
+    withGame(function(game)
+        local set = assert(Video.newSet({ { video = "clip" } }, { clip = block("\n") }))
+        local video = set.players[1]
+        local writes, aheads = {}, {}
+        local open = io.open
+        io.open = function(path, mode)
+            if mode == "wb" and path:match("clip_%d") then writes[#writes + 1] = path:match("clip_%d") end
+            return open(path, mode)
+        end
+        Video.measure = function(_, _, _, texture, _, ahead) aheads[#aheads + 1] = texture .. (ahead and "a" or "") end
+        local seen = true
+        local screens = { { video = "clip" } }
+        local function step() set:update(screens, function() return seen end) end
+        local ok, err = pcall(function()
+            set:play()
+            local start = game.now
+            T.eq(video:prepareNext(start), nil, "nothing shown yet: nothing ahead")
+            step()
+            T.eq(table.concat(writes, " ") .. " | " .. table.concat(aheads, " "), "clip_1 | 1", "the first: now")
+            T.eq(video:nextTexture(start), 2, "the one after the shown")
+            T.eq(video:nextTexture(start + 0.25), 3, "the one due then")
+            step()
+            T.eq(table.concat(writes, " "), "clip_1 clip_2", "the next frame: the second written")
+            T.eq(game.files["ap/video/clip_2.png"], FRAMES[2])
+            step()
+            T.eq(#writes, 2, "written once")
+            game.now = start + 0.11
+            step()
+            T.eq(table.concat(aheads, " "), "1 2a", "loaded from the file written ahead")
+            T.eq(#writes, 2, "no write in the load's frame")
+            T.eq(game.textures[video.texture], FRAMES[2])
+            step()
+            T.eq(writes[3], "clip_3", "then the third, in the slot two loads old")
+            T.eq(held(game), 2, "the one before kept (may still be drawn), the second shown")
+            -- unseen: nothing written ahead
+            game.now = start + 0.21
+            seen = false
+            step()
+            T.eq(video.loaded, 2, "not loaded unseen")
+            -- a texture skipped: the one written ahead isn't it, written again at its load
+            video.ready.i = 1
+            seen = true
+            step()
+            T.eq(aheads[#aheads], "3", "written at its load")
+            T.eq(game.textures[video.texture], FRAMES[3])
+            step()
+            T.eq(#writes, 4, "the last one shown, not looping: nothing ahead")
+            video.loop = true
+            T.eq(video:nextTexture(game.now), 1, "looping: the first again")
+            T.eq(video:nextTexture(start + 0.35), 1, "past the end: from the start")
+            step()
+            T.eq(writes[5], "clip_1")
+            T.eq(held(game), 2, "the first, two loads old, freed for it")
+            T.ok(game.loaded[video.texture] ~= nil, "the shown texture is never freed")
+            set:close()
+            T.eq(held(game), 0)
+            T.eq(video.ready, nil)
+        end)
+        Video.measure = nil
+        assert(ok, err)
+    end)
+end)
+
+T.test("video: a folder's textures aren't written ahead (nothing to write)", function()
+    withGame(function(game)
+        game.files["custom/clip/info.txt"] = "atmovideo 1\r\nfps 40\r\nframes 8\r\nper 4\r\n"
+        local set = assert(Video.newSet({ { video = "clip" } }, {}))
+        set:play()
+        set:update()
+        T.eq(set.players[1]:prepareNext(game.now), nil)
+        set:update()
+        T.eq(set.players[1].ready, nil)
+        set:close()
     end)
 end)
