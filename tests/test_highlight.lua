@@ -109,3 +109,59 @@ T.test("highlight: F1 (window hidden) draws the atmo culled, video first", funct
         T.eq(table.concat(order, " "), "video 10 20", "hidden window: as played")
     end)
 end)
+
+T.test("highlight: atmo by cells draws what the per-object pass draws; selected last in list order", function()
+    run(function()
+        -- a grid over many cells, around and ahead of the camera (at 0 0 0 looking down +x)
+        local list = {}
+        for i = 0, 24 do
+            for j = 0, 24 do list[#list + 1] = atmo(i * 6 - 30, j * 6 - 72) end
+        end
+        list[214].selected, list[263].selected, list[386].selected = true, true, true -- x 18, 30, 60
+        local Playable = MGE.Playable
+        ---The draws by cells, and by the per-object pass (the one used while props move)
+        local function both(cap)
+            local cells = frame(list, "atmo", cap)
+            MGE.Playable = { moving = function() return true end, movedGhost = function(_, g) return g end }
+            local ok, each = pcall(frame, list, "atmo", cap)
+            MGE.Playable = Playable
+            assert(ok, each)
+            return cells, each
+        end
+        local function sorted(drawn)
+            local out = {}
+            for k = 2, #drawn - 3 do out[#out + 1] = tostring(drawn[k]) end
+            table.sort(out)
+            return table.concat(out, " "), table.concat({ drawn[#drawn - 2], drawn[#drawn - 1], drawn[#drawn] }, " ")
+        end
+        for _, cap in ipairs({ 100000, 23 }) do
+            local cells, each = both(cap)
+            local cellsSet, cellsTail = sorted(cells)
+            local eachSet, eachTail = sorted(each)
+            T.eq(#cells, #each, "max " .. cap .. ": as many")
+            T.ok(#cells > 100 or cap < 100, "max " .. cap .. ": many cells on screen")
+            T.eq(cellsSet, eachSet, "max " .. cap .. ": the same unselected ones")
+            T.eq(cellsTail, "18 30 60", "max " .. cap .. ": selected last, in list order")
+            T.eq(eachTail, cellsTail)
+        end
+    end)
+end)
+
+T.test("highlight: atmo cells follow edits (a new undo state), not a drag in progress", function()
+    run(function()
+        local list = { atmo(10, 0), atmo(-10, 0) }
+        local History = MGE.History
+        local states = { {} }
+        MGE.History = { states = states, index = 1 }
+        local ok, err = pcall(function()
+            T.eq(table.concat(frame(list, "objects"), " "), "ghosted 10", "behind: not drawn")
+            list[2].props.pos = "30 0 0" -- moved by an edit: a new undo state
+            T.eq(table.concat(frame(list, "objects"), " "), "ghosted 10", "same state: the cells kept")
+            states[2] = {}
+            MGE.History.index = 2
+            T.eq(table.concat(frame(list, "objects"), " "), "ghosted 10 30", "new state: in its new cell")
+        end)
+        MGE.History = History
+        assert(ok, err)
+    end)
+end)

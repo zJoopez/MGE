@@ -253,6 +253,25 @@ local function onScreen(v, x, y, z, r)
 end
 Drawer.onScreen = onScreen
 
+---Whether a sphere is all on screen with room to spare (a sphere projects bigger toward the screen's edges), so
+---whatever it holds is too: a cell's shapes then skip their own test
+local function allOnScreen(v, x, y, z, r)
+    local e, f = v.eye, v.forward
+    local rx, ry, rz = x - e[1], y - e[2], z - e[3]
+    local depth = rx * f[1] + ry * f[2] + rz * f[3]
+    if depth <= r then return false end
+    if v ~= scaleView then
+        scaleView, viewScale = v, math.sqrt(v.m11 * v.m11 + v.m21 * v.m21) * 1.5
+    end
+    local right, up = v.right, v.up
+    local a = (rx * right[1] + ry * right[2] + rz * right[3]) / depth
+    local b = (rx * up[1] + ry * up[2] + rz * up[3]) / depth
+    local sx, sy = v.cx + v.m11 * a + v.m12 * b, v.cy + v.m21 * a + v.m22 * b
+    local sr = r / depth * viewScale * 1.5
+    return sx - sr >= 0 and sx + sr <= v.w and sy - sr >= 0 and sy + sr <= v.h
+end
+Drawer.allOnScreen = allOnScreen
+
 ---------------------------------------------------------------------------------------------------- drawing
 
 local lastColor, lastShade = nil, 1 -- set_color only when either changes
@@ -283,6 +302,32 @@ end
 function Drawer.shadeAt(factors, dist)
     local b = math.floor(Drawer.SHADE_BANDS * (1 - math.exp(-math.sqrt(dist) / Drawer.SHADE_SCALE)))
     return factors[math.min(b, Drawer.SHADE_BANDS - 1)]
+end
+
+local shadeLimits = { scale = nil, bands = nil }
+
+---Where each band starts, by squared distance (limits[b], b = 1..SHADE_BANDS - 1): shapes drawn near to far step
+---through them instead of a sqrt and an exp each (Drawer.shadeAt's bands)
+---@return { [integer]: number, bands: integer, scale: number }
+function Drawer.shadeLimits()
+    local scale, bands = Drawer.SHADE_SCALE, Drawer.SHADE_BANDS
+    if shadeLimits.scale ~= scale or shadeLimits.bands ~= bands then
+        shadeLimits = { scale = scale, bands = bands }
+        for b = 1, bands - 1 do shadeLimits[b] = (-scale * math.log(1 - b / bands)) ^ 2 end
+    end
+    return shadeLimits
+end
+
+---The band of squared distance dist, stepped from `band` (the last shape's: near ones come in order, so a step or two)
+---@param limits { [integer]: number, bands: integer } Drawer.shadeLimits'
+---@param band integer
+---@param dist number
+---@return integer
+function Drawer.shadeBand(limits, band, dist)
+    local last = limits.bands - 1
+    while band < last and dist >= limits[band + 1] do band = band + 1 end
+    while band > 0 and dist < limits[band] do band = band - 1 end
+    return band
 end
 
 local function drawItem(item, x, y, z, rot, k)
@@ -353,16 +398,12 @@ local function orderNearest(n, most)
     for k = 1, m do visible[first + k - 1] = boundary[k] end
 end
 
----draw3d: the nearest maxDraws on-screen shapes, solid near to far, see-through far to near. Cells go nearest
----first; once maxDraws are found, the farthest of them is a threshold past which cells and shapes are skipped (same
----result, less work)
----@param view table? Drawer.measureView's (nil: unordered, the first maxDraws)
----@param maxDraws integer? nil or 0: all
----@param shade number? Shade strength 0-1 (Drawer.SHADE_STRENGTH when on); nil or 0: off
----@return integer drawn
-function Drawer.draw(d, view, maxDraws, shade)
-    lastColor, lastShade = nil, 1 -- others drew in between
-    local cap = (maxDraws and maxDraws > 0) and maxDraws or math.huge
+---visible[1..n]: the nearest cap on-screen shapes, near to far by buckets. Cells go nearest first; once cap are
+---found, the farthest of them is a threshold past which cells and shapes are skipped (same result, less work). A
+---cell all on screen spares its shapes their own test
+---@return integer n
+local function collect(d, view, cap)
+    d.collected = (d.collected or 0) + 1
     local n = 0
     local e = view and view.eye
     local ex, ey, ez = 0, 0, 0
@@ -390,6 +431,7 @@ function Drawer.draw(d, view, maxDraws, shade)
             local dx, dy, dz = cp[1] - ex, cp[2] - ey, cp[3] - ez
             local near = math.sqrt(dx * dx + dy * dy + dz * dz) - cell.radius
             cell.near = near > 0 and near * near or 0 -- squared, as the shapes' dist
+            cell.inside = not view or allOnScreen(view, cp[1], cp[2], cp[3], cell.radius)
         end
     end
     for i = #cellOrder, m + 1, -1 do cellOrder[i] = nil end
@@ -398,13 +440,13 @@ function Drawer.draw(d, view, maxDraws, shade)
     for k = 1, m do
         local cell = cellOrder[k]
         if cell.near >= threshold then break end
-        local items = cell.items
+        local items, inside = cell.items, cell.inside
         for j = 1, #items do
             local item = items[j]
             local p = item.pos
             local dx, dy, dz = p[1] - ex, p[2] - ey, p[3] - ez
             local dist = dx * dx + dy * dy + dz * dz
-            if dist < threshold and onScreen(view, p[1], p[2], p[3], item.radius) then
+            if dist < threshold and (inside or onScreen(view, p[1], p[2], p[3], item.radius)) then
                 n = n + 1
                 visible[n] = item
                 item.at, item.atRot, item.dist = p, item.rot, dist
@@ -419,25 +461,79 @@ function Drawer.draw(d, view, maxDraws, shade)
     for i = #visible, n + 1, -1 do visible[i] = nil end
     if e then orderNearest(n, cap) end
     if n > cap then n = cap end
+    return n
+end
+
+-- The last frame's list, drawn again while the camera holds still (Toribash's turns): no culling or ordering. Not with
+-- props (they move); the view within a hair of the one it was made for (a still camera may jitter by rounding)
+local kept = { d = nil, n = 0, cap = 0, view = {} }
+local KEEP_EYE, KEEP_DIR, KEEP_MAP = 1e-4, 1e-6, 1e-3
+
+local function keepView(v) -- copied: a caller may change its view table in place
+    local k = kept.view
+    k.ex, k.ey, k.ez = v.eye[1], v.eye[2], v.eye[3]
+    k.fx, k.fy, k.fz = v.forward[1], v.forward[2], v.forward[3]
+    k.cx, k.cy, k.m11, k.m12, k.m21, k.m22, k.w, k.h = v.cx, v.cy, v.m11, v.m12, v.m21, v.m22, v.w, v.h
+end
+
+local function sameView(v)
+    local k, e, f, abs = kept.view, v.eye, v.forward, math.abs
+    return abs(e[1] - k.ex) <= KEEP_EYE and abs(e[2] - k.ey) <= KEEP_EYE and abs(e[3] - k.ez) <= KEEP_EYE
+        and abs(f[1] - k.fx) <= KEEP_DIR and abs(f[2] - k.fy) <= KEEP_DIR and abs(f[3] - k.fz) <= KEEP_DIR
+        and abs(v.cx - k.cx) <= KEEP_MAP and abs(v.cy - k.cy) <= KEEP_MAP and abs(v.m11 - k.m11) <= KEEP_MAP
+        and abs(v.m12 - k.m12) <= KEEP_MAP and abs(v.m21 - k.m21) <= KEEP_MAP and abs(v.m22 - k.m22) <= KEEP_MAP
+        and v.w == k.w and v.h == k.h
+end
+
+---draw3d: the nearest maxDraws on-screen shapes, solid near to far, see-through far to near
+---@param view table? Drawer.measureView's (nil: unordered, the first maxDraws)
+---@param maxDraws integer? nil or 0: all
+---@param shade number? Shade strength 0-1 (Drawer.SHADE_STRENGTH when on); nil or 0: off
+---@return integer drawn
+function Drawer.draw(d, view, maxDraws, shade)
+    lastColor, lastShade = nil, 1 -- others drew in between
+    local cap = (maxDraws and maxDraws > 0) and maxDraws or math.huge
+    local n
+    if view and kept.d == d and kept.cap == cap and sameView(view) then
+        n = kept.n
+    else
+        n = collect(d, view, cap)
+        if view and #d.moving == 0 then
+            kept.d, kept.cap, kept.n = d, cap, n
+            keepView(view)
+        else
+            kept.d = nil
+        end
+    end
     -- solid ones near to far: the nearest fill the depth first, so what they cover isn't shaded (less work for the
     -- graphics card); then see-through ones far to near: they write depth, drawn first they hid what's behind. Max
     -- draws, not the order, keeps the count under the game's limit
+    local e = view and view.eye
     local factors = e and shade and shade > 0 and Drawer.shadeFactors(shade) or nil
+    local limits, band, shadeBand = Drawer.shadeLimits(), 0, Drawer.shadeBand
     local seeThrough = false
     for i = 1, n do
         local item = visible[i]
         if item.color[4] < 1 then
             seeThrough = true
         else
-            local p = item.at
-            drawItem(item, p[1], p[2], p[3], item.atRot, factors and Drawer.shadeAt(factors, item.dist) or 1)
+            local p, k = item.at, 1
+            if factors then
+                band = shadeBand(limits, band, item.dist)
+                k = factors[band]
+            end
+            drawItem(item, p[1], p[2], p[3], item.atRot, k)
         end
     end
     for i = seeThrough and n or 0, 1, -1 do
         local item = visible[i]
         if item.color[4] < 1 then
-            local p = item.at
-            drawItem(item, p[1], p[2], p[3], item.atRot, factors and Drawer.shadeAt(factors, item.dist) or 1)
+            local p, k = item.at, 1
+            if factors then
+                band = shadeBand(limits, band, item.dist)
+                k = factors[band]
+            end
+            drawItem(item, p[1], p[2], p[3], item.atRot, k)
         end
     end
     d.drawn = n
@@ -447,6 +543,7 @@ end
 ---Drops the reused buffers' references to the last mod's shapes (a 5k atmo's, until the next draw filled them)
 function Drawer.release()
     visible, cellOrder, ordered, boundary, bucketOf = {}, {}, {}, {}, {}
+    kept.d = nil
 end
 
 NS.Drawer = Drawer

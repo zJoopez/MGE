@@ -157,8 +157,8 @@ local view = nil
 -- onScreen's screen-radius factor for the last view (a sqrt per shape was measurable at 5k shapes)
 local scaleView, viewScale = nil, 0.0
 
----Whether a ghost's bounding sphere can overlap the screen this frame (with a margin). True without a view
----@param g AtmoGhost
+---Whether a ghost's bounding sphere (or a cell's) can overlap the screen this frame (with a margin). True without a view
+---@param g { pos: number[], radius: number? }
 ---@return boolean
 local function onScreen(g)
     local v = view
@@ -276,20 +276,80 @@ local selG, selA, selGrow = {}, {}, {}
 local selN = 0
 
 -- Each atmo object's ghost, kept per undo state: every atmo change commits a new state (drags preview through
--- AtmoLayer.live without touching lines), so the per-object cache checks (~0.7 ms on 5k) run once per edit
-local ready = { list = nil, count = 0, state = nil, ghosts = {} }
+-- AtmoLayer.live without touching lines), so the per-object cache checks (~0.7 ms on 5k) run once per edit. With them,
+-- the ghosts binned by x / y cell (Atmo Play's drawer's): off-screen cells are skipped whole
+local ready = { list = nil, count = 0, state = nil, ghosts = {}, cells = {} }
+local CELL = 16
+
+---@class AtmoGhostCell
+---@field indices integer[] list indices of its ghosts
+---@field pos number[] a sphere round its ghosts
+---@field radius number
+
+---@param ghosts (AtmoGhost|false)[]
+---@return AtmoGhostCell[]
+local function cellsOf(ghosts)
+    local byKey, cells = {}, {}
+    for i, g in ipairs(ghosts) do
+        if g then
+            local p, r = g.pos, g.radius or 0
+            local key = math.floor(p[1] / CELL) .. " " .. math.floor(p[2] / CELL)
+            local cell = byKey[key]
+            if not cell then
+                cell = { indices = {}, lo = { math.huge, math.huge, math.huge }, hi = { -math.huge, -math.huge, -math.huge } }
+                byKey[key] = cell
+                cells[#cells + 1] = cell
+            end
+            cell.indices[#cell.indices + 1] = i
+            for k = 1, 3 do
+                if p[k] - r < cell.lo[k] then cell.lo[k] = p[k] - r end
+                if p[k] + r > cell.hi[k] then cell.hi[k] = p[k] + r end
+            end
+        end
+    end
+    for _, cell in ipairs(cells) do
+        local lo, hi = cell.lo, cell.hi
+        cell.pos = { (lo[1] + hi[1]) / 2, (lo[2] + hi[2]) / 2, (lo[3] + hi[3]) / 2 }
+        cell.radius = math.sqrt((hi[1] - lo[1]) ^ 2 + (hi[2] - lo[2]) ^ 2 + (hi[3] - lo[3]) ^ 2) / 2
+    end
+    return cells
+end
 
 ---@param list FileParserEnvObj[]
 ---@return (AtmoGhost|false)[] ghosts by list index, false without a pos line
+---@return AtmoGhostCell[] cells
 local function readyGhosts(list)
     local History = MGE.History
     local state = History and History.states and History.states[History.index]
-    if state and ready.list == list and ready.count == #list and ready.state == state then return ready.ghosts end
+    if state and ready.list == list and ready.count == #list and ready.state == state then
+        return ready.ghosts, ready.cells
+    end
     local AtmoLayer = MGE.AtmoLayer
     local ghosts = {}
     for i, obj in ipairs(list) do ghosts[i] = AtmoLayer.ghost(obj) or false end
-    ready.list, ready.count, ready.state, ready.ghosts = list, #list, state, ghosts
-    return ghosts
+    ready.list, ready.count, ready.state, ready.ghosts, ready.cells = list, #list, state, ghosts, cellsOf(ghosts)
+    return ghosts, ready.cells
+end
+
+---Whether a sphere is all on screen with room to spare (a sphere projects bigger toward the screen's edges), so a
+---cell's ghosts skip their own test
+---@param c { pos: number[], radius: number }
+---@return boolean
+local function allOnScreen(c)
+    local v = view
+    if not v then return true end
+    local e, f = v.eye, v.forward
+    local rx, ry, rz = c.pos[1] - e[1], c.pos[2] - e[2], c.pos[3] - e[3]
+    local depth = rx * f[1] + ry * f[2] + rz * f[3]
+    if depth <= c.radius then return false end
+    if v ~= scaleView then
+        scaleView, viewScale = v, math.sqrt(v.m11 * v.m11 + v.m21 * v.m21) * 1.5
+    end
+    local a = (rx * v.right[1] + ry * v.right[2] + rz * v.right[3]) / depth
+    local b = (rx * v.up[1] + ry * v.up[2] + rz * v.up[3]) / depth
+    local x, y = v.cx + v.m11 * a + v.m12 * b, v.cy + v.m21 * a + v.m22 * b
+    local sr = c.radius / depth * viewScale * 1.5
+    return x - sr >= 0 and x + sr <= WIN_W and y - sr >= 0 and y + sr <= WIN_H
 end
 
 ---Collects ghosts that can show: selected ones into sel (up to `most`), the rest under the cutoff into vis
@@ -299,35 +359,76 @@ end
 local function collectAtmo(full, plain, most)
     local AtmoLayer = MGE.AtmoLayer
     local list = ModData.parsed.atmo or {}
-    local ghosts = readyGhosts(list)
-    -- props moved in a fight (playable mods) are drawn where they are now
+    local ghosts, cells = readyGhosts(list)
+    -- props moved in a fight (playable mods) are drawn where they are now, not in their cells
     local moved = MGE.Playable and MGE.Playable.moving() and MGE.Playable.movedGhost -- none: a call per object saved
     visN, selN = 0, 0
-    if not full then
+    local selecting = full and not plain -- F1's play view draws the selection as the rest
+    local grow = selecting and GROW or 0 -- F1's play view: as in game
+    local faintColor, faintAlpha = AtmoLayer.color, AtmoLayer.alpha
+    if selecting then -- selected ones first, in list order, where a drag has them
+        local live = AtmoLayer.live -- a gizmo drag in progress
+        for i, atmoObj in ipairs(list) do
+            if selN >= most then return end -- selected ones fill every draw
+            local g = atmoObj.selected and ghosts[i] or nil
+            if g and moved then g = moved(i, g) end
+            if g and live then g = AtmoLayer.liveGhost(g, live, atmoObj) end
+            if g and onScreen(g) then
+                selN = selN + 1
+                selG[selN], selA[selN], selGrow[selN] = g, math.max(colorOf(atmoObj)[4], SELECTED_ALPHA), grow
+            end
+        end
+    end
+    ---An unselected ghost that's near enough and on screen (unless its cell is all on screen)
+    local function take(i, g, inside)
+        local atmoObj = list[i]
+        if selecting and atmoObj.selected then return end
+        if not (nearEnough(g) and (inside or onScreen(g))) then return end
+        if full then
+            local c = colorOf(atmoObj)
+            addVisible(g, c, c[4], grow)
+        else
+            addVisible(g, faintColor, faintAlpha)
+        end
+    end
+    if moved or not view then
         for i in ipairs(list) do
             local g = ghosts[i] or nil
             if g and moved then g = moved(i, g) end
-            if g and nearEnough(g) and onScreen(g) then addVisible(g, AtmoLayer.color, AtmoLayer.alpha) end
+            if g then take(i, g, false) end
         end
         return
     end
-    local live = AtmoLayer.live -- a gizmo drag in progress
-    local grow = not plain and GROW or 0 -- F1's play view: as in game
-    for i, atmoObj in ipairs(list) do
-        if selN >= most then break end -- selected ones fill every draw
-        local g = ghosts[i] or nil
-        if g and moved then g = moved(i, g) end
-        local selected = atmoObj.selected and not plain
-        if g and live and selected then g = AtmoLayer.liveGhost(g, live, atmoObj) end
-        if g then
-            if selected then
-                if onScreen(g) then
-                    selN = selN + 1
-                    selG[selN], selA[selN], selGrow[selN] = g, math.max(colorOf(atmoObj)[4], SELECTED_ALPHA), grow
+    -- by cell: off-screen and too far ones skipped whole. Inline (a call per ghost was a third of it)
+    local e = view.eye
+    local ex, ey, ez, cut = e[1], e[2], e[3], visCut
+    for _, cell in ipairs(cells) do
+        local p = cell.pos
+        local dx, dy, dz = p[1] - ex, p[2] - ey, p[3] - ez
+        local near = math.sqrt(dx * dx + dy * dy + dz * dz) - cell.radius
+        if (near <= 0 or near * near < cut) and onScreen(cell) then
+            local inside = allOnScreen(cell)
+            local indices = cell.indices
+            for k = 1, #indices do
+                local i = indices[k]
+                local atmoObj = list[i]
+                if not (selecting and atmoObj.selected) then
+                    local g = ghosts[i] --[[@as AtmoGhost]] -- cells hold only ghosts
+                    local q = g.pos
+                    local gx, gy, gz = q[1] - ex, q[2] - ey, q[3] - ez
+                    local dist = gx * gx + gy * gy + gz * gz
+                    if dist < cut and (inside or onScreen(g)) then
+                        local n = visN + 1
+                        visN = n
+                        visG[n], visOrder[n], visDist[n] = g, n, dist
+                        if full then
+                            local c = colorByLine[atmoObj.props.color or "1 1 1 1"] or colorOf(atmoObj)
+                            visC[n], visA[n], visGrow[n] = c, c[4], grow
+                        else
+                            visC[n], visA[n], visGrow[n] = faintColor, faintAlpha, 0
+                        end
+                    end
                 end
-            elseif nearEnough(g) and onScreen(g) then
-                local c = colorOf(atmoObj)
-                addVisible(g, c, c[4], grow)
             end
         end
     end
@@ -391,19 +492,30 @@ local function drawAtmo(full, plain)
     -- highlight color)
     local Drawer = MGE.AtmoPlay.Drawer
     local factors = view and MGE.AtmoLayer.shade and Drawer.shadeFactors(Drawer.SHADE_STRENGTH) or nil
+    local limits, band, shadeBand = Drawer.shadeLimits(), 0, Drawer.shadeBand -- near to far: a step from the last
     local seeThrough = false
     for k = 1, n do
         local i = visOrder[k]
         if full and visA[i] < 1 then
             seeThrough = true
         else
-            draw(visG[i], visC[i], visA[i], visGrow[i], factors and Drawer.shadeAt(factors, visDist[i]) or 1)
+            local shade = 1
+            if factors then
+                band = shadeBand(limits, band, visDist[i])
+                shade = factors[band]
+            end
+            draw(visG[i], visC[i], visA[i], visGrow[i], shade)
         end
     end
     for k = seeThrough and n or 0, 1, -1 do
         local i = visOrder[k]
         if visA[i] < 1 then
-            draw(visG[i], visC[i], visA[i], visGrow[i], factors and Drawer.shadeAt(factors, visDist[i]) or 1)
+            local shade = 1
+            if factors then
+                band = shadeBand(limits, band, visDist[i])
+                shade = factors[band]
+            end
+            draw(visG[i], visC[i], visA[i], visGrow[i], shade)
         end
     end
     local color = Highlight.color -- selected last: see-through, they'd hide what's behind

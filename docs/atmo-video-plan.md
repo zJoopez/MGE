@@ -112,7 +112,10 @@ full color 640 MB, 256 colors 222, 64 colors 140. Bad Apple (3:39, 256x192 gray,
   a mod switch; saving keeps them). Drawn on the Atmo list and with F1; the other lists draw no screens and
   load nothing. Same seen test, occluders rebuilt per undo step. The preview box is 0.06 thicker in front of
   MGE's own box and 0.01 narrower a side (`FRONT`, `INSET`: faces in one plane z-fought).
-- **Save keeps the video** (`Video.save`, 2026-11-30; offline-tested, not run in game). Layout: video blocks
+- **Save keeps the video** (`Video.save`, 2026-11-30). In game 2026-12-01: `modmaker/dust3.tbm` 1,548,954,426
+  bytes after saves: 926 KB of pad (the first save's lines), ba3 + rr3 untouched and playable, the 38,607 lines
+  after them; Ctrl+S ~75-140 ms in MGE's key_down (mostly serializing the mod, by offline estimate) plus ~50 ms
+  reload. Not tried in game: a reconverted video's append. Layout: video blocks
   first, the mod's own lines last. The usual Save rewrites those lines in place (`r+b`; probe in game: opening a
   loaded mod `r+b`, rewriting its start, the bytes after untouched, appending at the end all worked; scripts
   can't rename or delete, and a file can't be copied onto itself). Shorter lines: the rest becomes

@@ -196,6 +196,24 @@ go before the atmo (docs/atmo-video-plan.md). Per-frame engine reads cached (use
 shapes, 4 videos): the shader light once a second and after a graphics reload; draw2d skips get_world_state for
 draw-only mods.
 
+Frame costs (2026-12-01, dust3: 3,202 boxes, 1,777 rotations, 15 colors; Lua offline): in game
+(`tools/draw_cost_probe.lua`, 1000 calls a frame) `draw_box_m` ~1.09 us a call (~3.5 ms at 3.2k), `set_color`
+~0.18 us before a draw (0.04 alone): its ~1.5k a frame (colors mix near to far) ~0.27 ms, not worth grouping by
+color. Merging boxes: none share a face (rotations differ); tiny shapes: 13 under 1 px zoomed out. Max draws
+stays the big lever. Lua savings, same draws and colors:
+- A cell all on screen (its sphere, with room to spare) spares its shapes their own test.
+- Atmo Play redraws the last list while the camera holds still (within 1e-4 of the eye, 1e-6 of the direction)
+  and no props move: no culling or ordering (`Drawer.draw`, kept per drawer and max draws).
+- Shade's band stepped from the last shape's (`Drawer.shadeBand`; near to far order) instead of a sqrt and an
+  exp each: ~0.4 ms at 3.2k.
+- MGE culls by the same x / y cells (built with its ghosts per undo state); selected ones first in list order;
+  the per-object pass stays for props moving in a fight. Per-ghost calls inlined.
+
+Atmo Play, zoomed out / eye height at 5000 draws: moving 2.54 → 1.67 / 1.22 → 1.09 ms, still 2.60 → 0.70 /
+1.22 → 0.26. MGE Atmo list zoomed out 3.02 → 1.95, Objects list 2.69 → 1.60, eye height 1.88 → 1.49. In game
+(`tools/frame_timing.lua`, views not the same): MGE zoomed out `draw3d:mge` 7.6-8.7 ms, was 8.7-10.6; both tested
+by the user, nothing amiss.
+
 `min_level` / `max_level` (honoured by the game; checked in game with mge_tests/atmo_levels.tbm and "MGE - test
 levels.atmo"): as the game, shapes outside the graphics level (`Drawer.graphicsLevel`, the menu's formula) are
 dropped when the mod loads, no per-frame check; a fight start at another level reloads the mod. MGE draws every

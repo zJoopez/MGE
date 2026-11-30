@@ -299,3 +299,135 @@ env_obj plain
     local alone = Drawer.split(T.lines("env_obj prop\n   shape box\n   pos 0 0 1\n   rcolor 1 0 0 1\n   flag 0"))
     T.eq(alone.game, 1, "without props given: rcolor stays the game's")
 end)
+
+---A grid of boxes over several cells, a view at eye and looking at target (1920 x 1080, 940 pixels a unit at depth 1)
+local function gridAndView()
+    local lines = {}
+    for i = 0, 19 do
+        for j = 0, 19 do
+            lines[#lines + 1] = "env_obj g" .. i .. "_" .. j
+            lines[#lines + 1] = string.format("   pos %d %d %d", i * 5 - 40, j * 5 - 40, (i + j) % 3)
+            lines[#lines + 1] = "   sides 1 2 1"
+        end
+    end
+    local function view(eye, target)
+        local f = { target[1] - eye[1], target[2] - eye[2], target[3] - eye[3] }
+        local l = math.sqrt(f[1] ^ 2 + f[2] ^ 2 + f[3] ^ 2)
+        f = { f[1] / l, f[2] / l, f[3] / l }
+        local rl = math.sqrt(f[2] ^ 2 + f[1] ^ 2)
+        local r = { f[2] / rl, -f[1] / rl, 0 }
+        local u = { r[2] * f[3] - r[3] * f[2], r[3] * f[1] - r[1] * f[3], r[1] * f[2] - r[2] * f[1] }
+        return { eye = eye, forward = f, right = r, up = u, cx = 960, cy = 540, m11 = 940, m12 = 0, m21 = 0,
+            m22 = -940, w = 1920, h = 1080 }
+    end
+    return Drawer.new(Drawer.split(lines)), view
+end
+
+T.test("drawer: a cell all on screen draws all its shapes untested; the drawn are those each shape's test passes", function()
+    local d, view = gridAndView()
+    local saved = { set_color, draw_box_m }
+    local drawn = {}
+    set_color = function() end
+    draw_box_m = function(x, y, z) drawn[#drawn + 1] = x .. " " .. y .. " " .. z end
+    local ok, err = pcall(function()
+        for _, spot in ipairs({ { { 0, -160, 120 }, { 0, 0, 0 } }, { { -60, -60, 3 }, { 0, 0, 0 } },
+            { { 0, 0, 2 }, { 10, 3, 2 } }, { { 100, 0, 30 }, { -20, 10, 0 } } }) do
+            local v = view(spot[1], spot[2])
+            local want = {}
+            for _, cell in ipairs(d.cellList) do
+                for _, item in ipairs(cell.items) do
+                    local p = item.pos
+                    if Drawer.onScreen(v, p[1], p[2], p[3], item.radius) then want[#want + 1] = p[1] .. " " .. p[2] .. " " .. p[3] end
+                end
+            end
+            drawn = {}
+            Drawer.draw(d, v)
+            table.sort(want)
+            table.sort(drawn)
+            T.eq(table.concat(drawn, ","), table.concat(want, ","), "from " .. table.concat(spot[1], " "))
+        end
+        local inside = 0
+        local far = view({ 0, -160, 120 }, { 0, 0, 0 })
+        for _, cell in ipairs(d.cellList) do
+            if Drawer.allOnScreen(far, cell.pos[1], cell.pos[2], cell.pos[3], cell.radius) then inside = inside + 1 end
+        end
+        T.ok(inside > 0, "zoomed out: some cells all on screen")
+        T.ok(not Drawer.allOnScreen(far, 0, 0, 0, 1000), "bigger than the screen: not all on it")
+        T.ok(not Drawer.allOnScreen(far, 0, -160, 120, 1), "around the eye: not all on it")
+    end)
+    set_color, draw_box_m = saved[1], saved[2]
+    assert(ok, err)
+end)
+
+T.test("drawer: a still camera draws the last list again without culling; it culls again when anything changes", function()
+    local d, view = gridAndView()
+    local saved = { set_color, draw_box_m }
+    local drawn = {}
+    set_color = function() end
+    draw_box_m = function(x, y, z) drawn[#drawn + 1] = x .. " " .. y .. " " .. z end
+    local ok, err = pcall(function()
+        local function frame(v, cap)
+            drawn = {}
+            local before = d.collected or 0
+            local n = Drawer.draw(d, v, cap)
+            return (d.collected or 0) - before, table.concat(drawn, ","), n
+        end
+        local spot = { { -60, -60, 3 }, { 0, 0, 0 } }
+        local culled, first = frame(view(spot[1], spot[2]), 50)
+        T.eq(culled, 1)
+        local again, same = frame(view(spot[1], spot[2]), 50) -- a new table, the same view
+        T.eq(again, 0, "still: not culled again")
+        T.eq(same, first, "the same shapes in the same order")
+        T.eq(frame(view({ -60 + 5e-5, -60, 3 }, spot[2]), 50), 0, "a rounding jitter: still")
+        T.eq(frame(view({ -59.9, -60, 3 }, spot[2]), 50), 1, "moved: culled")
+        T.eq(frame(view({ -59.9, -60, 3 }, spot[2]), 20), 1, "another max draws: culled")
+        local v = view({ -59.9, -60, 3 }, spot[2])
+        T.eq(frame(v, 20), 0)
+        v.eye[1], v.forward[2] = 10, 0.5 -- the same table changed in place
+        T.eq(frame(v, 20), 1, "a view changed in place: culled")
+        T.eq(frame(nil, 20), 1, "no view: always culled")
+        T.eq(frame(nil, 20), 1)
+        local other = gridAndView()
+        Drawer.draw(other, v, 20)
+        T.eq(frame(v, 20), 1, "another drawer drew in between: culled")
+        -- props move: culled every frame
+        local split = Drawer.split(T.lines("env_obj a\n   shape box\n   pos 5 0 0\nenv_obj p\n   shape box\n   pos 6 0 0"))
+        local prop = { pos = { 6, 0, 0 }, rot = split.items[2].rot }
+        local withProp = Drawer.new(split, { [2] = prop })
+        local still = view({ 0, 0, 0.5 }, { 1, 0, 0.5 })
+        Drawer.draw(withProp, still)
+        local before = withProp.collected
+        Drawer.draw(withProp, still)
+        T.eq(withProp.collected - before, 1, "with props: culled every frame")
+        Drawer.release()
+        T.eq(frame(view(spot[1], spot[2]), 50), 1, "after release: culled")
+    end)
+    set_color, draw_box_m = saved[1], saved[2]
+    assert(ok, err)
+end)
+
+T.test("drawer: shade bands stepped from the last shape's match the formula's, in any order", function()
+    local factors = Drawer.shadeFactors(Drawer.SHADE_STRENGTH)
+    local limits = Drawer.shadeLimits()
+    T.eq(#limits, Drawer.SHADE_BANDS - 1)
+    local dists = {}
+    for i = 1, 3000 do dists[i] = (i * 0.07) ^ 2 end -- out to 210 units: past the last band
+    local function check(order, label)
+        local band, ok = 0, true
+        for _, dist in ipairs(order) do
+            band = Drawer.shadeBand(limits, band, dist)
+            if factors[band] ~= Drawer.shadeAt(factors, dist) then ok = false end
+        end
+        T.ok(ok, label)
+    end
+    check(dists, "near to far")
+    local reversed = {}
+    for i = #dists, 1, -1 do reversed[#reversed + 1] = dists[i] end
+    check(reversed, "far to near")
+    local seed, shuffled = 7, {}
+    for i = 1, 500 do
+        seed = (seed * 1103515245 + 12345) % 2147483648
+        shuffled[i] = dists[seed % #dists + 1]
+    end
+    check(shuffled, "jumping about")
+end)
