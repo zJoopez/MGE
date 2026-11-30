@@ -164,7 +164,7 @@ env_obj solidNear
     assert(ok, err)
 end)
 
-T.test("drawer: depth darkens shapes by distance in bands; off, or without a view, colors as set", function()
+T.test("drawer: shade darkens shapes by distance in bands; off, or without a view, colors as set", function()
     local split = Drawer.split(T.lines([[
 env_obj near
    shape box
@@ -186,23 +186,23 @@ env_obj mid
     set_color = function(r, g, b, a) colors[#colors + 1] = { r, g, b, a } end
     draw_box_m = function(x) colors[#colors].x = colors[#colors].x or x end
     local ok, err = pcall(function()
-        Drawer.draw(d, view, 2, nil, Drawer.DEPTH)
+        Drawer.draw(d, view, 2, nil, Drawer.SHADE_STRENGTH)
         T.eq(#colors, 3, "a set_color per band (three bands here)")
-        T.near(colors[1][1], 1 - Drawer.DEPTH, 1e-9, "the far one: full strength")
-        T.near(colors[1][2], 0.5 * (1 - Drawer.DEPTH), 1e-9, "every channel")
+        T.near(colors[1][1], 1 - Drawer.SHADE_STRENGTH, 1e-9, "the far one: full strength")
+        T.near(colors[1][2], 0.5 * (1 - Drawer.SHADE_STRENGTH), 1e-9, "every channel")
         T.eq(colors[1][4], 0.8, "alpha kept")
         local factors = {}
-        for b = 0, Drawer.SHADE_BANDS - 1 do factors[b] = 1 - Drawer.DEPTH * b / (Drawer.SHADE_BANDS - 1) end
+        for b = 0, Drawer.SHADE_BANDS - 1 do factors[b] = 1 - Drawer.SHADE_STRENGTH * b / (Drawer.SHADE_BANDS - 1) end
         T.near(colors[2][1], Drawer.shadeAt(factors, 400), 1e-9, "20 away")
-        local off = (1 - colors[2][1]) / Drawer.DEPTH
+        local off = (1 - colors[2][1]) / Drawer.SHADE_STRENGTH
         T.ok(off >= 0.55 and off <= 0.7, "20 away: ~63% of the strength off (banded)")
-        T.ok(1 - colors[3][1] < 0.1 * Drawer.DEPTH, "1 away: about as set")
+        T.ok(1 - colors[3][1] < 0.1 * Drawer.SHADE_STRENGTH, "1 away: about as set")
         colors = {}
         Drawer.draw(d, view, 2, nil, 0)
         T.eq(#colors, 1, "off: one color, set once")
         T.eq(colors[1][1] .. " " .. colors[1][2], "1 0.5", "as set")
         colors = {}
-        Drawer.draw(d, nil, 2, nil, Drawer.DEPTH)
+        Drawer.draw(d, nil, 2, nil, Drawer.SHADE_STRENGTH)
         T.eq(colors[1][1], 1, "no view: no distances, as set")
     end)
     set_color, draw_box_m = saved[1], saved[2]

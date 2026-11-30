@@ -143,7 +143,8 @@ loadModule("utils/atmo_layer.lua") -- after history
 loadModule("utils/atmo.lua")
 -- Atmo Play's modules in MGE's own namespace, so a running Atmo Play keeps its own
 MGE.AtmoPlay = { scriptPath = MGE.scriptPath .. "../atmoplay/" }
-for _, module in ipairs({ "mat3.lua", "format.lua", "colliders.lua", "pool.lua", "driver.lua", "flight.lua", "dynamics.lua", "video.lua" }) do
+-- (drawer.lua: Shade's formula, shared with highlight.lua)
+for _, module in ipairs({ "mat3.lua", "format.lua", "colliders.lua", "pool.lua", "driver.lua", "flight.lua", "dynamics.lua", "drawer.lua", "video.lua" }) do
     ATMOPLAY_LOADING = MGE.AtmoPlay
     local ok, err = pcall(dofile, MGE.AtmoPlay.scriptPath .. module)
     ATMOPLAY_LOADING = nil

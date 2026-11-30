@@ -14,6 +14,7 @@ add_hook = function(event, _, fn) if event == "draw3d" then draw3d = fn end end
 package.loaded["toriui.uielement3d"] = package.loaded["toriui.uielement3d"] or true
 Utils3D = Utils3D or { MatrixToMatrixTB = function(m) return m end }
 dofile(MGE.scriptPath .. "utils/highlight.lua")
+local Highlight = MGE.Highlight -- restore() puts the suite's back
 add_hook = saved.add_hook
 
 -- camera at 0 0 0 looking down +x, 1000 x 1000 screen
@@ -25,9 +26,9 @@ local function atmo(x, y, selected, color)
         props = { pos = x .. " " .. y .. " 0", shape = "box", sides = "1 1 1", color = color } }
 end
 
----Runs one draw3d on the given list tab; returns the draws in order ("video" or a box's x)
+---Runs one draw3d on the given list tab; returns the draws in order ("video" or a box's x), and each draw's color
 local function frame(list, tab, maxDraws)
-    local drawn = {}
+    local drawn, colors, color = {}, {}, nil
     ModData.parsed = { atmo = list, env_obj = {}, env_obj_joint = {}, ignores = {}, trailer = {} }
     AtmoLayer.maxDraws = maxDraws or 1000
     MGE.Main = { window = { displayed = true }, listTab = tab,
@@ -36,13 +37,17 @@ local function frame(list, tab, maxDraws)
     MGE.Video = { draw = function() drawn[#drawn + 1] = "video" end }
     MGE.isPlacing = function() return true end -- no prop ghosts
     WIN_W, WIN_H = 1000, 1000
-    set_color = function() end
-    draw_box_m = function(x) drawn[#drawn + 1] = x end
+    set_color = function(r, g, b, a) color = { r, g, b, a } end
+    draw_box_m = function(x)
+        drawn[#drawn + 1] = x
+        colors[#drawn] = color
+    end
     draw3d()
-    return drawn
+    return drawn, colors
 end
 
 local function restore()
+    AtmoLayer.shade = false
     MGE.Highlight, MGE.Main, MGE.WorldSelect, MGE.Video = saved.Highlight, saved.Main, saved.WorldSelect, saved.Video
     MGE.isPlacing, ModData.parsed, AtmoLayer.maxDraws = saved.isPlacing, saved.parsed, saved.maxDraws
     set_color, draw_box_m, WIN_W, WIN_H, Utils3D = saved.set_color, saved.draw_box_m, saved.WIN_W, saved.WIN_H, saved.Utils3D
@@ -67,6 +72,23 @@ T.test("highlight: Atmo list: selected ones drawn after the rest, still culled",
     run(function()
         local list = { atmo(5, 0, true), atmo(20, 0), atmo(-20, 0, true), atmo(40, 0), atmo(10, 0) }
         T.eq(table.concat(frame(list, "atmo"), " "), "video 40 20 10 5", "unselected far to near, selected last")
+    end)
+end)
+
+T.test("highlight: Shade fades the atmo by distance (Atmo Play's formula); selected keep the plain highlight", function()
+    run(function()
+        local list = { atmo(2, 0, nil, "1 1 1 1"), atmo(80, 0, nil, "1 1 1 1"), atmo(40, 0, true, "1 1 1 1") }
+        local drawn, colors = frame(list, "atmo")
+        T.eq(table.concat(drawn, " "), "video 80 2 40", "order as without")
+        T.eq(colors[2][1], 1, "off: as set")
+        AtmoLayer.shade = true
+        drawn, colors = frame(list, "atmo")
+        local Drawer = MGE.AtmoPlay.Drawer
+        local factors = Drawer.shadeFactors(Drawer.SHADE_STRENGTH)
+        T.near(colors[2][1], Drawer.shadeAt(factors, 80 * 80), 1e-9, "the far one faded")
+        T.ok(colors[2][1] < colors[3][1] and colors[3][1] > 0.98, "the near one about as set")
+        T.eq(colors[4][1] .. " " .. colors[4][3], Highlight.color[1] .. " " .. Highlight.color[3], "selected: plain")
+        T.eq(colors[2][4], 1, "alpha kept")
     end)
 end)
 

@@ -65,7 +65,7 @@ object keeps its collider while it's still wanted (fewer `set_obj_*` and EOBJ li
 frame on dust2 (5,501 colliders, 208 pool objects); grid build 9 ms, colliders ~120 ms per mod switch.
 
 `unload` isn't an end: the game fires it when it loads its own scripts (menu, replay save). Atmo Play stops
-only on Quit or a new `/ls`. Its window (`atmoplay/ui.lua`): Detail, Ghosts, Distant (Far props), Max draws, Depth, Video, Quit; an
+only on Quit or a new `/ls`. Its window (`atmoplay/ui.lua`): Detail, Ghosts, Distant (Far props), Max draws, Shade, Video, Quit; an
 "AP" launcher while hidden; settings in `atmoplay.cfg`. Dev builds only (`atmoplay/debuglog.lua` present,
 left out of the zips): `/atmoplay status|reload|time|log|...`.
 
@@ -191,8 +191,8 @@ last, shrunk `GHOST_SHRINK` so the prop shows through.
 stop by cells, colors set only on change. Drawn far to near: see-through shapes write depth, so drawn first
 they hid what's behind (max draws, not the order, keeps under the game's limit). MGE's faint ghost lists draw near
 to far (else a thousand stack into fog), its Atmo list selected ones last.
-**Depth** (user, 2026-11-30; Atmo Play setting, off by default): the game shades a face by its facing only, so one
-color's faces at different depths merge. Shapes darken by 0.2 x (1 - e^(-d / 20)) with Depth on (0.35 / 0.6 made
+**Shade** (user, 2026-11-30; Atmo Play and MGE setting, off by default): the game shades a face by its facing only, so one
+color's faces at different depths merge. Shapes darken by 0.2 x (1 - e^(-d / 20)) with Shade on (0.35 / 0.6 made
 maps look dark; user: a small fade already tells colors apart, on / off is enough), in 16
 bands (set_color +2%, ~0.2 ms a frame at 1000 draws offline on dust2-5k). Screens and prop ghosts aren't shaded.
 

@@ -361,14 +361,14 @@ local function drawAtmo(full, plain)
     -- one function call per shape (up to Max draws a frame): the rotation kept on the ghost (AtmoLayer.ghost's
     -- are rebuilt when their lines change; liveGhost's and moved props' copies are new or set it), set_color
     -- only on change (thousands of shapes mostly share a color)
-    local lastC, lastA = nil, nil
+    local lastC, lastA, lastK = nil, nil, 1
     local setColorNow, box, sphere, capsule = set_color, draw_box_m, draw_sphere_m, draw_capsule_m
-    local function draw(g, c, alpha, grow)
+    local function draw(g, c, alpha, grow, k)
         local shape = g.shape
         if shape == "box" and alpha <= 0 then return end -- drawBox draws no fill at 0
-        if c ~= lastC or alpha ~= lastA then
-            setColorNow(c[1], c[2], c[3], alpha)
-            lastC, lastA = c, alpha
+        if c ~= lastC or alpha ~= lastA or k ~= lastK then
+            setColorNow(c[1] * k, c[2] * k, c[3] * k, alpha)
+            lastC, lastA, lastK = c, alpha, k
         end
         local rot = g.rotTB
         if not rot then
@@ -389,12 +389,15 @@ local function drawAtmo(full, plain)
     -- near ones hide the rest, else a thousand stack into fog
     local from, to, step = n, 1, -1
     if not full then from, to, step = 1, n, 1 end
+    -- Settings > Shade: fading by distance, Atmo Play's formula (selected ones keep the plain highlight color)
+    local Drawer = MGE.AtmoPlay and MGE.AtmoPlay.Drawer
+    local factors = view and MGE.AtmoLayer.shade and Drawer and Drawer.shadeFactors(Drawer.SHADE_STRENGTH) or nil
     for k = from, to, step do
         local i = visOrder[k]
-        draw(visG[i], visC[i], visA[i], visGrow[i])
+        draw(visG[i], visC[i], visA[i], visGrow[i], factors and Drawer.shadeAt(factors, visDist[i]) or 1)
     end
     local color = Highlight.color -- selected last: see-through, they'd hide what's behind
-    for k = 1, math.min(selN, most) do draw(selG[k], color, selA[k], selGrow[k]) end
+    for k = 1, math.min(selN, most) do draw(selG[k], color, selA[k], selGrow[k], 1) end
     visN, selN = 0, 0
 end
 

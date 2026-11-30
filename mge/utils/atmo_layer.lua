@@ -16,6 +16,8 @@ local AtmoLayer = {
     -- most atmo shapes drawn a frame, the nearest (Settings > Max draws): the game caps shapes a frame
     maxDraws = 1000,
     DRAW_CHOICES = { 5000, 1000, 512 }, -- 512: safe on every graphics setting
+    -- Settings > Shade: atmo shapes fade slightly with distance (Atmo Play's Drawer.shadeAt), selected ones not
+    shade = false,
     MAX_GENERATE = 5000, -- most pieces one Generate adds to the atmo (no more could be drawn)
     -- the objects' alpha while the Atmo list shows, so the atmo stands out
     seeThroughAlpha = 0.15,

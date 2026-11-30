@@ -59,7 +59,7 @@ local ROW_H = Widgets.ROW_H
 local ROW_GAP = px(4)
 local SETTING_H = ROW_H + ROW_GAP
 local SECTION_H = px(26) -- section heading
-local CHOICE_ROWS = 7 -- UI size, Camera follow, Max draws, Snap, Detail, Ghosts, Distant
+local CHOICE_ROWS = 8 -- UI size, Camera follow, Max draws, Shade, Snap, Detail, Ghosts, Distant
 local SHORTCUTS_H = SECTION_H + px(4)
 local CLOSE_H = Widgets.ROW_H
 local LABEL_W = px(150)
@@ -253,6 +253,8 @@ do
     for i, n in ipairs(AtmoLayer.DRAW_CHOICES) do choices[i] = { label = tostring(n), value = n } end
     addChoiceRow("Max atmos", "Lower graphics settings game can draw more", choices,
         function() return AtmoLayer.maxDraws end, function(n) AtmoLayer.maxDraws = n end)
+    addChoiceRow("Shade", "Atmo fades slightly with distance,\nso walls of one color stay apart.", ON_OFF,
+        function() return AtmoLayer.shade end, function(v) AtmoLayer.shade = v end)
 end
 
 addNumberSection("Snapping", SNAP_STEPS, SNAP_INFO)

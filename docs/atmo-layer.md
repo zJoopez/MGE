@@ -18,7 +18,9 @@ its history is in git). User-facing description: README, "Atmo".
   one undo step. Objects entering the atmo get colors limited to 0–2.
 - **Drawing:** on the Atmo list atmo objects in their own color, the mod's objects see-through (alpha set live
   to `AtmoLayer.seeThroughAlpha`, put back on leaving, quitting and after reloads). On Objects they're ghosts.
-  The nearest `AtmoLayer.maxDraws` (Settings > Max draws) are drawn; Generate adds at most `MAX_GENERATE`.
+  The nearest `AtmoLayer.maxDraws` (Settings > Max atmos) are drawn; Generate adds at most `MAX_GENERATE`.
+  `AtmoLayer.shade` (Settings > Shade, config `atmoShade`): unselected atmo fades by distance with Atmo Play's
+  `Drawer.shadeAt` (drawer.lua is loaded into MGE.AtmoPlay for it).
 - **The game's loaded atmo** is unloaded once when MGE starts (`Atmospheres.Unload`, only when `_ATMO` says
   one is loaded); `atmo.cfg` isn't touched.
 

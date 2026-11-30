@@ -645,14 +645,14 @@ run("max draws: 1000 by default, a limit saved, read back and passed to the draw
     T.eq(seen, 500, "the drawer gets it")
 end)
 
-run("depth: off by default, on saved, read back and its strength passed to the drawer", function(game)
+run("shade: off by default, on saved, read back and its strength passed to the drawer", function(game)
     local Runtime = startRuntime()
-    T.eq(Runtime.settings.depth, false, "off by default")
-    Runtime.setDepth(true)
-    T.ok((game.files[Runtime.settingsPath()] or ""):find("depth on", 1, true) ~= nil, "kept in atmoplay.cfg")
-    Runtime.settings.depth = false
+    T.eq(Runtime.settings.shade, false, "off by default")
+    Runtime.setShade(true)
+    T.ok((game.files[Runtime.settingsPath()] or ""):find("shade on", 1, true) ~= nil, "kept in atmoplay.cfg")
+    Runtime.settings.shade = false
     Runtime.start()
-    T.eq(Runtime.settings.depth, true, "read back")
+    T.eq(Runtime.settings.shade, true, "read back")
     local Drawer, seen = ATMOPLAY.Drawer, nil
     local original = Drawer.draw
     Drawer.draw = function(_, _, _, _, shade) seen = shade return 0 end
@@ -661,9 +661,9 @@ run("depth: off by default, on saved, read back and its strength passed to the d
         game.fire("draw3d")
     end)
     Drawer.draw = original
-    Runtime.setDepth(false) -- the next tests' default
+    Runtime.setShade(false) -- the next tests' default
     assert(ok, err)
-    T.eq(seen, Drawer.DEPTH, "the drawer gets its strength")
+    T.eq(seen, Drawer.SHADE_STRENGTH, "the drawer gets its strength")
 end)
 
 run("video: on videos play from the load; the player's Video off loads nothing, screens black", function(game)

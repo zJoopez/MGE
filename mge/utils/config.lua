@@ -40,6 +40,8 @@ Config.ENTRIES = {
         get = function() return Config.rotateStep end, set = function(v) Config.rotateStep = v --[[@as number]] end },
     { key = "maxDraws", kind = "number", min = 1, max = 100000, whole = true,
         get = function() return MGE.AtmoLayer.maxDraws end, set = function(v) MGE.AtmoLayer.maxDraws = v end },
+    { key = "atmoShade", kind = "boolean",
+        get = function() return MGE.AtmoLayer.shade end, set = function(v) MGE.AtmoLayer.shade = v end },
     { key = "wheelStep", kind = "number", min = 1e-6, max = 1000,
         get = function() return Config.wheelStep end, set = function(v) Config.wheelStep = v --[[@as number]] end },
     { key = "wheelFineStep", kind = "number", min = 1e-6, max = 1000,
