@@ -555,6 +555,10 @@ end
 -- one reused ghost per moved prop (a copy a frame was most of MGE's garbage)
 local movedGhosts = {}
 
+---Whether props are moving (movedGhost can return other than g)
+---@return boolean
+function Playable.moving() return dynamics ~= nil end
+
 ---A prop's ghost where the prop is now, else g. nil for a carried prop (its pool object shows it)
 ---@param index integer the atmo list index
 ---@param g AtmoGhost

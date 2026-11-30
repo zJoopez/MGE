@@ -8,6 +8,7 @@ local FileHandler = MGE.FileHandler
 local Colliders = MGE.AtmoPlay.Colliders
 local Driver = MGE.AtmoPlay.Driver
 local Player = MGE.AtmoPlay.Video
+local Drawer = MGE.AtmoPlay.Drawer
 
 ---@class MGEVideo
 local Video = {
@@ -439,6 +440,25 @@ end
 -- atmo (thousands of objects on converted maps) is read once per edit, not once a frame
 local ready = { list = nil, count = 0, state = nil }
 
+---An atmo object as a ray test for screens behind it (Atmo Play's Video.occluder), nil when it hides nothing
+---(see-through, no depth) or isn't drawn at this graphics level
+---@param obj FileParserEnvObj
+---@param level integer Drawer.graphicsLevel()
+---@return table?
+local function occluderOf(obj, level)
+    local p = obj.props
+    local alpha = tonumber((tostring(p.color or ""):match("^%s*%S+%s+%S+%s+%S+%s+(%S+)"))) or 1
+    if alpha < 1 or (p.no_depth and p.no_depth:match("^1")) or level < (tonumber(p.min_level) or 0)
+        or level > (tonumber(p.max_level) or 2) then
+        return nil
+    end
+    local g = MGE.AtmoLayer.ghost(obj)
+    if not g then return nil end
+    local f = g.frame -- its columns are the axes
+    return Player.occluder(g.shape, g.pos, { f[1][1], f[2][1], f[3][1] }, { f[1][2], f[2][2], f[3][2] },
+        { f[1][3], f[2][3], f[3][3] }, g.sides)
+end
+
 ---@return table[] screens
 ---@return string[] names the videos that are on
 ---@return table<string, table> firsts each video's first screen's props
@@ -467,15 +487,36 @@ local function readyScreens()
             }
         end
     end
-    ready.list, ready.count, ready.state = list, #list, state
+    local occluders = {} -- only maps with screens need them
+    if screens[1] then
+        local level = Drawer.graphicsLevel() -- as when built (each undo step)
+        for _, obj in ipairs(list) do
+            local o = occluderOf(obj, level)
+            if o then occluders[#occluders + 1] = o end
+        end
+    end
+    ready.list, ready.count, ready.state, ready.occluders = list, #list, state, occluders
     ready.screens, ready.names, ready.firsts, ready.key = screens, names, firsts, table.concat(names, " ")
     return screens, names, firsts
 end
 
 ---draw3d: the videos that are on play on their screens (started again when which are on changes); off ones black.
 ---Called by highlight's hook before the atmo: see-through atmo writes depth, so screens drawn after it were hidden
-function Video.draw()
+-- this frame's camera for isSeen (WorldSelect's, measured once a frame)
+local view = nil
+
+---Whether a screen's picture can be seen now (facing, on screen, not behind walls): videos no one sees load no frames
+---(as in Atmo Play)
+local function isSeen(screen)
+    return not view or Player.isSeen(screen, view, ready.occluders)
+end
+local function never() return false end
+
+---@param shown boolean false: the lists where atmo shows as ghosts. The screens aren't drawn (their boxes show as the
+---ghosts they are) and their videos load nothing; time and sound go on
+function Video.draw(shown)
     local screens, names, firsts = readyScreens()
+    view = shown and MGE.WorldSelect and MGE.WorldSelect.measureProjection() or nil
     if not screens[1] then return Video.close() end
     local key = ready.key
     if not preview or preview.key ~= key then
@@ -486,9 +527,9 @@ function Video.draw()
     local ok, err = pcall(function()
         if set then
             for _, player in ipairs(set.players) do player.loop = isOn(firsts[player.name].video_loop) end
-            set:update()
+            set:update(screens, shown and isSeen or never)
         end
-        Player.drawScreens(set, screens)
+        if shown then Player.drawScreens(set, screens) end
     end)
     if not ok then
         MGE.say("video stopped: " .. tostring(err))

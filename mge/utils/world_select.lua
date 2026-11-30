@@ -2,7 +2,7 @@
 -- player or object (or atmo ghost on the Objects / Atmo lists). Something from another list switches to
 -- its list with only it selected; on its own list it's the usual click / Shift + click select.
 -- Shift + drag box-selects into the current list (rays: hidden objects stay out); Ctrl + Shift takes
--- everything inside.
+-- everything the box touches.
 -- Rays come from the camera projection measured with get_screen_pos and are intersected exactly with each
 -- shape. Don't switch to the engine raycast (inaccurate) or projecting outlines (fails off screen)
 require("toriui.uielement3d") -- Utils3D.MatrixToMatrixTB
@@ -118,7 +118,7 @@ function WorldSelect.measureProjectionNow()
                 local cx = (rx1 + rx2 + ux1 + ux2) / 4
                 local cy = (ry1 + ry2 + uy1 + uy2) / 4
                 return { eye = eye, forward = forward, right = right, up = up, cx = cx, cy = cy,
-                    m11 = m11, m12 = m12, m21 = m21, m22 = m22, det = det }
+                    m11 = m11, m12 = m12, m21 = m21, m22 = m22, det = det, w = WIN_W, h = WIN_H }
             end
         end
     end
@@ -228,28 +228,37 @@ end
 WorldSelect.hitSphere, WorldSelect.hitBox, WorldSelect.hitCapsule = hitSphere, hitBox, hitCapsule
 
 ---@class WorldSelectShape a world object read once for many ray tests (box select)
+---@field kind "sphere"|"pill"|"box"
 ---@field center number[]
+---@field axes number[][]? local axes in world space
+---@field sx number see rayShape
+---@field sy number
+---@field sz number
 ---@field radius number bounding sphere
 ---@field hit fun(origin: number[], dir: number[]): number? distance along the ray, nil when missed
 ---@field obj FileParserEnvObj?
+---@field part SelectedPart? (pickPartsBox)
 
----A ray-test shape. Sphere: sx radius; pill: sx radius, sy straight length along axes[3]; box: full sides
+---A ray-test shape (kind, axes and sides kept for the box select's touch test). Sphere: sx radius; pill: sx radius,
+---sy straight length along axes[3]; box: full sides
 ---@param kind "sphere"|"pill"|"box"
 ---@param center number[]
 ---@param axes number[][]? local axes in world space (not needed for spheres)
 ---@param radius number? bounding sphere, default from the sides
 ---@return WorldSelectShape
 local function rayShape(kind, center, axes, sx, sy, sz, radius)
+    local shape = { kind = kind, center = center, axes = axes, sx = sx, sy = sy, sz = sz }
     if kind == "sphere" then
-        return { center = center, radius = radius or sx, hit = function(o, d) return hitSphere(o, d, center, sx) end }
-    end
-    if kind == "pill" then
+        shape.radius, shape.hit = radius or sx, function(o, d) return hitSphere(o, d, center, sx) end
+    elseif kind == "pill" then
         local halfAxis = scale(axes[3], sy / 2)
         local a, b = sub(center, halfAxis), add(center, halfAxis)
-        return { center = center, radius = radius or sy / 2 + sx, hit = function(o, d) return hitCapsule(o, d, a, b, sx) end }
+        shape.radius, shape.hit = radius or sy / 2 + sx, function(o, d) return hitCapsule(o, d, a, b, sx) end
+    else
+        local half = { sx / 2, sy / 2, sz / 2 }
+        shape.radius, shape.hit = radius or length(half), function(o, d) return hitBox(o, d, center, axes, half) end
     end
-    local half = { sx / 2, sy / 2, sz / 2 }
-    return { center = center, radius = radius or length(half), hit = function(o, d) return hitBox(o, d, center, axes, half) end }
+    return shape
 end
 
 local SHAPE_KIND = { [SHAPE.SPHERE] = "sphere", [SHAPE.CAPSULE] = "pill" }
@@ -579,8 +588,85 @@ function WorldSelect.pickBox(x1, y1, x2, y2)
     return list
 end
 
----Everything whose center is inside a screen box, hidden or not (Ctrl + Shift + drag): projections only,
----instant on big maps. Call from draw3d
+-- a shape's box corners (+x on 2, 4, 6, 8; +y on 3, 4, 7, 8; +z on 5-8), its 12 edges, and where the view is cut in
+-- front of the eye (corners behind it don't project)
+local CORNER_SIGNS = {}
+for i = 0, 7 do
+    CORNER_SIGNS[i + 1] = { i % 2 == 1 and 1 or -1, math.floor(i / 2) % 2 == 1 and 1 or -1, i >= 4 and 1 or -1 }
+end
+local EDGES = { { 1, 2 }, { 3, 4 }, { 5, 6 }, { 7, 8 }, { 1, 3 }, { 2, 4 }, { 5, 7 }, { 6, 8 }, { 1, 5 }, { 2, 6 },
+    { 3, 7 }, { 4, 8 } }
+local NEAR = 0.05
+local WORLD_AXES = { { 1, 0, 0 }, { 0, 1, 0 }, { 0, 0, 1 } }
+local cornerDepth, cornerSide, cornerUp = {}, {}, {} -- reused: the corners from the eye in view axes
+local lox, loy, hix, hiy -- boxBounds' running bounds
+
+local function grow(p, d, a, b)
+    local x = p.cx + p.m11 * a / d + p.m12 * b / d
+    local y = p.cy + p.m21 * a / d + p.m22 * b / d
+    if x < lox then lox = x end
+    if x > hix then hix = x end
+    if y < loy then loy = y end
+    if y > hiy then hiy = y end
+end
+
+---Screen bounds of a box: the corners in front of the eye and where its edges cross NEAR (works off screen and
+---around the camera). nil when all of it is behind
+---@param p CameraProjection
+---@param c number[] center
+---@param axes number[][] unit axes in world space
+---@return number? left, number? top, number? right, number? bottom
+local function boxBounds(p, c, axes, hx, hy, hz)
+    local e, f, r, u = p.eye, p.forward, p.right, p.up
+    local X, Y, Z = axes[1], axes[2], axes[3]
+    local front = false
+    for i, s in ipairs(CORNER_SIGNS) do
+        local a, b, d = s[1] * hx, s[2] * hy, s[3] * hz
+        local x = c[1] + X[1] * a + Y[1] * b + Z[1] * d - e[1]
+        local y = c[2] + X[2] * a + Y[2] * b + Z[2] * d - e[2]
+        local z = c[3] + X[3] * a + Y[3] * b + Z[3] * d - e[3]
+        local depth = x * f[1] + y * f[2] + z * f[3]
+        cornerDepth[i], cornerSide[i], cornerUp[i] = depth, x * r[1] + y * r[2] + z * r[3], x * u[1] + y * u[2] + z * u[3]
+        if depth >= NEAR then front = true end
+    end
+    if not front then return nil end
+    lox, loy, hix, hiy = math.huge, math.huge, -math.huge, -math.huge
+    for i = 1, 8 do
+        if cornerDepth[i] >= NEAR then grow(p, cornerDepth[i], cornerSide[i], cornerUp[i]) end
+    end
+    for _, edge in ipairs(EDGES) do
+        local i, j = edge[1], edge[2]
+        local di, dj = cornerDepth[i], cornerDepth[j]
+        if (di >= NEAR) ~= (dj >= NEAR) then
+            local t = (di - NEAR) / (di - dj)
+            grow(p, NEAR, cornerSide[i] + (cornerSide[j] - cornerSide[i]) * t,
+                cornerUp[i] + (cornerUp[j] - cornerUp[i]) * t)
+        end
+    end
+    return lox, loy, hix, hiy
+end
+
+---Whether a shape's box (a sphere's or pill's around it) shows anywhere inside a screen box
+---@param kind "sphere"|"pill"|"box"
+---@param axes number[][]? unit axes (not needed for spheres)
+---@param sx number box x side; sphere and pill radius
+---@param sy number box y side; pill straight length (along axes[3])
+---@param sz number box z side
+---@return boolean
+local function touchesBox(p, box, kind, center, axes, sx, sy, sz)
+    local l, t, r, b
+    if kind == "sphere" then
+        l, t, r, b = boxBounds(p, center, WORLD_AXES, sx, sx, sx)
+    elseif kind == "pill" then
+        l, t, r, b = boxBounds(p, center, axes, sx, sx, sy / 2 + sx)
+    else
+        l, t, r, b = boxBounds(p, center, axes, sx / 2, sy / 2, sz / 2)
+    end
+    return l ~= nil and r >= box.left and l <= box.right and b >= box.top and t <= box.bottom
+end
+
+---Everything a screen box touches (any part of its shape's box), hidden or not (Ctrl + Shift + drag): projections
+---only, no rays. Call from draw3d
 ---@return FileParserEnvObj[] in id order
 function WorldSelect.pickBoxThrough(x1, y1, x2, y2)
     local p = WorldSelect.measureProjection()
@@ -588,14 +674,24 @@ function WorldSelect.pickBoxThrough(x1, y1, x2, y2)
     local box = boxOf(x1, y1, x2, y2)
     local list = {}
     for _, obj in ipairs(ModData.parsed.env_obj) do
-        local x, y, z = get_obj_pos(obj.id - 1)
-        if x and projectsInto(p, { x, y, z }, box) then list[#list + 1] = obj end
+        local id = obj.id - 1
+        local x, y, z = get_obj_pos(id)
+        if x then
+            local sx, sy, sz = get_obj_sides(id)
+            local kind = SHAPE_KIND[get_obj_shape(id)] or "box"
+            if touchesBox(p, box, kind, { x, y, z }, kind ~= "sphere" and getLocalAxes(id) or nil, sx, sy, sz) then
+                list[#list + 1] = obj
+            end
+        end
     end
     if atmoListed() then
-        local AtmoLayer = MGE.AtmoLayer
+        local AtmoLayer, transpose = MGE.AtmoLayer, MGE.Mat3.transpose
         for _, obj in ipairs(ModData.parsed.atmo or {}) do
             local g = AtmoLayer.ghost(obj)
-            if g and projectsInto(p, g.pos, box) then list[#list + 1] = obj end
+            local s = g and g.sides
+            if g and touchesBox(p, box, GHOST_KIND[g.shape] or "box", g.pos, transpose(g.frame), s[1], s[2], s[3]) then
+                list[#list + 1] = obj
+            end
         end
     end
     table.sort(list, byId)
@@ -624,8 +720,8 @@ function WorldSelect.pickPlayersBox(x1, y1, x2, y2)
 end
 
 ---Body parts and joints in a screen box. Shift + drag: the ones its rays reach first (a ray grid plus one
----ray per center inside, each taking the nearest part); through (Ctrl too): every one whose center is
----inside. Only the players' parts count: a few dozen shapes, no binning needed. Call from draw3d
+---ray per center inside, each taking the nearest part); through (Ctrl too): every one the box touches (as
+---pickBoxThrough). Only the players' parts count: a few dozen shapes, no binning needed. Call from draw3d
 ---@param through boolean?
 ---@return SelectedPart[]
 function WorldSelect.pickPartsBox(x1, y1, x2, y2, through)
@@ -659,7 +755,7 @@ function WorldSelect.pickPartsBox(x1, y1, x2, y2, through)
     end
     if through then
         for _, s in ipairs(shapes) do
-            if projectsInto(p, s.center, box) then take(s.part) end
+            if touchesBox(p, box, s.kind, s.center, s.axes, s.sx, s.sy, s.sz) then take(s.part) end
         end
         return list
     end

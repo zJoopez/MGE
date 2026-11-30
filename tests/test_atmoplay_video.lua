@@ -113,7 +113,9 @@ T.test("video: the block comes out of the mod's text, LF and CRLF", function()
 end)
 
 T.test("video: the picture's boost: x4 without shaders; with them 1 / its light along the shader's ambient dir", function()
-    local saved = { rawget(_G, "get_option"), rawget(_G, "get_shader_option") }
+    local saved = { rawget(_G, "get_option"), rawget(_G, "get_shader_option"), os.clock_real }
+    local now = 100
+    os.clock_real = function() return now end
     local shaders, dir = 0, { 0, 2, 2, 0 } -- default.inc's direction, not unit
     get_option = function(name) return name == "shaders" and shaders or 1 end
     get_shader_option = function(id) return id == 8 and dir or { 0, 0, 0, 0 } end
@@ -122,20 +124,25 @@ T.test("video: the picture's boost: x4 without shaders; with them 1 / its light 
     local sideOn = { r1 = 1, r5 = 0, r9 = 0 } -- faces -x
     local away = { r1 = 0, r5 = 1, r9 = 0 } -- faces -y
     local ok, err = pcall(function()
-        T.eq(Video.boost(facingLight, Video.shadedLight()), Video.BOOST, "potato: capped, x4")
+        T.eq(Video.boost(facingLight, Video.readLight()), Video.BOOST, "potato: capped, x4")
         shaders = 1
-        local light = Video.shadedLight()
+        local light = Video.readLight()
         T.near(light[2], math.sqrt(0.5), 1e-9, "unit")
         T.near(Video.boost(facingLight, light), 1 / (0.69 + 0.31 * math.sqrt(0.5)), 1e-9, "the probe's front: 0.91")
         T.near(Video.boost(sideOn, light), 1 / 0.69, 1e-9, "side-on (the dimmer screens)")
         T.near(Video.boost(away, light), 1 / 0.69, 1e-9, "facing away: as side-on")
-        get_shader_option = function() error("no option") end
-        T.near(Video.boost(facingLight, Video.shadedLight()), 1 / (0.69 + 0.31 * math.sqrt(0.5)), 1e-6,
-            "unreadable: default.inc's")
-        get_option = function() error("no option") end
-        T.eq(Video.boost(facingLight, Video.shadedLight()), Video.BOOST, "no options: as before")
+        -- read at most once a second, again after a graphics reload
+        now = now + 10
+        T.ok(Video.currentLight() ~= nil, "shaders on")
+        shaders = 0
+        T.ok(Video.currentLight() ~= nil, "the same second: as read")
+        now = now + 1
+        T.eq(Video.currentLight(), nil, "a second later: read again")
+        shaders = 1
+        Video.forgetLight() -- Set:reloadTextures' on a graphics reload
+        T.ok(Video.currentLight() ~= nil, "after a graphics reload: read again")
     end)
-    get_option, get_shader_option = saved[1], saved[2]
+    get_option, get_shader_option, os.clock_real = saved[1], saved[2], saved[3]
     assert(ok, err)
 end)
 
@@ -167,6 +174,117 @@ T.test("video: after a graphics reload (every loaded texture a new id) screens k
         T.eq(frame(), FRAMES[3], "plays on")
         video:close()
         T.eq(held(game), 0, "every texture freed")
+    end)
+end)
+
+T.test("video: objects in the way hide screens: rays to the picture's middle and corners against solid shapes", function()
+    local Drawer = ATMOPLAY.Drawer
+    local function rotZ(deg) return ATMOPLAY.Driver.matrixTB(ATMOPLAY.Colliders.frameOf({ 0, 0, deg })) end
+    -- a 6.4 x 3.6 screen at y 6 facing -y; the eye in front of it
+    local screen = { video = "clip", pos = { 0, 6, 3 }, size = { 6.4, 0.2, 3.6 }, rot = rotZ(0) }
+    local eye = { 0, -10, 3 }
+    local function walls(lines, level)
+        local split = Drawer.split(T.lines(lines), nil, level)
+        return Video.occludersOf(split.items)
+    end
+    local wall = walls([[
+env_obj wall
+   shape box
+   pos 0 0 3
+   sides 10 0.5 10]])
+    T.eq(#wall, 1, "a wall is in the way")
+    T.ok(Video.hidden(screen, eye, wall), "behind it: hidden")
+    T.ok(not Video.hidden(screen, { 0, 3, 3 }, wall), "the eye past the wall: seen")
+    local small = walls([[
+env_obj small
+   shape box
+   pos 0 0 3
+   sides 1 0.5 1]])
+    T.eq(#small, 1, "any size counts")
+    T.ok(Video.blocked(small, 0, -10, 3, 0, 5.85, 3), "a small box blocks the ray through it")
+    T.ok(not Video.hidden(screen, eye, small), "its middle covered, corners not: seen")
+    T.ok(Video.hidden(screen, eye, walls([[
+env_obj pill
+   shape cylinder
+   pos 0 0 3
+   rot 0 90 0
+   sides 3 12 1]])), "a pill lying across hides it")
+    T.ok(not Video.hidden(screen, eye, walls([[
+env_obj pole
+   shape cylinder
+   pos 0 0 3
+   sides 0.3 12 1]])), "a thin upright pole: corners seen")
+    T.ok(Video.blocked(walls([[
+env_obj pole
+   shape cylinder
+   pos 0 0 3
+   sides 0.3 12 1]]), 0, -10, 3, 0, 5.85, 3), "but the middle ray hits it")
+    T.ok(Video.hidden(screen, eye, walls([[
+env_obj turned
+   shape box
+   pos 0 0 3
+   rot 0 0 45
+   sides 14 0.5 10]])), "a turned wall hides too")
+    T.ok(Video.hidden(screen, eye, walls([[
+env_obj ball
+   shape sphere
+   pos 0 -8 3
+   sides 3 3 3]])), "a big sphere near the eye hides it")
+    T.eq(#walls([[
+env_obj glass
+   shape box
+   pos 0 0 3
+   sides 10 0.5 10
+   color 1 1 1 0.5]]), 0, "see-through: not in the way")
+    local lowOnly = [[
+env_obj lowonly
+   shape box
+   pos 0 0 3
+   sides 10 0.5 10
+   max_level 1]]
+    T.eq(#walls(lowOnly, 1), 1, "drawn at this level: in the way")
+    T.eq(#walls(lowOnly, 2), 0, "not drawn at this level: not loaded, not in the way")
+    -- isSeen: facing and on screen first, the wall answer kept OCCLUSION_EVERY
+    local function from(at) -- looking along +y from `at`
+        return { eye = at, forward = { 0, 1, 0 }, right = { 1, 0, 0 }, up = { 0, 0, 1 }, cx = 500, cy = 500,
+            m11 = 1000, m12 = 0, m21 = 0, m22 = -1000, w = 1000, h = 1000 }
+    end
+    local clockWas, now = os.clock_real, 10
+    os.clock_real = function() return now end
+    local ok, err = pcall(function()
+        T.eq(Video.isSeen(screen, from(eye), wall), false, "behind the wall")
+        T.eq(Video.isSeen(screen, from(eye), {}), true, "nothing in the way")
+        T.eq(Video.isSeen(screen, from(eye), wall), false, "kept")
+        screen.hiddenAt = nil
+        T.eq(Video.isSeen(screen, from({ 0, 3, 3 }), wall), true, "past it: seen")
+        now = now + 0.1
+        T.eq(Video.isSeen(screen, from(eye), wall), true, "the same quarter second: as found")
+        now = now + Video.OCCLUSION_EVERY
+        T.eq(Video.isSeen(screen, from(eye), wall), false, "later: checked again")
+    end)
+    os.clock_real = clockWas
+    assert(ok, err)
+end)
+
+T.test("video: whether a screen is seen is asked only when one of its video's textures is due", function()
+    withGame(function(game)
+        local set = assert(Video.newSet({ { video = "clip", pos = { 0, 0, 0 }, size = { 1, 1, 1 },
+            rot = ATMOPLAY.Driver.matrixTB(ATMOPLAY.Colliders.frameOf({ 0, 0, 0 })) } }, { clip = block("\n") }))
+        local asked = 0
+        local function isSeen() asked = asked + 1 return false end
+        local screens = { { video = "clip" } }
+        set:play()
+        set:update(screens, isSeen)
+        T.eq(asked, 0, "the first picture loads without asking")
+        for _ = 1, 3 do
+            game.now = game.now + 0.01
+            set:update(screens, isSeen)
+        end
+        T.eq(asked, 0, "the same texture: not asked")
+        game.now = game.now + 0.1 -- the second texture is due
+        set:update(screens, isSeen)
+        T.eq(asked, 1, "a texture due: asked")
+        set:close()
     end)
 end)
 
@@ -400,18 +518,26 @@ T.test("video: four frames a texture: one load for four, the box turned for each
     end)
 end)
 
-T.test("video: a screen is seen from its front and on screen only", function()
+T.test("video: a screen is seen from its front with its picture in the view only", function()
     local turned = function(z)
         return { pos = { 0, 6, 3 }, size = { 6, 0.2, 4 },
             rot = ATMOPLAY.Driver.matrixTB(ATMOPLAY.Colliders.frameOf({ 0, 0, z })) }
     end
-    local radius
-    local on = function(_, _, _, r) radius = r return true end
-    T.ok(Video.isSeen(turned(0), { 0, -5, 3 }, on), "from -y")
-    T.near(radius, math.sqrt(36 + 0.04 + 16) / 2, 1e-9)
-    T.ok(not Video.isSeen(turned(0), { 0, 20, 3 }, on), "from behind")
-    T.ok(Video.isSeen(turned(180), { 0, 20, 3 }, on), "turned around")
-    T.ok(not Video.isSeen(turned(0), { 0, -5, 3 }, function() return false end), "off screen")
+    local function view(at, forward, right) -- a 1000 x 1000 screen, 90 degrees across
+        return { eye = at, forward = forward, right = right, up = { 0, 0, 1 }, cx = 500, cy = 500, m11 = 500,
+            m12 = 0, m21 = 0, m22 = -500, w = 1000, h = 1000 }
+    end
+    local along, back = view({ 0, -5, 3 }, { 0, 1, 0 }, { 1, 0, 0 }), view({ 0, 20, 3 }, { 0, -1, 0 }, { -1, 0, 0 })
+    T.ok(Video.isSeen(turned(0), along), "from -y, looking at it")
+    T.ok(not Video.isSeen(turned(0), back), "from behind")
+    T.ok(Video.isSeen(turned(180), back), "turned around")
+    T.ok(not Video.isSeen(turned(0), view({ 0, -5, 3 }, { 0, -1, 0 }, { -1, 0, 0 })), "looking away")
+    T.ok(not Video.isSeen(turned(0), view({ 0, 4, 3 }, { 0, -1, 0 }, { -1, 0, 0 })),
+        "close in front of it, looking away (a sphere round it counted this)")
+    T.ok(not Video.isSeen(turned(0), view({ 0, -5, 3 }, { 1, 0, 0 }, { 0, -1, 0 })), "beside the view")
+    T.ok(Video.isSeen(turned(0), view({ 0, 5.5, 3 }, { 1, 0, 0 }, { 0, -1, 0 })),
+        "right in front, looking along it: half of it in view (cut at the eye)")
+    T.ok(Video.isSeen(turned(0), view({ 2, 3, 3 }, { 0, 1, 0 }, { 1, 0, 0 })), "a corner in view")
 end)
 
 T.test("video: unseen videos load nothing; one load a drawn frame, in turns", function()

@@ -128,5 +128,5 @@ for `rot` lines, the miss of each Euler reading against the groin's turn. `/bpro
    exists but what it does to the bodies isn't measured); joints alone: Move only.
 7. Box select and selection back / forward on Parts: written, not yet checked in game. Shift + drag: the parts
    and joints the box's rays reach first (`WorldSelect.pickPartsBox`, its own small ray pass: a few dozen
-   shapes); Ctrl + Shift: every center inside. Selection history: a "parts" layer of Main.selectedParts keys.
+   shapes); Ctrl + Shift: every part the box touches (was: every center inside). Selection history: a "parts" layer of Main.selectedParts keys.
 8. Later: extra bodies (5.78+: indices after the classic 21).

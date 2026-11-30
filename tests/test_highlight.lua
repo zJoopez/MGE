@@ -1,5 +1,5 @@
--- utils/highlight.lua's draw3d: atmo culled to the screen, the nearest maxDraws drawn far to near, selected
--- ones last, video screens before the atmo. Loaded here with its hook caught (run.lua's add_hook is a no-op)
+-- utils/highlight.lua's draw3d: atmo culled to the screen, the nearest maxDraws (solid near to far, see-through
+-- far to near), selected ones last, video screens before the atmo. Loaded here with its hook caught (run.lua's add_hook is a no-op)
 local T = ...
 local ModData = MGE.ModData
 local AtmoLayer = MGE.AtmoLayer
@@ -34,7 +34,7 @@ local function frame(list, tab, maxDraws)
     MGE.Main = { window = { displayed = true }, listTab = tab,
         partsShown = function() return false end, jointsShown = function() return false end }
     MGE.WorldSelect = { measureProjection = function() return view end }
-    MGE.Video = { draw = function() drawn[#drawn + 1] = "video" end }
+    MGE.Video = { draw = function(shown) drawn[#drawn + 1] = shown and "video" or "ghosted" end }
     MGE.isPlacing = function() return true end -- no prop ghosts
     WIN_W, WIN_H = 1000, 1000
     set_color = function(r, g, b, a) color = { r, g, b, a } end
@@ -63,15 +63,15 @@ end
 T.test("highlight: Objects list draws only on-screen atmo (behind and beside skipped), faint ghosts near to far", function()
     run(function()
         local list = { atmo(10, 0), atmo(-10, 0), atmo(10, 100), atmo(30, 2), atmo(5, -1) }
-        T.eq(table.concat(frame(list, "objects"), " "), "video 5 10 30", "video, then the ones ahead near to far")
-        T.eq(table.concat(frame(list, "objects", 2), " "), "video 5 10", "max 2: the nearest two")
+        T.eq(table.concat(frame(list, "objects"), " "), "ghosted 5 10 30", "screens as ghosts (their boxes), then the ones ahead near to far")
+        T.eq(table.concat(frame(list, "objects", 2), " "), "ghosted 5 10", "max 2: the nearest two")
     end)
 end)
 
 T.test("highlight: Atmo list: selected ones drawn after the rest, still culled", function()
     run(function()
         local list = { atmo(5, 0, true), atmo(20, 0), atmo(-20, 0, true), atmo(40, 0), atmo(10, 0) }
-        T.eq(table.concat(frame(list, "atmo"), " "), "video 40 20 10 5", "unselected far to near, selected last")
+        T.eq(table.concat(frame(list, "atmo"), " "), "video 10 20 40 5", "unselected (solid) near to far, selected last")
     end)
 end)
 
@@ -79,16 +79,16 @@ T.test("highlight: Shade fades the atmo by distance (Atmo Play's formula); selec
     run(function()
         local list = { atmo(2, 0, nil, "1 1 1 1"), atmo(80, 0, nil, "1 1 1 1"), atmo(40, 0, true, "1 1 1 1") }
         local drawn, colors = frame(list, "atmo")
-        T.eq(table.concat(drawn, " "), "video 80 2 40", "order as without")
-        T.eq(colors[2][1], 1, "off: as set")
+        T.eq(table.concat(drawn, " "), "video 2 80 40", "order as without")
+        T.eq(colors[3][1], 1, "off: as set")
         AtmoLayer.shade = true
         drawn, colors = frame(list, "atmo")
         local Drawer = MGE.AtmoPlay.Drawer
         local factors = Drawer.shadeFactors(Drawer.SHADE_STRENGTH)
-        T.near(colors[2][1], Drawer.shadeAt(factors, 80 * 80), 1e-9, "the far one faded")
-        T.ok(colors[2][1] < colors[3][1] and colors[3][1] > 0.98, "the near one about as set")
+        T.near(colors[3][1], Drawer.shadeAt(factors, 80 * 80), 1e-9, "the far one faded")
+        T.ok(colors[3][1] < colors[2][1] and colors[2][1] > 0.98, "the near one about as set")
         T.eq(colors[4][1] .. " " .. colors[4][3], Highlight.color[1] .. " " .. Highlight.color[3], "selected: plain")
-        T.eq(colors[2][4], 1, "alpha kept")
+        T.eq(colors[3][4], 1, "alpha kept")
     end)
 end)
 
@@ -99,13 +99,13 @@ T.test("highlight: F1 (window hidden) draws the atmo culled, video first", funct
         MGE.Main.window.displayed = false
         local order = {}
         draw_box_m = function(x) order[#order + 1] = x end
-        MGE.Video = { draw = function() order[#order + 1] = "video" end }
+        MGE.Video = { draw = function(shown) order[#order + 1] = shown and "video" or "ghosted" end }
         MGE.isPlacing = function() return false end
         local Playable, drawGhosts = MGE.Playable, MGE.Playable and MGE.Playable.drawGhosts
         if Playable then Playable.drawGhosts = function() end end
         local ok, err = pcall(draw3d)
         if Playable then Playable.drawGhosts = drawGhosts end
         assert(ok, err)
-        T.eq(table.concat(order, " "), "video 20 10", "hidden window: as played")
+        T.eq(table.concat(order, " "), "video 10 20", "hidden window: as played")
     end)
 end)

@@ -202,7 +202,7 @@ A box in the atmo can show a video, with sound, for players running **Atmo Play*
 | Ctrl + N / Ctrl + D | New / duplicate (an object, atmo object, player, or on the Joints tab a joint) |
 | Delete | Delete the selection on the shown list (asks first) |
 | Shift + drag | Box select: adds what the box shows (the front ones) |
-| Ctrl + Shift + drag | Box select through: adds everything inside the box, hidden ones too (fast on big atmos) |
+| Ctrl + Shift + drag | Box select through: adds everything the box touches, hidden ones too (fast on big atmos) |
 | Mouse wheel over a number field | +0.5 up, -0.5 down (Shift: 0.05; Rot fields: 15 degrees, Shift: 1; whole-number fields like Frames or Amount: 1), from the typed number or the current value, applied right away. Steps in Settings > Snapping, shared with the gizmo's Ctrl snap. One undo step until the mouse leaves the field. On the Generate tab it only changes the field |
 | Esc | Close the open popup, prompt or overlay |
 

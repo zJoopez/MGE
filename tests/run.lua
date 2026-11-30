@@ -17,6 +17,7 @@ local FILES = {
     "test_atmo_layer.lua",
     "test_atmo.lua",
     "test_highlight.lua",
+    "test_world_select.lua",
     "test_video.lua",
     "test_mat3.lua",
     "test_align.lua",
@@ -69,6 +70,9 @@ utf8 = utf8 or setmetatable({ len = function(s) local _, n = s:gsub("[^\128-\191
 echo = echo or function(...) print(...) end
 os.clock_real = os.clock_real or os.clock -- the game's
 add_hook = add_hook or function() end
+-- graphics options: shaders off; the world shader's light as default.inc's
+get_option = get_option or function() return 0 end
+get_shader_option = get_shader_option or function(id) return id == 8 and { 0, 0.71, 0.71, 0 } or { 0, 0, 0, 0 } end
 remove_hooks = remove_hooks or function() end
 
 local testDir = arg[0]:match("^(.*[/\\])") or "./"

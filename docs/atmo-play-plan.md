@@ -188,9 +188,15 @@ last, shrunk `GHOST_SHRINK` so the prop shows through.
 
 **Drawing:** both drawers (Atmo Play's and MGE's `drawAtmo`) cull to the screen and draw the nearest
 **Max draws** (default 1000; 512 safe on every setting, higher graphics included (user); past ~5k fps drops) by 256 distance buckets, early
-stop by cells, colors set only on change. Drawn far to near: see-through shapes write depth, so drawn first
-they hid what's behind (max draws, not the order, keeps under the game's limit). MGE's faint ghost lists draw near
-to far (else a thousand stack into fog), its Atmo list selected ones last.
+stop by cells, colors set only on change. Solid shapes near to far (the nearest fill the depth first, so what
+they cover isn't shaded: less work for the graphics card), then see-through ones far to near (they write depth:
+drawn first they hid what's behind); max draws, not the order, keeps under the game's limit. MGE's faint ghost lists
+draw near to far (else a thousand stack into fog), its Atmo list selected ones last. Per-frame engine reads cached
+(user, 2026-11-30, dust3: 3.2k shapes, 4 videos): the shader light once a second and after a graphics reload;
+draw2d skips get_world_state for draw-only mods. `min_level` / `max_level` (still honoured by the game, checked in
+game with mge_tests/atmo_levels.tbm and "MGE - test levels.atmo"): as the game, shapes outside the graphics level
+(`Drawer.graphicsLevel`, the menu's formula) are dropped when the mod loads, no per-frame check; a fight start at
+another level reloads the mod. MGE draws every shape (editor).
 **Shade** (user, 2026-11-30; Atmo Play and MGE setting, off by default): the game shades a face by its facing only, so one
 color's faces at different depths merge. Shapes darken by 0.2 x (1 - e^(-d / 20)) with Shade on (0.35 / 0.6 made
 maps look dark; user: a small fade already tells colors apart, on / off is enough), in 16

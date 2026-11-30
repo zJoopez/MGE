@@ -220,7 +220,7 @@ T.test("video: MGE plays the videos that are on, from the start; off ones black"
         end
         local function frame()
             drawn, blacks = 0, 0
-            Video.draw()
+            Video.draw(true)
             return drawn, blacks
         end
         -- edits commit an undo step, as the Video tab's do (Video.draw reads the screens once per step)
@@ -255,6 +255,92 @@ T.test("video: MGE plays the videos that are on, from the start; off ones black"
         assert(ok, err)
     end)
 end)
+T.test("video: MGE's preview loads no frames while no screen of it can be seen (as Atmo Play)", function()
+    with(function(objects, convert)
+        convert("clip") -- 8 frames at 15 fps, 4 a texture
+        local a = objects[1] -- pos 0 6 3, unturned: its picture faces -y
+        local names = { "load_texture", "unload_texture", "run_cmd", "set_color", "draw_box_m" }
+        local saved, loads = {}, 0
+        for _, name in ipairs(names) do saved[name] = rawget(_G, name) end
+        local clockWas, source, worldSelect = os.clock_real, MGE.sourcePath, MGE.WorldSelect
+        local now, view = 1, nil
+        os.clock_real = function() return now end
+        MGE.sourcePath = nil
+        MGE.WorldSelect = { measureProjection = function() return view end }
+        load_texture = function() loads = loads + 1 return loads end
+        unload_texture, set_color, run_cmd, draw_box_m = function() end, function() end, function() end, function() end
+        local function looking(y) -- along +y from (0, y, 3)
+            view = { eye = { 0, y, 3 }, forward = { 0, 1, 0 }, right = { 1, 0, 0 }, up = { 0, 0, 1 }, cx = 500,
+                cy = 500, m11 = 1000, m12 = 0, m21 = 0, m22 = -1000, det = -1e6, w = 1000, h = 1000 }
+        end
+        local ok, err = pcall(function()
+            Video.attach({ a }, "clip")
+            MGE.History.commit()
+            looking(20) -- past the screen, its back behind the camera
+            Video.draw(true)
+            T.eq(loads, 1, "a first picture, seen or not")
+            now = 1.3 -- the second texture is due
+            Video.draw(true)
+            T.eq(loads, 1, "unseen: nothing loaded")
+            looking(-10) -- in front of it
+            now = 1.35
+            Video.draw(true)
+            T.eq(loads, 2, "seen: loads")
+        end)
+        Video.close()
+        os.clock_real, MGE.sourcePath, MGE.WorldSelect = clockWas, source, worldSelect
+        for _, name in ipairs(names) do rawset(_G, name, saved[name]) end
+        assert(ok, err)
+    end)
+end)
+
+T.test("video: MGE's preview: a wall between loads nothing; lists with ghosted atmo draw no screens", function()
+    with(function(objects, convert)
+        convert("clip") -- 8 frames at 15 fps, 4 a texture
+        local a = objects[1] -- pos 0 6 3, unturned: its picture faces -y
+        a.props.sides = "6.4 0.2 3.6"
+        local wall = { kind = "env_obj", lines = {}, props = { shape = "box", pos = "0 0 3", sides = "10 0.5 10" } }
+        table.insert(ModData.parsed.atmo, wall)
+        local names = { "load_texture", "unload_texture", "run_cmd", "set_color", "draw_box_m" }
+        local saved, loads, draws = {}, 0, 0
+        for _, name in ipairs(names) do saved[name] = rawget(_G, name) end
+        local clockWas, source, worldSelect = os.clock_real, MGE.sourcePath, MGE.WorldSelect
+        local now = 1
+        local view = { eye = { 0, -10, 3 }, forward = { 0, 1, 0 }, right = { 1, 0, 0 }, up = { 0, 0, 1 }, cx = 500,
+            cy = 500, m11 = 1000, m12 = 0, m21 = 0, m22 = -1000, det = -1e6, w = 1000, h = 1000 }
+        os.clock_real = function() return now end
+        MGE.sourcePath = nil
+        MGE.WorldSelect = { measureProjection = function() return view end }
+        load_texture = function() loads = loads + 1 return loads end
+        draw_box_m = function() draws = draws + 1 end
+        unload_texture, set_color, run_cmd = function() end, function() end, function() end
+        local ok, err = pcall(function()
+            Video.attach({ a }, "clip")
+            MGE.History.commit()
+            Video.draw(true)
+            T.eq(loads, 1, "a first picture")
+            T.ok(draws > 0, "the Atmo list draws the screen")
+            now = 1.3 -- the second texture is due
+            Video.draw(true)
+            T.eq(loads, 1, "behind the wall: nothing loaded")
+            table.remove(ModData.parsed.atmo) -- the wall goes
+            MGE.History.commit()
+            now = 1.35 -- (new screens with the undo step: no wall answer kept)
+            draws = 0
+            Video.draw(false)
+            T.eq(draws, 0, "ghosted lists: the screen isn't drawn")
+            T.eq(loads, 1, "and its video loads nothing")
+            now = 1.4 -- the clip lasts 0.53 s
+            Video.draw(true)
+            T.eq(loads, 2, "no wall, Atmo list: loads")
+        end)
+        Video.close()
+        os.clock_real, MGE.sourcePath, MGE.WorldSelect = clockWas, source, worldSelect
+        for _, name in ipairs(names) do rawset(_G, name, saved[name]) end
+        assert(ok, err)
+    end)
+end)
+
 T.test("video: too big for a mod isn't packed (it crashes the game)", function()
     with(function(objects, convert)
         convert("big")

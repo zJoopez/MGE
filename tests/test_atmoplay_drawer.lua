@@ -81,12 +81,12 @@ env_obj prop
     set_color = function() end
     draw_box_m = function(x) drawn[#drawn + 1] = x end
     local ok, err = pcall(function()
-        T.eq(Drawer.draw(d, view, 2), 2, "ahead and the prop, not behind")
-        T.nearList(drawn, { 20, 10 }, 1e-12, "the prop where it is now")
+        T.eq(Drawer.draw(d, view), 2, "ahead and the prop, not behind")
+        T.nearList(drawn, { 10, 20 }, 1e-12, "the prop where it is now")
         prop.entry = {}
         drawn = {}
-        T.eq(Drawer.draw(d, view, 2), 1, "a carried prop isn't drawn (its object shows)")
-        T.eq(Drawer.draw(d, nil, 2), 2, "no view: every static one")
+        T.eq(Drawer.draw(d, view), 1, "a carried prop isn't drawn (its object shows)")
+        T.eq(Drawer.draw(d, nil), 2, "no view: every static one")
         T.ok(not Drawer.onScreen(view, 10, 30, 0, 0.5), "far to the side: off screen")
         T.ok(Drawer.onScreen(view, 0.2, 30, 0, 0.5), "level with the camera: drawn (around it)")
     end)
@@ -94,7 +94,37 @@ env_obj prop
     assert(ok, err)
 end)
 
-T.test("drawer: the nearest shapes on screen drawn far to near, props among them", function()
+T.test("drawer: shapes outside the graphics level are dropped when read; no level keeps all", function()
+    local lines = T.lines([[
+env_obj low
+   shape box
+   pos 1 0 0
+   max_level 0
+env_obj mid
+   shape box
+   pos 2 0 0
+   min_level 1
+   max_level 1
+env_obj high
+   shape box
+   pos 3 0 0
+   min_level 2
+env_obj always
+   shape box
+   pos 4 0 0]])
+    local function xs(level)
+        local out = {}
+        for _, item in ipairs(Drawer.split(lines, nil, level).items) do out[#out + 1] = item.pos[1] end
+        return table.concat(out, " ")
+    end
+    T.eq(xs(0), "1 4", "potato")
+    T.eq(xs(1), "2 4", "level 1")
+    T.eq(xs(2), "3 4", "level 2")
+    T.eq(xs(nil), "1 2 3 4", "no level: all")
+    T.eq(Drawer.split(lines, nil, 2).hidden, 2, "counted as not drawn")
+end)
+
+T.test("drawer: the nearest solid shapes on screen drawn near to far, props among them", function()
     local split = Drawer.split(T.lines([[
 env_obj far
    shape box
@@ -118,19 +148,19 @@ env_obj prop
     set_color = function() end
     draw_box_m = function(x) drawn[#drawn + 1] = x end
     local ok, err = pcall(function()
-        Drawer.draw(d, view, 2)
-        T.nearList(drawn, { 90, 40, 20, 3 }, 1e-12, "far to near, the prop where it is")
+        Drawer.draw(d, view)
+        T.nearList(drawn, { 3, 20, 40, 90 }, 1e-12, "near to far, the prop where it is")
         drawn = {}
-        T.eq(Drawer.draw(d, view, 2, 2), 2, "max draws: two")
-        T.nearList(drawn, { 20, 3 }, 1e-12, "the nearest two")
+        T.eq(Drawer.draw(d, view, 2), 2, "max draws: two")
+        T.nearList(drawn, { 3, 20 }, 1e-12, "the nearest two")
         drawn = {}
-        T.eq(Drawer.draw(d, view, 2, 0), 4, "0: all")
+        T.eq(Drawer.draw(d, view, 0), 4, "0: all")
     end)
     set_color, draw_box_m = saved[1], saved[2]
     assert(ok, err)
 end)
 
-T.test("drawer: see-through and opaque alike far to near; max draws still picks the nearest", function()
+T.test("drawer: solid near to far, then see-through far to near; max draws still picks the nearest", function()
     local split = Drawer.split(T.lines([[
 env_obj glassNear
    shape box
@@ -154,11 +184,11 @@ env_obj solidNear
     set_color = function() end
     draw_box_m = function(x) drawn[#drawn + 1] = x end
     local ok, err = pcall(function()
-        Drawer.draw(d, view, 2)
-        T.nearList(drawn, { 60, 40, 10, 3 }, 1e-12, "far to near")
+        Drawer.draw(d, view)
+        T.nearList(drawn, { 10, 40, 60, 3 }, 1e-12, "solid near to far, then see-through far to near")
         drawn = {}
-        Drawer.draw(d, view, 2, 3)
-        T.nearList(drawn, { 40, 10, 3 }, 1e-12, "max 3: the nearest three, far to near")
+        Drawer.draw(d, view, 3)
+        T.nearList(drawn, { 10, 40, 3 }, 1e-12, "max 3: the nearest three, same order rule")
     end)
     set_color, draw_box_m = saved[1], saved[2]
     assert(ok, err)
@@ -186,7 +216,7 @@ env_obj mid
     set_color = function(r, g, b, a) colors[#colors + 1] = { r, g, b, a } end
     draw_box_m = function(x) colors[#colors].x = colors[#colors].x or x end
     local ok, err = pcall(function()
-        Drawer.draw(d, view, 2, nil, Drawer.SHADE_STRENGTH)
+        Drawer.draw(d, view, nil, Drawer.SHADE_STRENGTH)
         T.eq(#colors, 3, "a set_color per band (three bands here)")
         T.near(colors[1][1], 1 - Drawer.SHADE_STRENGTH, 1e-9, "the far one: full strength")
         T.near(colors[1][2], 0.5 * (1 - Drawer.SHADE_STRENGTH), 1e-9, "every channel")
@@ -198,11 +228,11 @@ env_obj mid
         T.ok(off >= 0.55 and off <= 0.7, "20 away: ~63% of the strength off (banded)")
         T.ok(1 - colors[3][1] < 0.1 * Drawer.SHADE_STRENGTH, "1 away: about as set")
         colors = {}
-        Drawer.draw(d, view, 2, nil, 0)
+        Drawer.draw(d, view, nil, 0)
         T.eq(#colors, 1, "off: one color, set once")
         T.eq(colors[1][1] .. " " .. colors[1][2], "1 0.5", "as set")
         colors = {}
-        Drawer.draw(d, nil, 2, nil, Drawer.SHADE_STRENGTH)
+        Drawer.draw(d, nil, nil, Drawer.SHADE_STRENGTH)
         T.eq(colors[1][1], 1, "no view: no distances, as set")
     end)
     set_color, draw_box_m = saved[1], saved[2]
@@ -225,15 +255,15 @@ T.test("drawer: max draws over many cells: the nearest ones, as sorting every sh
     set_color = function() end
     draw_box_m = function(x, y, z) drawn[#drawn + 1] = (x * x + y * y + (z - 2) ^ 2) end
     local ok, err = pcall(function()
-        local all = Drawer.draw(d, view, 2)
+        local all = Drawer.draw(d, view)
         local every = {}
         for i, v in ipairs(drawn) do every[i] = v end
         table.sort(every)
         for _, cap in ipairs({ 1, 37, 200, all, all + 50 }) do
             drawn = {}
-            local n = Drawer.draw(d, view, 2, cap)
+            local n = Drawer.draw(d, view, cap)
             T.eq(n, math.min(cap, all), "max " .. cap .. ": how many")
-            -- the same ones as the nearest of all (the order is far to near by buckets, not exact)
+            -- the same ones as the nearest of all (the order is near to far by buckets, not exact)
             local got = {}
             for i, v in ipairs(drawn) do got[i] = v end
             table.sort(got)
@@ -242,7 +272,7 @@ T.test("drawer: max draws over many cells: the nearest ones, as sorting every sh
                 if math.abs(got[i] - every[i]) > 1e-9 then ok2 = false end
             end
             T.ok(ok2, "max " .. cap .. ": the nearest ones")
-            T.ok(n == 0 or drawn[n] <= every[1] * 4 + 1, "max " .. cap .. ": a near one last")
+            T.ok(n == 0 or drawn[1] <= every[1] * 4 + 1, "max " .. cap .. ": a near one first")
         end
     end)
     set_color, draw_box_m = saved[1], saved[2]

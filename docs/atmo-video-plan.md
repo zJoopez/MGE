@@ -164,8 +164,16 @@ Not checked in game: `/lm` of such a mod (`mge_tests/video_load-video.tbm`).
   a black back (its slices would play 3,4,1,2). Each frame's top and bottom row is black: filtering at a
   slice's edge mixed in the neighboring frame (a flicker). Videos converted before: convert again.
 - **Costs with several videos** (in game 2026-11-29: fps rises with screens unseen): a video with no screen seen from its front
-  and on screen loads nothing (time and sound go on; Atmo Play only, not MGE's preview); at most one video loads
+  and on screen loads nothing (time and sound go on; MGE's preview too since 2026-11-30: it loaded every video
+  all the time, ~15 loads a second on dust3); at most one video loads
   per drawn frame, turns going round.
+- **Objects in the way** (user, 2026-11-30: screens behind walls cost fps): seen also needs one of 5 rays (picture
+  middle and corners) past the solid atmo shapes (any size: boxes, spheres, pills; see-through and no_depth ones
+  don't count, nor ones outside the graphics level; `Video.occluder`). Asked only when a texture is due, kept 0.25 s (dust3: 3,201
+  shapes, built 4 ms per mod / MGE undo step, a check 0.2 ms at most). The game's own
+  objects and the players don't count. MGE's ghosted lists (all but Atmo and F1) draw no screens and load nothing.
+  In view means the picture's rectangle (cut at the eye; `Video.inView`), not a sphere round the screen: that
+  counted a screen within ~3.7 units behind the camera (user: fps hit close to screens, facing away).
 - **Yield** (user: 60 fps; built 2026-11-29, not run in game): a smoothed game frame without the videos' loading
   over 1/57 s (back under 1/59, so a 60 cap isn't slow; an `fpscap` of 60 or less is measured against itself, re-read every second: read once,
   a cap toggled later made a slideshow) -> each video loads at most twice a

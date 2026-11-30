@@ -48,7 +48,7 @@ local SHORTCUTS = table.concat({
     "Ctrl while dragging the gizmo: snap to the steps, Ctrl + Shift: the Shift step",
     "Shift while dragging Move: stop against other objects",
     "Drag (off the gizmo) / wheel: orbit / zoom camera",
-    "Shift + drag: box select what shows, Ctrl + Shift + drag: everything inside",
+    "Shift + drag: box select what shows, Ctrl + Shift + drag: everything it touches",
 }, "\n")
 
 local px = Widgets.px

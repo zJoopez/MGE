@@ -250,7 +250,8 @@ function Player:stop()
 end
 
 ---Once a drawn frame: the frame due now (the first while stopped). Time runs on whether it's loaded or not
----@param visible boolean? false: no screen of it can be seen, nothing loaded (but a first texture)
+---@param visible (boolean|fun(): boolean)? false: no screen of it can be seen, nothing loaded (but a first texture).
+---A function is asked only when a texture is due (a wall check costs)
 ---@param mayLoad boolean? false: another video loaded this drawn frame, wait for the next
 ---@return boolean ended the video just played out
 ---@return boolean loaded a texture was loaded
@@ -272,7 +273,11 @@ function Player:update(visible, mayLoad)
     end
     -- a texture due: only a visible one's, one a drawn frame across the videos
     if math.floor((index - 1) / Video.PER) + 1 ~= self.shown then
-        if (visible == false and self.texture) or mayLoad == false then return ended, false end
+        if mayLoad == false then return ended, false end
+        if self.texture and visible ~= nil then
+            if type(visible) == "function" then visible = visible() end
+            if visible == false then return ended, false end
+        end
         self:show(index)
         return ended, true
     end
@@ -280,25 +285,34 @@ function Player:update(visible, mayLoad)
     return ended, false
 end
 
--- default.inc's ambient_light_dir, when the shader's can't be read
-local DEFAULT_LIGHT = { 0, 0.70710678, 0.70710678 }
-
 ---The light the pictures are boosted against: the shader's ambient light dir (unit), nil with shaders off
 ---@return number[]?
-function Video.shadedLight()
-    local ok, shaders = pcall(get_option, "shaders")
-    if not ok or not tonumber(shaders) or tonumber(shaders) == 0 then return nil end
-    local got, v = pcall(get_shader_option, 8)
-    if not got or type(v) ~= "table" then return DEFAULT_LIGHT end
-    local x, y, z = tonumber(v[1] or v.r), tonumber(v[2] or v.g), tonumber(v[3] or v.b)
-    local l = x and y and z and math.sqrt(x * x + y * y + z * z) or 0
-    if l < 1e-6 then return DEFAULT_LIGHT end
+function Video.readLight()
+    if get_option("shaders") == 0 then return nil end
+    local v = get_shader_option(8)
+    local x, y, z = v[1], v[2], v[3]
+    local l = math.sqrt(x * x + y * y + z * z)
+    if l < 1e-6 then return { 0, 0, 0 } end -- no direction: every facing side-on
     return { x / l, y / l, z / l }
 end
 
+-- Video.readLight's, read at most once a second (it was 2 engine calls and a table per video per frame) and
+-- again after a graphics reload
+local lightCache = { at = nil, value = nil }
+
+---@return number[]?
+function Video.currentLight()
+    local now = os.clock_real()
+    if not lightCache.at or now - lightCache.at >= 1 then lightCache.at, lightCache.value = now, Video.readLight() end
+    return lightCache.value
+end
+
+---Read the light again next time (after a graphics reload: shaders may have been switched)
+function Video.forgetLight() lightCache.at = nil end
+
 ---set_color's boost for a screen's picture
 ---@param m table the screen's rotation (MatrixTB): its picture faces -y
----@param light number[]? Video.shadedLight()'s
+---@param light number[]? Video.currentLight()'s
 ---@return number
 function Video.boost(m, light)
     if not light then return Video.BOOST end
@@ -311,7 +325,7 @@ end
 ---@param screens table[] Drawer.split's
 function Player:draw(screens)
     if not self.texture then return end
-    local light = Video.shadedLight()
+    local light = Video.currentLight()
     for _, s in ipairs(screens) do
         if s.video == self.name then
             -- the box is thin in y, its front -y: m's second column points to the back
@@ -424,8 +438,8 @@ end
 ---@return number slow
 ---@return number recovered
 function Video.slowFrames()
-    local ok, cap = pcall(function() return tonumber(get_option("fpscap")) end)
-    if ok and cap and cap > 0 and cap <= 60 then return 1 / (cap * 0.9), 1 / (cap * 0.94) end
+    local cap = tonumber(get_option("fpscap"))
+    if cap and cap > 0 and cap <= 60 then return 1 / (cap * 0.9), 1 / (cap * 0.94) end
     return Video.SLOW_FRAME, Video.RECOVERED_FRAME
 end
 
@@ -446,7 +460,8 @@ end
 ---Once a drawn frame. At most one video loads a texture in it (their hitches don't add up; whose turn goes round),
 ---and videos nobody can see load none
 ---@param screens table[]? with isSeen
----@param isSeen (fun(screen: table): boolean)? whether a screen's picture can be seen
+---@param isSeen (fun(screen: table): boolean)? whether a screen's picture can be seen (asked only when one of its
+---video's textures is due)
 ---@return boolean ended the last one playing just played out
 function Set:update(screens, isSeen)
     local before = self:state()
@@ -458,12 +473,11 @@ function Set:update(screens, isSeen)
         local player = self.players[i]
         local visible = true
         if isSeen then
-            visible = false
-            for _, s in ipairs(screens or {}) do
-                if s.video == player.name and isSeen(s) then
-                    visible = true
-                    break
+            visible = function()
+                for _, s in ipairs(screens or {}) do
+                    if s.video == player.name and isSeen(s) then return true end
                 end
+                return false
             end
         end
         local due = not self.slow or not player.texture or now - (player.loadedAt or 0) >= Video.YIELD_EVERY
@@ -476,15 +490,211 @@ function Set:update(screens, isSeen)
     return before ~= "stopped" and self:state() == "stopped"
 end
 
----Whether a screen's picture can be seen from `eye`: from its front (-y; the back is black) and on screen
----@param screen table Drawer.split's
----@param eye number[]
----@param onScreen fun(x: number, y: number, z: number, radius: number): boolean
+-- Objects in the way: a screen behind a wall loaded frames as if seen. Rays from the eye to its picture's middle and
+-- corners against the solid shapes
+Video.OCCLUSION_EVERY = 0.25 -- s a screen's answer is kept
+
+---A solid shape as a ray test. Box sides are full lengths; a sphere's size[1] is its radius; a pill's (capsule's,
+---"cylinder" in files) size[1] its radius, size[2] its straight length along az
+---@param shape string "box"|"sphere"|"capsule"|"cylinder"
+---@param pos number[]
+---@param ax number[] unit axes in the world
+---@param ay number[]
+---@param az number[]
+---@param size number[]
+---@return table
+function Video.occluder(shape, pos, ax, ay, az, size)
+    if shape == "sphere" then return { kind = "sphere", c = pos, r = math.abs(size[1]) } end
+    if shape == "capsule" or shape == "cylinder" then
+        local r, half = math.abs(size[1]), math.abs(size[2]) / 2
+        return { kind = "capsule", c = pos, r = half + r, radius = r, half = half, z = az }
+    end
+    local hx, hy, hz = math.abs(size[1]) / 2, math.abs(size[2]) / 2, math.abs(size[3]) / 2
+    return { kind = "box", c = pos, r = math.sqrt(hx * hx + hy * hy + hz * hz), x = ax, y = ay, z = az, hx = hx,
+        hy = hy, hz = hz }
+end
+
+---The segment a -> a + d (t 0..1) against a box's slab along axis u, half width e; c the center from a
+---@return number? tmin nil: misses
+---@return number? tmax
+local function slab(u, e, cx, cy, cz, dx, dy, dz, tmin, tmax)
+    local p = u[1] * cx + u[2] * cy + u[3] * cz
+    local f = u[1] * dx + u[2] * dy + u[3] * dz
+    if f > -1e-12 and f < 1e-12 then
+        if p - e > 0 or p + e < 0 then return nil end
+        return tmin, tmax
+    end
+    local t1, t2 = (p - e) / f, (p + e) / f
+    if t1 > t2 then t1, t2 = t2, t1 end
+    if t1 > tmin then tmin = t1 end
+    if t2 < tmax then tmax = t2 end
+    if tmin > tmax then return nil end
+    return tmin, tmax
+end
+
+local function clamp01(v)
+    if v < 0 then return 0 elseif v > 1 then return 1 end
+    return v
+end
+
+---Squared distance between the segments 0 -> d and b -> b + e (Ericson, Real-Time Collision Detection 5.1.9)
+local function segmentsDist2(dx, dy, dz, bx, by, bz, ex, ey, ez)
+    local rx, ry, rz = -bx, -by, -bz
+    local a, e, f = dx * dx + dy * dy + dz * dz, ex * ex + ey * ey + ez * ez, ex * rx + ey * ry + ez * rz
+    local s, t = 0, 0
+    if a <= 1e-12 then
+        if e > 1e-12 then t = clamp01(f / e) end
+    else
+        local c = dx * rx + dy * ry + dz * rz
+        if e <= 1e-12 then
+            s = clamp01(-c / a)
+        else
+            local b = dx * ex + dy * ey + dz * ez
+            local denom = a * e - b * b
+            if denom > 1e-12 then s = clamp01((b * f - c * e) / denom) end
+            t = (b * s + f) / e
+            if t < 0 then
+                t, s = 0, clamp01(-c / a)
+            elseif t > 1 then
+                t, s = 1, clamp01((b - c) / a)
+            end
+        end
+    end
+    local qx, qy, qz = rx + dx * s - ex * t, ry + dy * s - ey * t, rz + dz * s - ez * t
+    return qx * qx + qy * qy + qz * qz
+end
+
+---Whether the segment from a to b passes through any occluder
+---@param occluders table[] Video.occluder's
 ---@return boolean
-function Video.isSeen(screen, eye, onScreen)
+function Video.blocked(occluders, ax, ay, az, bx, by, bz)
+    local dx, dy, dz = bx - ax, by - ay, bz - az
+    local dd = dx * dx + dy * dy + dz * dz
+    for _, o in ipairs(occluders) do
+        local c = o.c
+        local cx, cy, cz = c[1] - ax, c[2] - ay, c[3] - az
+        -- the segment's nearest point to the center against the bounding sphere first
+        local t = dd > 0 and (cx * dx + cy * dy + cz * dz) / dd or 0
+        if t < 0 then t = 0 elseif t > 1 then t = 1 end
+        local qx, qy, qz = cx - dx * t, cy - dy * t, cz - dz * t
+        if qx * qx + qy * qy + qz * qz <= o.r * o.r then
+            local kind = o.kind
+            if kind == "sphere" then return true end
+            if kind == "capsule" then
+                local u, h = o.z, o.half
+                if segmentsDist2(dx, dy, dz, cx - u[1] * h, cy - u[2] * h, cz - u[3] * h, u[1] * 2 * h, u[2] * 2 * h,
+                    u[3] * 2 * h) <= o.radius * o.radius then
+                    return true
+                end
+            else
+                local tmin, tmax = slab(o.x, o.hx, cx, cy, cz, dx, dy, dz, 0, 1)
+                if tmin then tmin, tmax = slab(o.y, o.hy, cx, cy, cz, dx, dy, dz, tmin, tmax) end
+                if tmin then tmin = slab(o.z, o.hz, cx, cy, cz, dx, dy, dz, tmin, tmax) end
+                if tmin then return true end
+            end
+        end
+    end
+    return false
+end
+
+-- where the rays aim on a picture: its middle and corners (80% out), 0.05 in front of it
+local AIMS = { { 0, 0 }, { 0.8, 0.8 }, { 0.8, -0.8 }, { -0.8, 0.8 }, { -0.8, -0.8 } }
+
+---Whether walls hide all of a screen's picture from the eye
+---@param screen table Drawer.split's (its picture on the front, -y)
+---@param eye number[]
+---@param occluders table[]
+---@return boolean
+function Video.hidden(screen, eye, occluders)
     local p, m, s = screen.pos, screen.rot, screen.size
+    local front = -s[2] / 2 - 0.05
+    local fx, fy, fz = p[1] + m.r1 * front, p[2] + m.r5 * front, p[3] + m.r9 * front
+    local w, h = s[1] / 2, s[3] / 2
+    for _, aim in ipairs(AIMS) do
+        local u, v = aim[1] * w, aim[2] * h
+        local x, y, z = fx + m.r0 * u + m.r2 * v, fy + m.r4 * u + m.r6 * v, fz + m.r8 * u + m.r10 * v
+        if not Video.blocked(occluders, eye[1], eye[2], eye[3], x, y, z) then return false end
+    end
+    return true
+end
+
+-- the picture's corners in turn round it, and where the view cuts it in front of the eye
+local CORNERS = { { 1, 1 }, { 1, -1 }, { -1, -1 }, { -1, 1 } }
+local NEAR = 0.05
+local depths, sides, ups = {}, {}, {} -- reused: the corners from the eye in view axes
+
+---Whether a screen's picture (its front rectangle) is in the view: the part in front of the eye (corners behind it cut
+---off at NEAR) projected, its bounds against the screen's. A sphere round the screen counted one close behind the
+---camera as in view
+---@param screen table Drawer.split's
+---@param view table Drawer.measureView's or MGE's WorldSelect projection (eye, axes, cx, cy, m11..m22, w, h)
+---@return boolean
+function Video.inView(screen, view)
+    local p, m, s = screen.pos, screen.rot, screen.size
+    local e, f, r, u = view.eye, view.forward, view.right, view.up
+    local front = -s[2] / 2
+    local fx, fy, fz = p[1] + m.r1 * front - e[1], p[2] + m.r5 * front - e[2], p[3] + m.r9 * front - e[3]
+    local w, h = s[1] / 2, s[3] / 2
+    for k, c in ipairs(CORNERS) do
+        local x, y, z = fx + (m.r0 * c[1] * w + m.r2 * c[2] * h), fy + (m.r4 * c[1] * w + m.r6 * c[2] * h),
+            fz + (m.r8 * c[1] * w + m.r10 * c[2] * h)
+        depths[k], sides[k], ups[k] = x * f[1] + y * f[2] + z * f[3], x * r[1] + y * r[2] + z * r[3],
+            x * u[1] + y * u[2] + z * u[3]
+    end
+    local lox, loy, hix, hiy = math.huge, math.huge, -math.huge, -math.huge
+    local function add(d, a, b)
+        local sx = view.cx + view.m11 * a / d + view.m12 * b / d
+        local sy = view.cy + view.m21 * a / d + view.m22 * b / d
+        if sx < lox then lox = sx end
+        if sx > hix then hix = sx end
+        if sy < loy then loy = sy end
+        if sy > hiy then hiy = sy end
+    end
+    for k = 1, 4 do
+        local n = k % 4 + 1
+        local d1, d2 = depths[k], depths[n]
+        if d1 >= NEAR then add(d1, sides[k], ups[k]) end
+        if (d1 >= NEAR) ~= (d2 >= NEAR) then -- the edge crosses the cut: where
+            local t = (d1 - NEAR) / (d1 - d2)
+            add(NEAR, sides[k] + (sides[n] - sides[k]) * t, ups[k] + (ups[n] - ups[k]) * t)
+        end
+    end
+    return hix >= 0 and lox <= view.w and hiy >= 0 and loy <= view.h
+end
+
+---Whether a screen's picture can be seen from the view's eye: from its front (-y; the back is black), in the view,
+---and (with occluders) not hidden behind objects, that answer kept OCCLUSION_EVERY
+---@param screen table Drawer.split's
+---@param view table see Video.inView
+---@param occluders table[]? Video.occluder's
+---@return boolean
+function Video.isSeen(screen, view, occluders)
+    local p, m, eye = screen.pos, screen.rot, view.eye
     if (eye[1] - p[1]) * -m.r1 + (eye[2] - p[2]) * -m.r5 + (eye[3] - p[3]) * -m.r9 <= 0 then return false end
-    return onScreen(p[1], p[2], p[3], math.sqrt(s[1] * s[1] + s[2] * s[2] + s[3] * s[3]) / 2)
+    if not Video.inView(screen, view) then return false end
+    if not (occluders and occluders[1]) then return true end
+    local now = os.clock_real()
+    if not screen.hiddenAt or now - screen.hiddenAt >= Video.OCCLUSION_EVERY then
+        screen.hiddenAt, screen.hidden = now, Video.hidden(screen, eye, occluders)
+    end
+    return not screen.hidden
+end
+
+---Atmo Play's occluders: its drawn shapes (Drawer.split's items, those of the graphics level) that hide what's behind
+---them (solid, writing depth), props left out
+---@param items table[]
+---@param props table<integer, any>? the props by atmo index
+---@return table[]
+function Video.occludersOf(items, props)
+    local out = {}
+    for _, item in ipairs(items) do
+        if item.color[4] >= 1 and not item.noDepth and not (props and props[item.index]) then
+            local m = item.rot
+            out[#out + 1] = Video.occluder(item.shape, item.pos, { m.r0, m.r4, m.r8 }, { m.r1, m.r5, m.r9 },
+                { m.r2, m.r6, m.r10 }, item.size)
+        end
+    end
+    return out
 end
 
 ---draw3d: the players' screens; the others (off, missing, or no set: videos off) black
@@ -516,8 +726,9 @@ function Set:close()
     for _, player in ipairs(self.players) do player:close() end
 end
 
----resolution_changed
+---resolution_changed: the textures, and the light (shaders may have been switched)
 function Set:reloadTextures()
+    Video.forgetLight()
     for _, player in ipairs(self.players) do player:reloadTextures() end
 end
 

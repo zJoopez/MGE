@@ -190,7 +190,7 @@ local function ghostOnScreen(x, y, z, r)
     return onScreen(ghostProbe)
 end
 
--- Atmo drawing: at most AtmoLayer.maxDraws on-screen ghosts a frame, the nearest, drawn far to near.
+-- Atmo drawing: at most AtmoLayer.maxDraws on-screen ghosts a frame, the nearest (solid near to far, see-through far to near).
 -- Objects list: translucent ghosts in AtmoLayer.color. Atmo list: own colors, selected ones in the
 -- highlight color (color only, so thousands selected all show), where a drag has them
 
@@ -301,7 +301,7 @@ local function collectAtmo(full, plain, most)
     local list = ModData.parsed.atmo or {}
     local ghosts = readyGhosts(list)
     -- props moved in a fight (playable mods) are drawn where they are now
-    local moved = MGE.Playable and MGE.Playable.movedGhost
+    local moved = MGE.Playable and MGE.Playable.moving() and MGE.Playable.movedGhost -- none: a call per object saved
     visN, selN = 0, 0
     if not full then
         for i in ipairs(list) do
@@ -384,17 +384,27 @@ local function drawAtmo(full, plain)
             capsule(p[1], p[2], p[3], s[2], s[1] + grow / 2, rot)
         end
     end
-    -- see-through shapes write depth, so drawn first they hide what's behind. Atmo list and play view: far to
-    -- near, all show (max draws keeps under the game's limit). Faint ghosts (other lists): near to far, the
-    -- near ones hide the rest, else a thousand stack into fog
-    local from, to, step = n, 1, -1
-    if not full then from, to, step = 1, n, 1 end
-    -- Settings > Shade: fading by distance, Atmo Play's formula (selected ones keep the plain highlight color)
-    local Drawer = MGE.AtmoPlay and MGE.AtmoPlay.Drawer
-    local factors = view and MGE.AtmoLayer.shade and Drawer and Drawer.shadeFactors(Drawer.SHADE_STRENGTH) or nil
-    for k = from, to, step do
+    -- solid ones near to far: the nearest fill the depth first, so what they cover isn't shaded (less work for the
+    -- graphics card); then see-through ones far to near: they write depth, drawn first they hid what's behind.
+    -- Faint ghosts (other lists, all see-through) go near to far: the near ones hide the rest, else a thousand
+    -- stack into fog. Settings > Shade: fading by distance, Atmo Play's formula (selected ones keep the plain
+    -- highlight color)
+    local Drawer = MGE.AtmoPlay.Drawer
+    local factors = view and MGE.AtmoLayer.shade and Drawer.shadeFactors(Drawer.SHADE_STRENGTH) or nil
+    local seeThrough = false
+    for k = 1, n do
         local i = visOrder[k]
-        draw(visG[i], visC[i], visA[i], visGrow[i], factors and Drawer.shadeAt(factors, visDist[i]) or 1)
+        if full and visA[i] < 1 then
+            seeThrough = true
+        else
+            draw(visG[i], visC[i], visA[i], visGrow[i], factors and Drawer.shadeAt(factors, visDist[i]) or 1)
+        end
+    end
+    for k = seeThrough and n or 0, 1, -1 do
+        local i = visOrder[k]
+        if visA[i] < 1 then
+            draw(visG[i], visC[i], visA[i], visGrow[i], factors and Drawer.shadeAt(factors, visDist[i]) or 1)
+        end
     end
     local color = Highlight.color -- selected last: see-through, they'd hide what's behind
     for k = 1, math.min(selN, most) do draw(selG[k], color, selA[k], selGrow[k], 1) end
@@ -552,15 +562,18 @@ local function drawLinkHighlights(slot)
     end
 end
 
-add_hook("draw3d", MGE.hookname, function()
-    -- video screens first: opaque, and see-through atmo drawn before them hid them (it writes depth)
-    if MGE.Video then
-        local okVideo, videoErr = pcall(MGE.Video.draw)
-        if not okVideo and not Highlight.errorShown then
-            Highlight.errorShown = true
-            MGE.say("video error: " .. tostring(videoErr))
-        end
+---The video screens, before the atmo (opaque: see-through atmo drawn before them hid them, it writes depth)
+---@param shown boolean false: atmo shows as ghosts here, and so do the screens (MGE.Video.draw)
+local function drawVideo(shown)
+    if not MGE.Video then return end
+    local ok, err = pcall(MGE.Video.draw, shown)
+    if not ok and not Highlight.errorShown then
+        Highlight.errorShown = true
+        MGE.say("video error: " .. tostring(err))
     end
+end
+
+add_hook("draw3d", MGE.hookname, function()
     local Main = MGE.Main -- created after this module loads
     if not Main or not Main.window then return end
     local ok, err = pcall(function()
@@ -573,10 +586,13 @@ add_hook("draw3d", MGE.hookname, function()
         -- the Align view hides the window but shows the editing scene
         if not Main.window.displayed and not (MGE.Align and MGE.Align.active) then
             -- window hidden (F1): the atmo as in game. The placement view draws alone
-            if not MGE.isPlacing() then drawAtmo(true, true) end
+            local placing = MGE.isPlacing()
+            drawVideo(not placing)
+            if not placing then drawAtmo(true, true) end
             return
         end
         if Main.listTab == "players" and not Main.partsShown() then
+            drawVideo(false)
             drawAtmo(false) -- faint ghosts, apart from solid objects
             -- selected players, or the scaled ones during a scale drag
             local Players = MGE.Players
@@ -587,6 +603,7 @@ add_hook("draw3d", MGE.hookname, function()
             return
         end
         if Main.partsShown() then
+            drawVideo(false)
             drawAtmo(false)
             local Players, PartTarget = MGE.Players, MGE.PartTarget
             local scale = PartTarget and PartTarget.scalePreview
@@ -635,6 +652,7 @@ add_hook("draw3d", MGE.hookname, function()
             return
         end
         if Main.jointsShown() then
+            drawVideo(false)
             -- picking or an edited draft: the draft instead
             if Main.linkSlot() or MGE.Joints.draft then
                 drawLinkHighlights(Main.selectedSlot())
@@ -644,9 +662,10 @@ add_hook("draw3d", MGE.hookname, function()
             return
         end
         -- the game caps shapes a frame: preview, atmo and selection each get a share
+        local atmo = Main.listTab == "atmo"
+        drawVideo(atmo)
         for _, box in ipairs(boxes or {}) do drawPreviewBox(box) end
         for _, p in ipairs(anchors or {}) do drawAnchor(p[1], p[2], p[3]) end -- Generate's joints
-        local atmo = Main.listTab == "atmo"
         drawAtmo(atmo)
         -- a pick in progress (color picker): the hovered object in white
         local WorldSelect = MGE.WorldSelect

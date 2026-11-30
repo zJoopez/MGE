@@ -226,14 +226,18 @@ end
 ---@return boolean drawn
 ---@return table[]? screens
 local function drawModAtmo(atmoLines, dynamics)
-    state.drawer = nil
+    state.drawer, state.occluders = nil, nil
     if not manager() then
         say("the game's atmosphere manager isn't loaded, the atmo isn't drawn")
         return false
     end
-    local split = Drawer.split(atmoLines, dynamics and dynamics.byIndex)
+    -- shapes outside the graphics level are dropped now, as the game does when it loads an atmo (a settings change:
+    -- the next fight's start reloads, onMatchBegin)
+    state.level = Drawer.graphicsLevel()
+    local split = Drawer.split(atmoLines, dynamics and dynamics.byIndex, state.level)
     state.drawer = Drawer.new(split, dynamics and dynamics.byIndex)
     state.drawer.left = split.game
+    if split.screens[1] then state.occluders = Video.occludersOf(split.items, dynamics and dynamics.byIndex) end
     if not writeLines(Runtime.ATMO_FOLDER .. Runtime.CACHE_ATMO, split.gameLines) then
         say("couldn't write data/atmospheres/" .. Runtime.CACHE_ATMO .. ", the atmo isn't drawn")
         return false
@@ -454,9 +458,13 @@ local function onMatchBegin()
         return
     end
     local name = get_game_rules().mod
-    if not (name == state.modName and state.signature and unchanged(state.signature)) then
+    local level = Drawer.graphicsLevel() -- changed since the load: shapes of another level
+    if not (name == state.modName and level == state.level and state.signature and unchanged(state.signature)) then
         local mod = readMod(name)
-        if name ~= state.modName or mod.signature or mod.raw ~= state.modRaw then switchMod(name, mod) end
+        if name ~= state.modName or level ~= state.level or mod.signature or mod.raw ~= state.modRaw then
+            state.level = level
+            switchMod(name, mod)
+        end
     end
     if state.loaded then
         local ws = get_world_state()
@@ -500,7 +508,8 @@ end
 
 ---draw2d, between physics steps: fights move the pools here
 local function onDraw2d()
-    if state.loaded and not Runtime.mgeRunning() then
+    local loaded = state.loaded
+    if loaded and (loaded.driver or loaded.dynamics or NS.DebugLog) and not Runtime.mgeRunning() then
         local ws = get_world_state()
         debugCall("frame", ws)
         drawProps(ws)
@@ -515,16 +524,6 @@ local function onDraw2d()
     end
 end
 
----The game's graphics level (0-2), as the atmo manager reads it
-local function graphicsLevel()
-    local settings = rawget(_G, "Settings")
-    if type(settings) == "table" and settings.GetLevel then
-        local ok, level = pcall(settings.GetLevel)
-        if ok and tonumber(level) then return tonumber(level) end
-    end
-    return 2
-end
-
 ---draw3d: screens, our own atmo, then the props' ghosts. See-through shapes write depth, so anything drawn
 ---after one is hidden behind it: opaque screens go first, ghosts after their props
 local function onDraw3d()
@@ -536,9 +535,7 @@ local function onDraw3d()
     end
     if loaded and loaded.video and not Runtime.mgeRunning() then
         local video = loaded.video
-        local isSeen = view and function(screen)
-            return Video.isSeen(screen, view.eye, function(x, y, z, r) return Drawer.onScreen(view, x, y, z, r) end)
-        end or nil
+        local isSeen = view and function(screen) return Video.isSeen(screen, view, state.occluders) end or nil
         local ok, ended = pcall(function()
             local over = video:update(loaded.screens, isSeen)
             video:draw(loaded.screens)
@@ -554,7 +551,7 @@ local function onDraw3d()
     local drawer = state.drawer
     if drawer and not Runtime.mgeRunning() then
         local t = Runtime.measure and os.clock()
-        local ok, drawn = pcall(Drawer.draw, drawer, view, graphicsLevel(), Runtime.settings.maxDraws,
+        local ok, drawn = pcall(Drawer.draw, drawer, view, Runtime.settings.maxDraws,
             Runtime.settings.shade and Drawer.SHADE_STRENGTH or 0)
         if not ok then
             if not state.drawError then -- once a mod; it tries again every frame

@@ -635,7 +635,7 @@ run("max draws: 1000 by default, a limit saved, read back and passed to the draw
     T.eq(Runtime.settings.maxDraws, 500, "read back")
     local Drawer, seen = ATMOPLAY.Drawer, nil
     local original = Drawer.draw
-    Drawer.draw = function(_, _, _, maxDraws) seen = maxDraws return 0 end
+    Drawer.draw = function(_, _, maxDraws) seen = maxDraws return 0 end
     local ok, err = pcall(function()
         game.lm("arena.tbm")
         game.fire("draw3d")
@@ -643,6 +643,39 @@ run("max draws: 1000 by default, a limit saved, read back and passed to the draw
     Drawer.draw = original
     assert(ok, err)
     T.eq(seen, 500, "the drawer gets it")
+end)
+
+run("graphics level: the menu's formula from the options, read when a mod loads (as the game's atmo); a fight start after a change reloads", function(game)
+    startRuntime()
+    local Drawer, seen = ATMOPLAY.Drawer, nil
+    local original = Drawer.split
+    Drawer.split = function(lines, props, level)
+        seen = level
+        return original(lines, props, level)
+    end
+    local ok, err = pcall(function()
+        game.options.shaders = 0
+        game.lm("arena.tbm")
+        T.eq(seen, 0, "shaders off: 0")
+        game.options.shaders = 1
+        for _, name in ipairs({ "reflection", "ambientocclusion", "fluid", "raytracing", "softshadow", "effects", "obj",
+            "particles" }) do
+            game.options[name] = 0
+        end
+        game.fire("draw3d")
+        game.fire("resolution_changed")
+        T.eq(seen, 0, "drawing or a graphics reload: not read again")
+        game.lm("arena.tbm")
+        T.eq(seen, 1, "the next fight: shaders on, little else: 1")
+        seen = nil
+        game.lm("arena.tbm")
+        T.eq(seen, nil, "the same level: kept, not read again")
+        game.options.raytracing, game.options.ambientocclusion = 1, 1
+        game.lm("arena.tbm")
+        T.eq(seen, 2, "6 points of extras: 2")
+    end)
+    Drawer.split = original
+    assert(ok, err)
 end)
 
 run("shade: off by default, on saved, read back and its strength passed to the drawer", function(game)
@@ -655,7 +688,7 @@ run("shade: off by default, on saved, read back and its strength passed to the d
     T.eq(Runtime.settings.shade, true, "read back")
     local Drawer, seen = ATMOPLAY.Drawer, nil
     local original = Drawer.draw
-    Drawer.draw = function(_, _, _, _, shade) seen = shade return 0 end
+    Drawer.draw = function(_, _, _, shade) seen = shade return 0 end
     local ok, err = pcall(function()
         game.lm("arena.tbm")
         game.fire("draw3d")

@@ -58,8 +58,10 @@ end
 ---Splits an atmo into the plain shapes Atmo Play draws (props always: they move) and the lines the game keeps
 ---@param atmoLines string[]
 ---@param props table<integer, any>? the props by atmo index
+---@param level integer? the game's graphics level (Drawer.graphicsLevel): shapes whose min_level / max_level leave it
+---out are dropped, as the game does when it loads an atmo. nil: all kept
 ---@return { items: AtmoPlayDrawItem[], screens: table[], gameLines: string[], own: integer, game: integer, hidden: integer }
-function Drawer.split(atmoLines, props)
+function Drawer.split(atmoLines, props, level)
     local entities, header = Colliders.entities(atmoLines)
     local parents = {}
     for _, e in ipairs(entities) do
@@ -93,6 +95,8 @@ function Drawer.split(atmoLines, props)
         elseif not isProp and (reason or not p.pos) then
             game = game + 1
             for _, line in ipairs(e.lines) do gameLines[#gameLines + 1] = line end
+        elseif level and (level < (tonumber(p.min_level) or 0) or level > (tonumber(p.max_level) or 2)) then
+            hidden = hidden + 1 -- not drawn at this graphics level (as the game, read at load)
         else
             own = own + 1
             local shape = Colliders.shapeOf(p.shape) or "box" -- the game draws pills as capsules
@@ -115,6 +119,22 @@ function Drawer.split(atmoLines, props)
         end
     end
     return { items = items, screens = screens, gameLines = gameLines, own = own, game = game, hidden = hidden }
+end
+
+-- the graphics level's options and their points, as the game's menu counts them (Settings.GetLevel)
+local LEVEL_OPTIONS = { reflection = 1, ambientocclusion = 2, fluid = 1, raytracing = 4, softshadow = 1, effects = 1,
+    obj = 1, particles = 1 }
+
+---The game's graphics level (0-2) as its menu works it out (Settings.GetLevel: the menu's, not always loaded): 0 with
+---shaders off, 2 with 6+ points of extras, else 1. Read when a mod loads, as the game reads it when an atmo loads
+---@return integer
+function Drawer.graphicsLevel()
+    if get_option("shaders") == 0 then return 0 end
+    local total = 0
+    for name, points in pairs(LEVEL_OPTIONS) do
+        if get_option(name) ~= 0 then total = total + points end
+    end
+    return total >= 6 and 2 or 1
 end
 
 ---------------------------------------------------------------------------------------------------- the drawer
@@ -243,7 +263,7 @@ local lastColor, lastShade = nil, 1 -- set_color only when either changes
 -- Shade (a setting in Atmo Play and MGE): shapes darkened by distance from the camera, strength x
 -- (1 - e^(-d / SHADE_SCALE)), so
 -- one color's faces at different depths tell apart (the game shades a face by its facing only). In SHADE_BANDS
--- steps: shapes go far to near, so set_color stays rare. Kept light: 0.35 / 0.6 made maps look dark (user)
+-- steps: shapes go in distance order, so set_color stays rare. Kept light: 0.35 / 0.6 made maps look dark (user)
 Drawer.SHADE_STRENGTH = 0.2 -- with Shade on
 Drawer.SHADE_SCALE = 20 -- game units: 63% of the strength this far, ~95% at 60
 Drawer.SHADE_BANDS = 16
@@ -336,14 +356,13 @@ local function orderNearest(n, most)
     for k = 1, m do visible[first + k - 1] = boundary[k] end
 end
 
----draw3d: the nearest maxDraws on-screen shapes, drawn far to near. Cells go nearest first; once maxDraws are found,
+---draw3d: the nearest maxDraws on-screen shapes, solid near to far, see-through far to near. Cells go nearest first; once maxDraws are found,
 ---the farthest of them is a threshold past which cells and shapes are skipped (same result, less work)
 ---@param view table? Drawer.measureView's (nil: unordered, the first maxDraws)
----@param level integer the game's graphics level (0-2)
 ---@param maxDraws integer? nil or 0: all
 ---@param shade number? Shade strength 0-1 (Drawer.SHADE_STRENGTH when on); nil or 0: off
 ---@return integer drawn
-function Drawer.draw(d, view, level, maxDraws, shade)
+function Drawer.draw(d, view, maxDraws, shade)
     lastColor, lastShade = nil, 1 -- others drew in between
     local cap = (maxDraws and maxDraws > 0) and maxDraws or math.huge
     local n = 0
@@ -352,7 +371,7 @@ function Drawer.draw(d, view, level, maxDraws, shade)
     if e then ex, ey, ez = e[1], e[2], e[3] end
     for _, item in ipairs(d.moving) do -- props first (few, not in cells)
         local prop = item.prop
-        if not prop.entry and level >= item.minLevel and level <= item.maxLevel then
+        if not prop.entry then
             local p = prop.pos
             if onScreen(view, p[1], p[2], p[3], item.radius) then
                 n = n + 1
@@ -384,15 +403,13 @@ function Drawer.draw(d, view, level, maxDraws, shade)
         local items = cell.items
         for j = 1, #items do
             local item = items[j]
-            if level >= item.minLevel and level <= item.maxLevel then
-                local p = item.pos
-                local dx, dy, dz = p[1] - ex, p[2] - ey, p[3] - ez
-                local dist = dx * dx + dy * dy + dz * dz
-                if dist < threshold and onScreen(view, p[1], p[2], p[3], item.radius) then
-                    n = n + 1
-                    visible[n] = item
-                    item.at, item.atRot, item.dist = p, item.rot, dist
-                end
+            local p = item.pos
+            local dx, dy, dz = p[1] - ex, p[2] - ey, p[3] - ez
+            local dist = dx * dx + dy * dy + dz * dz
+            if dist < threshold and onScreen(view, p[1], p[2], p[3], item.radius) then
+                n = n + 1
+                visible[n] = item
+                item.at, item.atRot, item.dist = p, item.rot, dist
             end
         end
         if e and threshold == math.huge and n >= cap then
@@ -404,13 +421,26 @@ function Drawer.draw(d, view, level, maxDraws, shade)
     for i = #visible, n + 1, -1 do visible[i] = nil end
     if e then orderNearest(n, cap) end
     if n > cap then n = cap end
-    -- far to near: see-through shapes write depth, so drawn first they hid what's behind (max draws keeps the
-    -- count under the game's limit, so the order needn't)
+    -- solid ones near to far: the nearest fill the depth first, so what they cover isn't shaded (less work for the
+    -- graphics card); then see-through ones far to near: they write depth, drawn first they hid what's behind. Max
+    -- draws, not the order, keeps the count under the game's limit
     local factors = e and shade and shade > 0 and Drawer.shadeFactors(shade) or nil
-    for i = n, 1, -1 do
+    local seeThrough = false
+    for i = 1, n do
         local item = visible[i]
-        local p = item.at
-        drawItem(item, p[1], p[2], p[3], item.atRot, factors and Drawer.shadeAt(factors, item.dist) or 1)
+        if item.color[4] < 1 then
+            seeThrough = true
+        else
+            local p = item.at
+            drawItem(item, p[1], p[2], p[3], item.atRot, factors and Drawer.shadeAt(factors, item.dist) or 1)
+        end
+    end
+    for i = seeThrough and n or 0, 1, -1 do
+        local item = visible[i]
+        if item.color[4] < 1 then
+            local p = item.at
+            drawItem(item, p[1], p[2], p[3], item.atRot, factors and Drawer.shadeAt(factors, item.dist) or 1)
+        end
     end
     d.drawn = n
     return n
