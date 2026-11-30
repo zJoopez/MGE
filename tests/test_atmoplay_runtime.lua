@@ -760,6 +760,44 @@ run("video: on videos play from the load; the player's Video off loads nothing, 
     assert(ok, err)
 end)
 
+run("video: a screen whose video isn't in the mod plays from custom/, and says so", function(game)
+    local Format = ATMOPLAY.Format
+    local lines = { "env_obj 1", "    shape box", "    flag 8", "", Format.headerLine({ mode = Format.DRAW_MODE }) }
+    for _, line in ipairs({ "env_obj a", "shape box", "pos 0 6 3", "sides 6.4 0.2 4.8", "video clip",
+        "env_obj b", "shape box", "pos 9 6 3", "sides 6.4 0.2 4.8", "video mine" }) do
+        lines[#lines + 1] = Format.ATMO_PREFIX .. line
+    end
+    for _, line in ipairs({ "#atmovideo 2 name=clip fps=10 frames=1 per=4 x", "#vf 1 7", "#v abc", "#atmovideo end" }) do
+        lines[#lines + 1] = line
+    end
+    game.files["../data/mod/tv.tbm"] = table.concat(lines, "\n")
+    local names = { "load_texture", "unload_texture", "run_cmd", "set_color", "draw_box_m" }
+    local saved = {}
+    for _, name in ipairs(names) do saved[name] = rawget(_G, name) end
+    local realOpen, realClock = io.open, os.clock_real
+    os.clock_real = function() return 1 end
+    local info = "atmovideo 1\nfps 10\nframes 4\nper 4\nframe 4 4\n"
+    io.open = function(path, mode)
+        if mode == "wb" then return { write = function() end, close = function() end } end
+        if path == "custom/mine/info.txt" then return { read = function() return info end, close = function() end } end
+        return path:match("readme%.txt$") and { close = function() end } or nil
+    end
+    load_texture, unload_texture = function() return 1 end, function() end
+    run_cmd, set_color, draw_box_m = function() end, function() end, function() end
+    local ok, err = pcall(function()
+        startRuntime()
+        local before = #game.said
+        game.lm("tv.tbm")
+        local said = table.concat(game.said, "\n", before + 1)
+        T.ok(said:find("mine not in the mod", 1, true) ~= nil, said)
+        T.ok(not said:find("clip", 1, true), "the one in the mod isn't named")
+        game.lm("plain.tbm")
+    end)
+    io.open, os.clock_real = realOpen, realClock
+    for _, name in ipairs(names) do rawset(_G, name, saved[name]) end
+    assert(ok, err)
+end)
+
 run("video: left in the mod file, never read whole; loaded again only when the file changes", function(game)
     local Format = ATMOPLAY.Format
     local head = table.concat({ "env_obj 1", "    flag 8", "", Format.headerLine({ mode = Format.DRAW_MODE }),

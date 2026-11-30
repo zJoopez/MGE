@@ -55,7 +55,8 @@ full color 640 MB, 256 colors 222, 64 colors 140. Bad Apple (3:39, 256x192 gray,
   by the lengths (a length off a marker: that block in chunks). 1.2 GB mod (rr3 packed, offline): 97 ms, 1.8 MB
   read, 3,201 reads; reading it all was 3.9 s. The rest of the mod is read as usual; a texture's lines are read from the file when due (`Format.fileReader`). Video is never held whole. A
   new fight compares the size, the part before the first block and the last 4 KB instead of reading again.
-- **Source:** the mod's block, else `custom/<name>/`.
+- **Source:** the mod's block, else `custom/<name>/`. One from `custom/` is named in chat at load: players the
+  mod is shared with see a black screen there (a lighter export once passed for complete).
 - **Playing:** real time from the mod's load, a player a video (`Video.newSet`), all together, one heard
   (`music play`; a block's ogg written to `atmoplay/video/<name>.ogg`). Player setting Video on / off
   (`video` in atmoplay.cfg): off loads nothing, screens black.
@@ -101,7 +102,7 @@ full color 640 MB, 256 colors 222, 64 colors 140. Bad Apple (3:39, 256x192 gray,
 - **Save writes no video** (a 260 MB mod ran MGE out of memory when Save packed); saving over a file holding
   video that's in no `custom/` folder asks. **World > Export > Video mod** writes `exp_<name>_video.tbm`:
   blocks copied byte for byte from the open file when they match `custom/` (header and first texture), else
-  packed from it, a piece at a time. At most 1,900 MB of video (`MAX_PACK`). In game 2026-11-30: dust3
+  packed from it, a piece at a time. A video that doesn't fit: a confirmation names it before writing. At most 1,900 MB of video (`MAX_PACK`). In game 2026-11-30: dust3
   with ba3 + rr3 exported to 1,476 MB (a freeze of seconds, then fine), `/lm` worked and played with `custom/`
   deleted (scan 306 ms offline). 1.7 GB crashed the game when MGE's Save held it whole. Likely hard limit 2 GB: Lua 5.1 on Windows
   seeks with 32-bit offsets (inferred, not tried); the game is 32-bit (large address aware).
@@ -166,6 +167,11 @@ Streaming, 1 frame a texture (`tools/video_stress.lua`):
 
 Base64 decoding was the mod route's cost (53 ms a 720p color frame); raw blocks closed most of the gap. What's
 left is load time, by texture size (hence the sizes); extracting to files isn't worth it.
+
+With sizes (dust3, ba3 + rr3 720p, budget mostly one size down), per load: from the folder half 9 ms, quarter
+2.7; from the 1.48 GB mod quarter 5.4 ms plus 1-2 ms read and decode (one 91 ms read, likely the first, uncached).
+Game 88-95 fps from the mod, 92-93 from the folder (96 without video). A just-written file loading ~2x slower may
+be the virus scanner checking it (a guess; an exclusion for atmoplay/video/ would test it).
 
 ## The game's Lua (toribash.exe's startup script, read 2026-11-30)
 

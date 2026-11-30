@@ -462,18 +462,25 @@ function MGE.exportVideoMod()
     MGE.askExportName("Export with video (" .. MGE.saveFolder .. MGE.EXPORT_PREFIX .. "<name>_video)", function(name)
         local path = MGE.saveFolder .. name .. "_video.tbm"
         local items, notes, complete = MGE.Video.exportPlan(Atmo.videos(MGE.sourcePath))
-        for _, note in ipairs(notes) do MGE.say(note) end
         for _, item in ipairs(items) do
             if item.entry and item.entry.file == path then
                 MGE.say("its video is read from " .. path .. ": export under another name")
                 return
             end
         end
-        if not items[1] then return end
-        local text = modText()
-        if MGE.Video.writeExport(MGE.modFolder .. path, text, items) then
-            MGE.say("exported " .. path .. (complete and "" or " (not every video is in it)"))
+        if not items[1] then
+            for _, note in ipairs(notes) do MGE.say(note) end
+            return
         end
+        local function write()
+            if MGE.Video.writeExport(MGE.modFolder .. path, modText(), items) then
+                MGE.say("exported " .. path .. (complete and "" or " (not every video is in it)"))
+            end
+        end
+        if complete then return write() end
+        -- a video left out plays only where its custom/ folder is: ask, a chat line was easy to miss
+        MGE.confirm("Not every video fits in the mod:\n" .. table.concat(notes, "\n") .. "\nIts screens stay black " ..
+            "for players without the video. Export anyway?", write)
     end)
 end
 

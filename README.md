@@ -187,7 +187,8 @@ A box in the atmo can show a video, with sound, for players running **Atmo Play*
   colors a texture (256: a third of full color's size, loading 2.4x faster; 64 ~20% faster still), 5 full color.
   Fewer frames per second (asked, or `-Fps`) shrink it and lighten playback.
 - A video mod takes up to 1.9 GB of video (1.5 GB tried). The converter tells the size
-  before it starts; Export leaves out what doesn't fit.
+  before it starts; Export asks before leaving out what doesn't fit, and Atmo Play names any screen playing from
+  your `custom/` instead of the mod (others would see it black).
 - In MGE the videos play on the Atmo list and with the window hidden (F1); the other lists show screens as
   ghosts.
 
