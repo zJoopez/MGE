@@ -162,7 +162,7 @@ local function reindex()
     end
     History.commit()
     MGE.apply()
-    MGE.say("reindex moved " .. moved .. " objects")
+    MGE.say("reindexed")
 end
 
 ---Ids row (not on the Atmo list)

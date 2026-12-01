@@ -205,7 +205,7 @@ do
         MGE_UI_SCALE = scale
         MGE.Config.save() -- before the restart
         local entry = MGE.scriptPath:gsub("mge/$", "") .. "mge.lua"
-        MGE.say("UI size " .. math.floor(scale * 100 + 0.5) .. "%, restarting MGE")
+        MGE.say("restarting MGE")
         pcall(MGE.quit)
         -- restarted next frame, outside this click (its window is gone)
         add_hook("draw2d", "mge_restart", function()

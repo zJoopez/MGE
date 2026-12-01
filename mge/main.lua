@@ -221,7 +221,7 @@ function MGE.syncGamerules()
     FileHandler.setGamerules(ModData.parsed, changed, current)
     MGE.loadedGamerules = current -- one message per change
     table.sort(names)
-    MGE.say("gamerules saved: " .. table.concat(names, ", "))
+    MGE.say("gamerules: " .. table.concat(names, ", "))
 end
 
 -- Saving: edits go to a working copy the game loads (MGE.apply). Only Save writes the mod, always into
@@ -371,8 +371,7 @@ function MGE.renameProject()
     askName("Mod name (" .. MGE.saveFolder .. "<name>)", "Mod name", MGE.saveTargetName(), function(name)
         if name ~= MGE.saveTargetName() then
             MGE.saveName = name
-            MGE.say("Save writes " .. MGE.saveTarget() ..
-                (Files.Exists(MGE.modFolder .. MGE.saveTarget()) and " (exists: Save asks first)" or ""))
+            if Files.Exists(MGE.modFolder .. MGE.saveTarget()) then MGE.say(MGE.saveTarget() .. " exists: Save asks first") end
         end
         if MGE.EditorRows then MGE.EditorRows.refreshBlocks({ "miscFile" }) end
     end)
@@ -413,16 +412,8 @@ local function writeMod(path, videoPlan)
         MGE.setSource(path)
         MGE.saveName = nil
         MGE.savedPlayable = plan ~= nil
-        if plan then
-            MGE.say(string.format("saved %s (playable: %d atmo, %d solid, %d pool objects)", path, plan.atmo,
-                plan.solid, #plan.objects))
-        else
-            local count = #(ModData.parsed.atmo or {})
-            MGE.say("saved " .. path .. (count > 0 and (" (+" .. count .. " atmo objects)") or ""))
-        end
+        MGE.say("saved")
         Atmo.markSaved()
-        local warning = MGE.Main and MGE.Main.dynamicWarning()
-        if warning then MGE.say("saved with " .. warning) end
         MGE.apply()
     end
     if not writeText(path, text) then
@@ -436,7 +427,7 @@ end
 ---videos in use)
 function MGE.exportVideoMod()
     if not MGE.Video.names()[1] then
-        MGE.say("no video screens to pack (Atmo list, Atmo Play tab, Video)")
+        MGE.say("no video screens")
         return
     end
     MGE.askExportName("Export with video (" .. MGE.saveFolder .. MGE.EXPORT_PREFIX .. "<name>_video)", function(name)
@@ -454,7 +445,7 @@ function MGE.exportVideoMod()
         end
         local function write()
             MGE.Video.startExport(MGE.modFolder .. path, modText(), items, function(ok)
-                if ok then MGE.say("exported " .. path .. (complete and "" or " (not every video is in it)")) end
+                if ok then MGE.say("exported " .. path .. (complete and "" or ", some videos left out")) end
             end)
         end
         -- a video left out (it plays only where its folder is), a mod big enough to freeze each load: asked, a chat
@@ -481,8 +472,7 @@ function MGE.exportCleanMod()
             local path = pathOf(name)
             MGE.syncGamerules()
             if FileHandler.WriteMod(ModData.parsed, MGE.modFolder .. path) then
-                MGE.say("exported " .. path .. ": the mod without its atmo" ..
-                    (MGE.Playable.isOn() and " (static objects are in the atmo, not here)" or ""))
+                MGE.say("exported " .. path)
             else
                 MGE.say("couldn't write " .. path)
             end
@@ -617,7 +607,6 @@ function MGE.quit(fromWindow)
     end
     if MGE.cameraChanged then set_camera_mode(0) end
 
-    MGE.say("closed") -- before MGE goes
     MGE = nil
 end
 

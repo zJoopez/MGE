@@ -176,7 +176,7 @@ function AtmoLayer.moveIn(mark)
         table.insert(ModData.parsed.atmo, obj)
         obj.id = #ModData.parsed.atmo
     end
-    MGE.say("moved " .. #moved .. " objects to the atmo (" .. #ModData.parsed.atmo .. " in all)")
+    MGE.say("moved to the atmo")
     History.commit()
     MGE.apply()
 end
@@ -248,8 +248,7 @@ function AtmoLayer.moveOut()
         MGE.say("no free object ids: delete objects first")
         return
     end
-    MGE.say("moved " .. count .. " atmo objects back to objects" ..
-        (count < #list and (", " .. (#list - count) .. " stay: no free ids") or ""))
+    MGE.say("moved to objects" .. (count < #list and (", " .. (#list - count) .. " stay: no free ids") or ""))
     History.commit()
     MGE.apply()
 end
@@ -287,7 +286,6 @@ function AtmoLayer.unloadGameAtmo()
     local manager = rawget(_G, "Atmospheres")
     if type(manager) ~= "table" or type(manager.Unload) ~= "function" then return false end
     local ok = pcall(manager.Unload)
-    if ok then MGE.say("game atmo unloaded (MGE draws its own)") end
     return ok
 end
 
@@ -507,14 +505,14 @@ table.insert(MGE.onQuit, function() AtmoLayer.setObjectsSeeThrough(false) end)
 function AtmoLayer.exportAtmo()
     local Atmo = MGE.Atmo
     if Atmo.contentCount() == 0 then
-        MGE.say("the atmo is empty: To atmo (Core > Misc) or New add to it")
+        MGE.say("the atmo is empty")
         return
     end
     MGE.askExportName("Export atmo (atmospheres/" .. Atmo.prefix .. MGE.EXPORT_PREFIX .. "<name>)",
         function(name)
             local file = Atmo.fileName(name)
             if Atmo.export(name) then
-                MGE.say("exported data/atmospheres/" .. file .. " (" .. #ModData.parsed.atmo .. " objects)")
+                MGE.say("exported data/atmospheres/" .. file)
             else
                 MGE.say("couldn't write data/atmospheres/" .. tostring(file))
             end

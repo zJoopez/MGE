@@ -265,7 +265,6 @@ function Atmo.load(modPath, embedded)
     ModData.parsed.atmo = file.objects
     Atmo.state = { name = name, header = file.header }
     Atmo.state.text = Atmo.currentText()
-    MGE.say("atmo: " .. #file.objects .. " objects from the mod file")
 end
 
 ---A Default mod's file: the mod plus its atmo behind Atmo Play's draw header and "#@ " lines (the game

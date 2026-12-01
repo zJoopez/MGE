@@ -331,7 +331,7 @@ local function place(options)
             return function()
                 -- in place, one undo step; boxes after objectBudget (the smallest) go to the atmo
                 MGE.Assets.addObjects(result.objects, false, false, nil, opts.objectBudget or true)
-                for _, line in ipairs(MapConv.reportLines(result.report)) do MGE.say("" .. line) end
+                MGE.say(MapConv.summary(result.report))
             end
         end,
         onSettings = function(p)

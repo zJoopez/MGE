@@ -417,7 +417,6 @@ function ModData.reloadObjects()
             if get_obj_pos(id - 1) ~= nil then ModData.releaseId(id) end
         end
     end
-    MGE.say("Mod data updated")
 end
 
 init()

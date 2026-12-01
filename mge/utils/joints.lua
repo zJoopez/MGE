@@ -77,7 +77,7 @@ end
 function Joints.haveRoom(count)
     local free = #Joints.freeIds()
     if count <= free then return true end
-    MGE.say("Not enough joints available: " .. count .. " needed, " .. free .. " free (max " .. MGE.MAX_ENV_JOINTS .. ")")
+    MGE.say("not enough joints: " .. count .. " needed, " .. free .. " free")
     return false
 end
 
@@ -212,7 +212,7 @@ local function unstaticLinked(obj1, obj2)
         local flag = tonumber(obj.props.flag) or get_obj_flag(obj.id - 1) or 0
         obj.props.flag = tostring(flag - bit.band(flag, STATIC))
     end
-    MGE.say("objects " .. obj1 .. " and " .. obj2 .. " made dynamic: a joint needs a dynamic object")
+    MGE.say("objects " .. obj1 .. ", " .. obj2 .. " made dynamic (joints need it)")
 end
 
 ---The game ignores joints to objects above id 48, so a new link to one reindexes all objects right
@@ -224,12 +224,10 @@ local function fitLinkedIds(jointId, obj1, obj2)
     local max = MGE.MAX_NONSTATIC_OBJECTS
     if not max or (obj1 <= max and obj2 <= max) then return end
     ModData.refreshJointIds()
-    local moved, left = ModData.reindex()
+    local _, left = ModData.reindex()
     if left > 0 then
         MGE.say("joint " .. jointId .. ": " .. left .. " objects still above id " .. max ..
             " (joints need 1-" .. max .. "): make some static")
-    elseif moved > 0 then
-        MGE.say("joint " .. jointId .. ": " .. moved .. " objects reindexed onto ids 1-" .. max)
     end
 end
 

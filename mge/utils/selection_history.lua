@@ -118,7 +118,7 @@ function SelectionHistory.step(step)
     local objects = tab == "atmo" or (tab == "objects" and not Main.jointsShown())
     local layer = objects and tab or (Main.partsShown() and "parts") or nil
     if not layer then
-        MGE.say("selection back / forward: on Objects, Atmo and the Players list's part tabs")
+        MGE.say("no selection history on this list")
         return
     end
     local moved, count = SelectionHistory.move(layer, step)
@@ -130,7 +130,6 @@ function SelectionHistory.step(step)
     if count > 0 then
         if layer == "parts" then MGE.PartList.follow() else Main.selectionMade() end -- camera follow
     end
-    MGE.say(string.format("selection %s: %d selected", step < 0 and "back" or "forward", count))
 end
 
 MGE.SelectionHistory = SelectionHistory

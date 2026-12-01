@@ -129,7 +129,7 @@ local function saveSelectedToAsset()
                 table.insert(parser.env_obj_joint, assetJoint)
             end
             if FileHandler.WriteMod(parser, path) then
-                MGE.say("asset saved: " .. path)
+                MGE.say("saved")
                 return true
             end
             MGE.say("failed to save asset")
@@ -242,8 +242,7 @@ local function importObjects(parser, keepTab, inView, jointIds, atmoExcess)
     end
     local ids = ModData.allocateIds(plans) -- all or nothing
     if not ids then return false end
-    local filled = fillJointAnchors(parser) -- before placeInView
-    if filled > 0 then MGE.say("" .. filled .. " joints without pos: anchored between their objects") end
+    fillJointAnchors(parser) -- before placeInView
     if inView then placeInView(parser) end
 
     -- the selection moves to the imported objects
@@ -261,7 +260,7 @@ local function importObjects(parser, keepTab, inView, jointIds, atmoExcess)
             selected = true })
         idMap[assetObj.id] = newId
     end
-    local importedJoints = Joints.copyLinked(parser.env_obj_joint, idMap, jointIds)
+    Joints.copyLinked(parser.env_obj_joint, idMap, jointIds)
     local atmoObjs = {}
     for i, assetObj in ipairs(excess) do
         atmoObjs[i] = { kind = "env_obj", id = 0, props = ModData.copy(assetObj.props) }
@@ -273,8 +272,6 @@ local function importObjects(parser, keepTab, inView, jointIds, atmoExcess)
     if not keepTab then MGE.Main.setTab("core") end
     MGE.focusAfterReload = true -- camera follow once they're in the world
     MGE.apply()
-    MGE.say("imported " .. #parser.env_obj .. " objects, " .. importedJoints .. " joints" ..
-        (#atmoObjs > 0 and (", " .. #atmoObjs .. " atmo objects") or ""))
     return true
 end
 
@@ -325,7 +322,7 @@ local function savePlayerToAsset(playerId)
             local lines = { "player 0" }
             for _, line in ipairs(parts) do table.insert(lines, line) end
             if FileHandler.WriteMod({ env_obj = {}, env_obj_joint = {}, ignores = lines }, path) then
-                MGE.say("player model saved: " .. path)
+                MGE.say("saved")
                 return true
             end
             MGE.say("failed to save player model")
@@ -361,7 +358,6 @@ local function replacePlayerFromFile(assetName)
     end
     History.commit()
     MGE.apply()
-    MGE.say((#players == 1 and "player " or "players ") .. table.concat(players, ", ") .. " replaced with " .. assetName)
 end
 
 
@@ -501,7 +497,7 @@ function assetsView.exportAtmo()
                 return false
             end
             lastAtmo = fileName
-            MGE.say("saved assets/atmo/" .. fileName .. " (" .. #selected .. " objects)")
+            MGE.say("saved")
             return true
         end,
     }

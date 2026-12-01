@@ -145,7 +145,6 @@ end
 local function resetAll()
     if MGE.overlayOpen() then return end
     local function load()
-        MGE.say("loading classic")
         MGE.loadMod("classic")
     end
     if MGE.hasUnsavedChanges() then

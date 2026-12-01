@@ -269,7 +269,7 @@ local function bodyTransform(holder, parts)
                 BodyParts.setShape(section, n, shape)
             end
         end)
-        if skipped then MGE.say("the head stays a sphere (another shape crashes the game)") end
+        if skipped then MGE.say("the head stays a sphere") end
     end, "Sides are converted to keep about the same size.\nThe head stays a sphere.")
 end
 

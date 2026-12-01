@@ -141,7 +141,6 @@ local IN_PLACE_LABEL = "In place: Rotate / Scale without repositioning"
 table.insert(bar, { label = IN_PLACE_LABEL, icon = MGE.scriptPath .. "textures/inplace.tga", onClick = function()
     MGE.Transforms.inPlace = not MGE.Transforms.inPlace
     Main.updateInPlaceButton()
-    MGE.say(MGE.Transforms.inPlace and "In place: on" or "In place: off")
     if MGE.Config then MGE.Config.save() end
 end })
 for _, tool in ipairs(TOOLS) do

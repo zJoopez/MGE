@@ -827,6 +827,14 @@ end
 -- types MapConv.parse reads
 MapConv.EXTENSIONS = { "vmf", "bsp" }
 
+---One line for chat: the boxes written, and the anchor warning
+---@param report MapConvReport
+---@return string
+function MapConv.summary(report)
+    return report.boxes .. " boxes" ..
+        (report.belowGround > 0 and (", " .. report.belowGround .. " under the ground: lower the anchor") or "")
+end
+
 ---Summary lines for the console
 ---@param report MapConvReport
 ---@return string[]

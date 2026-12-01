@@ -114,14 +114,13 @@ local function pickFromWorld()
         local now = getSelected() -- may have changed meanwhile
         if #now == 0 then return end
         setColors(now, function() return color end)
-        MGE.say(string.format("%d objects got object %d's color", #now, source.id))
     end, function()
         colorPicking = false
         Rows.setHighlighted(colorLabel, false)
     end)
     colorPicking = true
     Rows.setHighlighted(colorLabel, true)
-    MGE.say("click an object: the selection gets its color (Esc cancels)")
+    MGE.say("click an object to copy its color (Esc cancels)")
 end
 
 ---The Color name: opens the color picker on the first selected color (or cancels a running pick)

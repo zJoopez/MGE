@@ -339,7 +339,6 @@ function PartList.addLimbs()
     Main.selectedParts = {}
     for _, c in ipairs(created) do Main.selectedParts[key(c.player, c.name, "body")] = true end
     Main.updateWindow()
-    MGE.say("added " .. created[1].name .. (#created > 1 and (" and " .. (#created - 1) .. " more") or ""))
 end
 
 ---Connect: a new extra joint between the two selected bodies of each fighter, the parent the one nearer the
@@ -353,19 +352,13 @@ function PartList.connectSelected()
         MGE.say("select two bodies of a fighter to connect (Shift adds)")
         return
     end
-    local made, problems = {}, {}
+    local problems = {}
     PartList.edit(function(section, player, bodies)
         if #bodies ~= 2 then return end
         local joint, why = BodyParts.connect(section, bodies[1], bodies[2])
-        if joint then
-            local link = BodyParts.linkOf(nil, joint, section) or {}
-            made[#made + 1] = "P" .. player .. " " .. joint .. ": " .. tostring(link[1]) .. " > " .. tostring(link[2])
-        else
-            problems[#problems + 1] = "P" .. player .. ": " .. tostring(why)
-        end
+        if not joint then problems[#problems + 1] = "P" .. player .. ": " .. tostring(why) end
     end)
     sayProblems(problems)
-    if #made > 0 then MGE.say("connected " .. made[1] .. (#made > 1 and (" (+" .. (#made - 1) .. " more)") or "")) end
 end
 
 ---Delete (Del on the part tabs): the selected extra limbs, with what hangs only from them (a confirmation lists

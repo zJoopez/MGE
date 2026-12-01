@@ -491,7 +491,7 @@ local function startJob(what, path, total, body, onDone)
             MGE.say(string.format("%s: %d%%", what, math.floor(j.done / j.total * 100)))
         end
     end)
-    MGE.say(string.format("%s %s (%.0f MB): keep MGE open", what, path, total / 1048576))
+    MGE.say(string.format("%s %s (%.0f MB)", what, path, total / 1048576))
     return true
 end
 

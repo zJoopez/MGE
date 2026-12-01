@@ -75,8 +75,7 @@ local function build(parts, key)
             if not frame or frame.worst > PartTarget.MAX_MISS then
                 if warnedKey ~= key then
                     warnedKey = key
-                    MGE.say("gizmo off: P" .. part.player .. " isn't in its loaded pose (a fight or a step moved " ..
-                        "it), go back to frame 0")
+                    MGE.say("gizmo off: P" .. part.player .. " moved, go back to frame 0")
                 end
                 return nil
             end

@@ -383,12 +383,6 @@ local function turnOn()
         History.commit()
         MGE.apply()
     end
-    local plan = Playable.poolPlan(ModData.parsed)
-    MGE.say(string.format("playable: %d solid, %d pool objects%s",
-        plan.solid, #plan.objects, count > 0 and (", " .. count .. " moved to the atmo") or ""))
-    if plan.props > 0 then
-        MGE.say(string.format("%d props (pushable), %d dynamic pool objects", plan.props, #plan.dynamic))
-    end
     return true
 end
 
@@ -405,13 +399,7 @@ local function turnOff()
     for i = 1, back do marked[i].selected = true end
     History.commit()
     MGE.apply()
-    local note = ""
-    if back > 0 then note = ", " .. back .. " objects back" end
-    MGE.say("atmo: Default (drawn only)" .. note)
-    if back < #marked then
-        MGE.say(string.format("%d moved objects stay in the atmo: no free ids (To objects once there are)",
-            #marked - back))
-    end
+    if back < #marked then MGE.say((#marked - back) .. " stay in the atmo: no free ids") end
 end
 
 ---The World tab's Atmo switch (Playable / Default), one undo step
