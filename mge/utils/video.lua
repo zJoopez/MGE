@@ -665,7 +665,8 @@ function Video.close()
 end
 
 ---The preview of the videos that are on, playing from the start as players see them
-local function open(names)
+---@param key string readyScreens' key for them
+local function open(names, key)
     local sound = Video.soundName()
     local own = false
     for _, name in ipairs(names) do own = own or name == sound end
@@ -680,7 +681,7 @@ local function open(names)
     end
     local set, errors = Player.newSet(screens, mods, sound)
     for _, err in ipairs(errors) do MGE.say(tostring(err)) end
-    preview = { set = set, key = table.concat(names, " ") }
+    preview = { set = set, key = key }
     if set then pcall(set.play, set) end
 end
 
@@ -743,8 +744,12 @@ local function readyScreens()
             if o then occluders[#occluders + 1] = o end
         end
     end
+    -- the preview starts again when which are on, their Loop or the sound changes
+    local parts = {}
+    for i, name in ipairs(names) do parts[i] = name .. (isOn(firsts[name].video_loop) and "+loop" or "") end
+    parts[#parts + 1] = "sound=" .. tostring(Video.soundName())
     ready.list, ready.count, ready.state, ready.occluders = list, #list, state, occluders
-    ready.screens, ready.names, ready.firsts, ready.key = screens, names, firsts, table.concat(names, " ")
+    ready.screens, ready.names, ready.firsts, ready.key = screens, names, firsts, table.concat(parts, " ")
     return screens, names, firsts
 end
 
@@ -769,7 +774,8 @@ local function step(set, screens, firsts, shown)
     if shown then Player.drawScreens(set, screens) end
 end
 
----draw3d: the videos that are on play on their screens (started again when which are on changes); off ones black.
+---draw3d: the videos that are on play on their screens (started again when which are on, Loop or the sound
+---changes); off ones black.
 ---Called by highlight's hook before the atmo: see-through atmo writes depth, so screens drawn after it were hidden
 ---@param shown boolean false: the lists where atmo shows as ghosts. The screens aren't drawn (their boxes show as the
 ---ghosts they are) and their videos load nothing; time and sound go on
@@ -780,13 +786,13 @@ function Video.draw(shown)
     local key = ready.key
     if not preview or preview.key ~= key then
         Video.close()
-        if names[1] then open(names) else preview = { key = key } end
+        if names[1] then open(names, key) else preview = { key = key } end
     end
     local ok, err = pcall(step, preview and preview.set, screens, firsts, shown)
     if not ok then
         MGE.say("video stopped: " .. tostring(err))
         Video.close()
-        preview = { key = key } -- not tried again until which are on changes
+        preview = { key = key } -- not tried again until the key changes
     end
 end
 
