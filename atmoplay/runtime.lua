@@ -162,10 +162,15 @@ local function wrapAtmoLoading()
     if not m then return end
     ATMOPLAY_LOADATMO = ATMOPLAY_LOADATMO or m.LoadAtmo
     local original = ATMOPLAY_LOADATMO
-    ---Another atmo replaced ours: our own drawing stops with it
+    ---Another atmo replaced ours: our own drawing stops with it, the screens and their video (and its sound) too
     local function replaced()
-        if state.drawnByUs then state.drawnByUs = false end
-        state.drawer = nil
+        state.drawnByUs, state.drawer, state.occluders = false, nil, nil
+        Drawer.release()
+        local loaded = state.loaded
+        if loaded then
+            if loaded.video then pcall(loaded.video.close, loaded.video) end
+            loaded.video, loaded.screens = nil, nil
+        end
     end
     m.LoadAtmo = function(filename, ...)
         if not state.ourLoad then
@@ -541,6 +546,11 @@ end
 ---draw3d: screens, our own atmo, then the props' ghosts. See-through shapes write depth, so anything drawn
 ---after one is hidden behind it: opaque screens go first, ghosts after their props
 local function onDraw3d()
+    -- MGE plays its own preview: ours stops (its sound too); its close reloads the mod, which starts ours again
+    if Runtime.mgeRunning() and state.loaded and state.loaded.video then
+        pcall(state.loaded.video.close, state.loaded.video)
+        state.loaded.video = nil
+    end
     local needsView = state.drawer or (state.loaded and (state.loaded.dynamics or state.loaded.video))
     local view = needsView and Drawer.measureView() or nil
     local loaded = state.loaded

@@ -924,3 +924,75 @@ run("video: a screen the maker turned off stays black, the others play", functio
     for _, name in ipairs(names) do rawset(_G, name, saved[name]) end
     assert(ok, err)
 end)
+
+-- a draw-mode mod with one screen playing a 1-frame video with sound
+local function tvWithSound(game)
+    local Format = ATMOPLAY.Format
+    local lines = { "env_obj 1", "    shape box", "    flag 8", "", Format.headerLine({ mode = Format.DRAW_MODE }) }
+    for _, line in ipairs({ "env_obj screen", "shape box", "pos 0 6 3", "sides 6.4 0.2 4.8", "video clip" }) do
+        lines[#lines + 1] = Format.ATMO_PREFIX .. line
+    end
+    for _, line in ipairs({ "#atmovideo 2 name=clip fps=10 frames=1 per=4 x", "#vf", "#v abc", "#va", "#v def",
+        "#atmovideo end" }) do
+        lines[#lines + 1] = line
+    end
+    game.files["../data/mod/tv.tbm"] = table.concat(lines, "\n")
+end
+
+---Runs fn with the video's engine calls stubbed: ctx.commands (run_cmd), ctx.drawn (textured screen draws)
+local function withVideoStubs(fn)
+    local names = { "load_texture", "unload_texture", "run_cmd", "set_color", "draw_box_m", "get_camera_info" }
+    local saved, ctx = {}, { commands = {}, drawn = 0 }
+    for _, name in ipairs(names) do saved[name] = rawget(_G, name) end
+    local realOpen, realClock = io.open, os.clock_real
+    os.clock_real = function() return 1 end
+    io.open = function(path, mode)
+        if mode ~= "wb" then return path:match("readme%.txt$") and { close = function() end } or nil end
+        return { write = function() end, close = function() end }
+    end
+    local n = 0
+    load_texture = function() n = n + 1 return n end
+    unload_texture, set_color, get_camera_info = function() end, function() end, nil
+    run_cmd = function(c) ctx.commands[#ctx.commands + 1] = c end
+    draw_box_m = function(_, _, _, _, _, _, _, texture) if texture then ctx.drawn = ctx.drawn + 1 end end
+    local ok, err = pcall(fn, ctx)
+    io.open, os.clock_real = realOpen, realClock
+    for _, name in ipairs(names) do rawset(_G, name, saved[name]) end
+    assert(ok, err)
+end
+
+run("video: another atmo replacing ours stops the screens, the video and its sound", function(game)
+    tvWithSound(game)
+    withVideoStubs(function(ctx)
+        local Runtime = startRuntime()
+        game.lm("tv.tbm")
+        game.fire("draw3d")
+        T.ok(ctx.drawn > 0, "playing")
+        Atmospheres.LoadAtmo("night.atmo")
+        ctx.drawn = 0
+        game.fire("draw3d")
+        T.eq(Runtime.state.loaded.video, nil, "the video closed")
+        T.eq(ctx.drawn, 0, "no screens drawn")
+        T.eq(ctx.commands[#ctx.commands], "music stop", "its sound stopped")
+        Runtime.quit()
+    end)
+end)
+
+run("video: MGE opening stops ours and its sound", function(game)
+    tvWithSound(game)
+    withVideoStubs(function(ctx)
+        local Runtime = startRuntime()
+        game.lm("tv.tbm")
+        local savedMGE = rawget(_G, "MGE")
+        MGE = { running = true }
+        local ok, err = pcall(function()
+            game.lm("mge-work.tbm")
+            game.fire("draw3d")
+            T.eq(Runtime.state.loaded and Runtime.state.loaded.video, nil, "the video closed")
+            T.eq(ctx.commands[#ctx.commands], "music stop", "its sound stopped")
+        end)
+        MGE = savedMGE
+        Runtime.quit()
+        assert(ok, err)
+    end)
+end)
