@@ -49,7 +49,7 @@ local ROW_H = MGE.Widgets.ROW_H
 local PANEL_H = MGE.Widgets.PANEL_ROWS * ROW_H
 ---@type table<string, EditorPanel> by panel id (TAB_SETS in ui/main.lua)
 local PANELS = {}
-for _, id in ipairs({ "core", "objJoints", "generate", "video", "player", "parts", "partsJoints", "misc" }) do
+for _, id in ipairs({ "core", "objJoints", "generate", "atmoplay", "player", "parts", "partsJoints", "misc" }) do
     PANELS[id] = { height = PANEL_H }
 end
 
@@ -192,7 +192,8 @@ Rows.refreshBlocks = rebuildBlocks
 Rows.refreshProperties = function() rebuildBlocks(BLOCK_ORDER) end
 -- after a move / rotate / scale only the measured values change
 Rows.refreshMeasured = function()
-    if MGE.Main and MGE.Main.openGroups.core == "transform" then rebuildBlocks({ "core" }) end
+    local Main = MGE.Main
+    if Main and (Main.openGroups.core == "transform" or Main.listTab == "atmo") then rebuildBlocks({ "core" }) end
 end
 MGE.Transforms.onChanged = Rows.refreshMeasured
 

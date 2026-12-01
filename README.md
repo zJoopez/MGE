@@ -22,7 +22,7 @@ The window has four lists, each with its own tabs. Rows are in collapsible group
 | List | Tabs |
 |---|---|
 | **Objects** | **Core**: Transform (position, rotation, scale, color, shape, align), Physics (mass, friction, bounce, hardness, flags), Misc (visibility, model, reindexing ids, To atmo), Thrust (frames, direction, axes). **Joints**: the 24 joint slots; Place (position, Link, Align), Motor (axis, range, strength, velocity), Other (type, visibility). **Generate**: rows, rings and grids of new objects, each piece turned with Rot or the Rotate gizmo. |
-| **Atmo** | **Core**: as on Objects, Misc has Collision and Motion (props) and To objects instead of model and ids. **Generate**: as on Objects. |
+| **Atmo** | **Core**: Transform's rows as on Objects and To objects, no groups. **Generate**: as on Objects. **Atmo Play**: what only Atmo Play reads: Physics, Props (visibility, Collision, Motion), Thrust, Video (screens). |
 | **Players** | **Player**: start position, rotation, scale and part averages of the selected players, model reset. **Parts**: Transform, Physics, Thrust and Scoring of the selected body parts. **Joints**: Place, Motor, Physics and Scoring of the selected joints. |
 | **World** | The mod's name (where Save writes), its message, the atmo's shader, map import, Export (Atmo, Mod), Atmo: Playable / Default (a playable atmo mod, or the atmo only drawn), Reset all (loads the classic mod). |
 
@@ -103,11 +103,11 @@ the mod.
   - **Import** reads an `.atmo` from `assets/atmo` or `data/atmospheres` (the game's atmos and your own)
     and adds its objects where the file has them. **Export** writes the selected ones to `assets/atmo`.
   - On this list the atmo objects are drawn in their own color and the mod's objects turn see-through.
-- **Editing:** the **Core** tab is the objects' tab, on the selected atmo objects. The
-  gizmo, clicks and Shift + drag work the same. Misc's last row has **To objects**.
-  Mass, Visible, Friction, Bounce, Hardness and Flags only act in a playable atmo mod (Atmo Play, below): the
-  game's own atmo ignores those lines. Static off makes a prop, pushable in Atmo Play. Model and Ids aren't on
-  the Atmo list; Collision and Motion (props) are. Lines MGE doesn't edit (depth, graphics levels, animation)
+- **Editing:** the **Core** tab has the objects' Transform, on the selected atmo objects. The
+  gizmo, clicks and Shift + drag work the same. The last row has **To objects**.
+  The **Atmo Play** tab holds what only acts in a playable atmo mod (Atmo Play, below): the game's own atmo
+  ignores those lines. Physics (Mass, Friction, Bounce, Hardness, Flags; Static off makes a prop, pushable),
+  Props (Visible, Collision, Motion), Thrust and Video. Lines MGE doesn't edit (depth, graphics levels, animation)
   are kept as written. The **Generate** tab works as on Objects, and its pieces
   go to the atmo (no joints field there: atmos have none).
 - **To atmo** (Objects → Core → Misc) moves the selected objects into the atmo and frees their ids. **To

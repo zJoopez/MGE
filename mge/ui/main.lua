@@ -6,7 +6,7 @@ require("toriui.uielement")
 ---@field pageSize integer
 ---@field activeTabs table<string, string> each list's active editor tab (panel id), by list
 ---@field listTab "objects"|"atmo"|"players"|"misc" the shown list (misc: World)
----@field openGroups table<string, string?> the open group of the "core" and "objJoints" pages
+---@field openGroups table<string, string?> the open group of the "core", "atmoplay" and "objJoints" pages
 ---@field selectedParts table<string, boolean> selected body parts and joints (ui/part_list.lua)
 ---@field selectedPlayer integer last picked player, shown by the panel even when none is selected
 ---@field selectedPlayers table<integer, boolean>
@@ -16,7 +16,7 @@ require("toriui.uielement")
 local Main = { page = 1, pageSize = 66, listTab = "objects", selectedPlayer = 0,
     selectedPlayers = { [0] = true }, selectedJoints = { [1] = true }, jointSlot = 1,
     activeTabs = { objects = "core", atmo = "core", players = "player", misc = "misc" },
-    openGroups = { core = "transform", objJoints = "place" } }
+    openGroups = { core = "transform", atmoplay = "physics", objJoints = "place" } }
 MGE.Main = Main -- before the UI modules load, so they can alias it
 
 local ModData = MGE.ModData
@@ -269,8 +269,8 @@ local OBJECT_TABS = {
 }
 local TAB_SETS = {
     objects = OBJECT_TABS,
-    -- the same panels, on atmo objects' lines, and the atmo's video screens
-    atmo = { OBJECT_TABS[1], OBJECT_TABS[3], { id = "video", label = "Video" } },
+    -- the same panels, on atmo objects' lines; Atmo Play: what only it reads (physics, props, thrust, video)
+    atmo = { OBJECT_TABS[1], OBJECT_TABS[3], { id = "atmoplay", label = "Atmo Play" } },
     -- Player: whole players; the others: body parts and joints (Main.partsShown)
     players = { { id = "player", label = "Player" }, { id = "parts", label = "Parts" },
         { id = "partsJoints", label = "Joints" } },
@@ -602,8 +602,8 @@ function Main.linkSlot()
     return Main.jointSlot
 end
 
----Opens a collapsible group of the Core or Joints page (again: closes it)
----@param page "core"|"objJoints"
+---Opens a collapsible group of the Core, Atmo Play or Joints page (again: closes it)
+---@param page "core"|"atmoplay"|"objJoints"
 ---@param id string
 function Main.toggleGroup(page, id)
     Main.openGroups[page] = Main.openGroups[page] ~= id and id or nil

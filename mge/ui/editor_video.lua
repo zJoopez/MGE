@@ -1,4 +1,4 @@
--- The Atmo list's Video tab, on the selection: Add screen, the boxes' video, its On / Loop and Sound
+-- The Atmo Play page's Video group (Atmo list), on the selection: Add screen, the boxes' video, its On / Loop and Sound
 -- (utils/video.lua). Undo steps without reloads
 local Rows = MGE.EditorRows
 local ModData = MGE.ModData
@@ -83,7 +83,6 @@ end
 ---@param holder UIElement
 ---@param selected FileParserEnvObj[] the selected atmo objects
 local function buildVideo(holder, selected)
-    Rows.begin()
     if not Rows.atmoShown() then return end
     Rows.createToggleButtonRow("Screen", holder, { { label = "Add screen", active = false, onClick = addScreen } },
         "Adds a box showing a converted video,\nin its shape, facing the camera.")
@@ -99,7 +98,7 @@ local function buildVideo(holder, selected)
     if #all > 1 then Rows.createNote(holder, string.format("%d videos, sound: %s", #all, Video.soundName())) end
 end
 
+Rows.object.video = buildVideo
+
 ---@type EditorPanelModule
-return {
-    blocks = { { name = "video", build = buildVideo, panel = "video", row = 0, rows = 8 } },
-}
+return {}

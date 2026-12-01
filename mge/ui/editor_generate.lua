@@ -620,7 +620,7 @@ return {
         { build = buildBend, panel = "generate", row = 2, rows = 2 },
         { build = buildRot, panel = "generate", row = 5, rows = 1 },
         { build = buildSize, panel = "generate", row = 6, rows = 2 },
-        { build = buildButtons, panel = "generate", row = 9, rows = 1 },
+        { build = buildButtons, panel = "generate", row = 8, rows = 1 },
     },
     blocks = {
         { name = "generateAlign", build = buildAlign, panel = "generate", row = 0, rows = 1 },

@@ -116,7 +116,7 @@ full color 640 MB, 256 colors 222, 64 colors 140. Bad Apple (3:39, 256x192 gray,
 
 ## MGE (`mge/utils/video.lua`, `ui/editor_video.lua`)
 
-- Atmo list > **Video** tab: Add screen (a 6.4-wide box in the video's shape facing the camera, one undo step),
+- Atmo list > **Atmo Play** tab > Video group (Video tab until 2026-12-01): Add screen (a 6.4-wide box in the video's shape facing the camera, one undo step),
   Video (pick from the video folders and the open mod's; trash removes), Playback On / Loop, Sound. Acts on the
   selected screens' videos, on all their screens.
 - **Preview:** Atmo Play's player; the videos that are on always play (restart when which are on changes or on
@@ -159,6 +159,23 @@ full color 640 MB, 256 colors 222, 64 colors 140. Bad Apple (3:39, 256x192 gray,
 - Opening cuts the blocks out before splitting lines (`FileHandler.readModLines`, with `Atmo.scan`'s scan).
   `Atmo.scan` keeps each file's scan while its size and both 4 KB ends match, unless read whole. Opening, the
   preview, Save and the export share one scan.
+
+## Mod audio (later: put off 2026-12-01, more complex than hoped)
+
+- One sound a mod (the game plays one track): a video's own (today), a file from `mge/assets/audio/` (players'
+  `atmoplay/audio/`) synced to a video (starts, pauses, restarts at its loop), or a file on its own with its own
+  loop. Packed by Export like video. A mod line (`#atmoaudio name= sync=|loop=`), so a map without screens can
+  have music. Video group: Sound "This video's / File…"; a mod-level Music spot for the unsynced file. Later maybe:
+  by distance or players (one track, no seek: switching restarts it).
+- A converted video's ogg looped apart from its video drifts: ogg vs frames / fps, ba +16 ms, cirno +113, lucky
+  -11 a loop; hence syncing to the video.
+- Volume: the game's music volume, no setting of ours; maybe an on / off toggle for quick access.
+- **Only ogg plays** (in game 2026-12-01, `tools/audio_probe.lua`): mp3 (CBR, VBR + ID3, 48 kHz), wav, flac, opus
+  don't, though SDL2_mixer's dll lists MINIMP3, DRFLAC, WAVE, OPUS. Other formats: convert with ffmpeg.
+- A track that ends stops: no repeat, no game music after. Loop: a video's restarts with its frames; a file's
+  needs its length: the last Ogg page's granule / the vorbis header's rate (Lua, offline: within 4 ms of ffprobe,
+  which subtracts the encoder delay). `/music normal|repeat|random` exists but is the player's mode (not readable
+  to restore it).
 
 ## Game facts (5.78, measured in game 2026-11-29 / 30)
 

@@ -1,7 +1,8 @@
 -- Core page (Objects and Atmo lists): the selection's rows in collapsible groups. Transform: Pos, Rot, Scale, Color,
--- Shape, Align. Physics: Mass, Friction, Bounce, Hardness, Flags. Misc: Visible, Model, Ids, Layer (atmo: Visible,
--- Collision, Motion, Layer). Thrust: Frames, Direction, Axes. Rows from other modules come through Rows.object. On the Atmo list the
--- rows edit atmo lines only; Mass and Visible act in Atmo Play (the game's atmo ignores them)
+-- Shape, Align. Physics: Mass, Friction, Bounce, Hardness, Flags. Misc: Visible, Model, Ids, Layer. Thrust: Frames,
+-- Direction, Axes. On the Atmo list Core has Transform's rows and Layer, no groups; what only Atmo Play reads (the
+-- game's atmo is drawn only) is on the Atmo Play page: Physics, Props (Visible, Collision, Motion), Thrust, Video. Rows from other
+-- modules come through Rows.object; on the Atmo list they edit atmo lines only
 local Rows = MGE.EditorRows
 local ModData = MGE.ModData
 local History = MGE.History
@@ -240,47 +241,91 @@ end
 
 ---------------------------------------------------------------------------------------------------- the page
 
+local function buildPhysics(holder, selected)
+    inwuts.physicsProps = Rows.buildPropertyRows(holder, selected,
+        { { "Mass", "mass" }, { "Friction", "friction" }, { "Bounce", "bounce" }, { "Hardness", "hardness" } })
+    Rows.object.flags(holder, selected)
+end
+
+local PHYSICS = { id = "physics", label = "Physics", contents = "Mass, Friction, Bounce, Hardness, Flags",
+    build = buildPhysics }
+local THRUST = { id = "thrust", label = "Thrust", contents = "Frames, Direction, Axes",
+    build = function(holder, selected) Rows.object.thrust(holder, selected) end }
+
+---@param holder UIElement
+---@param selected FileParserEnvObj[]
+local function buildTransform(holder, selected)
+    buildMeasuredRows(holder, selected)
+    buildColor(holder, selected)
+    buildShape(holder, selected)
+    buildAlign(holder)
+end
+
 ---@type RowGroup[]
 local GROUPS = {
     { id = "transform", label = "Transform", contents = "Pos, Rot, Scale, Color, Shape, Align",
-        build = function(holder, selected)
-            buildMeasuredRows(holder, selected)
-            buildColor(holder, selected)
-            buildShape(holder, selected)
-            buildAlign(holder)
-        end },
-    { id = "physics", label = "Physics", contents = "Mass, Friction, Bounce, Hardness, Flags",
-        build = function(holder, selected)
-            inwuts.physicsProps = Rows.buildPropertyRows(holder, selected,
-                { { "Mass", "mass" }, { "Friction", "friction" }, { "Bounce", "bounce" }, { "Hardness", "hardness" } })
-            Rows.object.flags(holder, selected)
-        end },
-    { id = "misc", label = "Misc", contents = "Visible, Model, Ids, Layer\n(atmo: Visible, Collision, Motion, Layer)",
+        build = buildTransform },
+    PHYSICS,
+    { id = "misc", label = "Misc", contents = "Visible, Model, Ids, Layer",
         build = function(holder, selected)
             buildVisible(holder, selected)
-            Rows.object.model(holder, selected) -- objects only
-            Rows.object.ids(holder, selected) -- objects only
-            Rows.object.atmo(holder, selected) -- atmo only
+            Rows.object.model(holder, selected)
+            Rows.object.ids(holder, selected)
             Rows.object.layer(holder, selected)
         end },
-    { id = "thrust", label = "Thrust", contents = "Frames, Direction, Axes",
-        build = function(holder, selected) Rows.object.thrust(holder, selected) end },
+    THRUST,
 }
 
--- the page's input lists: closed groups have none
+-- the Atmo list's Atmo Play page: what only Atmo Play reads
+---@type RowGroup[]
+local ATMO_PLAY_GROUPS = {
+    PHYSICS,
+    { id = "props", label = "Props", contents = "Visible, Collision, Motion",
+        build = function(holder, selected)
+            buildVisible(holder, selected)
+            Rows.object.atmo(holder, selected)
+        end },
+    THRUST,
+    { id = "video", label = "Video", contents = "Add screen, Video, Playback, Sound",
+        build = function(holder, selected) Rows.object.video(holder, selected) end },
+}
+
+-- each page's input lists (closed groups have none); the Atmo list's Core has no physics / thrust fields
 local INPUTS = { "position", "angle", "size", "color", "physicsProps", "thrust" }
+local ATMO_INPUTS = { "position", "angle", "size", "color" }
+local ATMO_PLAY_INPUTS = { "physicsProps", "thrust" }
 
 ---@param holder UIElement
 ---@param selected FileParserEnvObj[]
 local function buildPage(holder, selected)
     Rows.begin()
+    if atmoShown() then -- what the game's atmo shows too, no groups
+        for _, name in ipairs(ATMO_INPUTS) do inwuts[name] = {} end
+        buildTransform(holder, selected)
+        Rows.object.layer(holder, selected)
+        return
+    end
     for _, name in ipairs(INPUTS) do inwuts[name] = {} end
     local Main = MGE.Main
     Rows.groups(holder, GROUPS, Main.openGroups.core, function(id) Main.toggleGroup("core", id) end, selected)
 end
 
+---@param holder UIElement
+---@param selected FileParserEnvObj[]
+local function buildAtmoPlayPage(holder, selected)
+    Rows.begin()
+    if not atmoShown() then return end
+    for _, name in ipairs(ATMO_PLAY_INPUTS) do inwuts[name] = {} end
+    local Main = MGE.Main
+    Rows.groups(holder, ATMO_PLAY_GROUPS, Main.openGroups.atmoplay,
+        function(id) Main.toggleGroup("atmoplay", id) end, selected)
+end
+
 ---@type EditorPanelModule
 return {
-    blocks = { { name = "core", build = buildPage, panel = "core", row = 0, rows = MGE.Widgets.PANEL_ROWS } },
+    blocks = {
+        { name = "core", build = buildPage, panel = "core", row = 0, rows = MGE.Widgets.PANEL_ROWS },
+        { name = "atmoplay", build = buildAtmoPlayPage, panel = "atmoplay", row = 0, rows = MGE.Widgets.PANEL_ROWS },
+    },
     inputs = { rebuilt = { "position", "angle", "size", "color", "physicsProps" } },
 }

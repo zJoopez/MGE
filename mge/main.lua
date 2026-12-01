@@ -436,7 +436,7 @@ end
 ---videos in use)
 function MGE.exportVideoMod()
     if not MGE.Video.names()[1] then
-        MGE.say("no video screens to pack (Atmo list, Video tab)")
+        MGE.say("no video screens to pack (Atmo list, Atmo Play tab, Video)")
         return
     end
     MGE.askExportName("Export with video (" .. MGE.saveFolder .. MGE.EXPORT_PREFIX .. "<name>_video)", function(name)
