@@ -524,3 +524,33 @@ T.test("the split key, counted again only for changed objects, matches a full co
         lines = {} }
     check("one added")
 end)
+
+T.test("undo / redo of the Playable switch reloads, also when no object moved (solid shapes only in the atmo)", function()
+    setup({ object(2, { flag = "0" }) })
+    ModData.parsed.atmo = Atmo.parse(splitLines([[
+env_obj wall
+   shape box
+   pos 10 0 1
+   size 1 4 2
+   friction 10000]])).objects
+    Atmo.state = { name = nil, header = {} }
+    MGE.History.reset()
+    local applied, savedApply = 0, MGE.apply
+    MGE.apply = function()
+        applied = applied + 1
+        if Playable.isOn() then Playable.workingText(ModData.parsed) end
+    end
+    local ok, err = pcall(function()
+        Playable.setPlayable(true)
+        T.ok(Playable.isOn(), "on")
+        applied = 0
+        MGE.History.undo()
+        T.ok(not Playable.isOn(), "undone: Default")
+        T.eq(applied, 1, "undo reloads (the pool goes)")
+        MGE.History.redo()
+        T.ok(Playable.isOn(), "redone: playable")
+        T.eq(applied, 2, "redo reloads (the pool comes back)")
+    end)
+    MGE.apply = savedApply
+    if not ok then error(err) end
+end)

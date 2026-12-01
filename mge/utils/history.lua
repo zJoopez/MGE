@@ -240,7 +240,8 @@ local function restore(index)
     if current.playable ~= ModData.parsed.playable and MGE.EditorRows then
         MGE.EditorRows.refreshBlocks({ "playable" })
     end
-    if sameObjects(current, ModData.parsed) then
+    -- the Playable switch changes the working copy's pools: a reload, even with no object moved
+    if sameObjects(current, ModData.parsed) and current.playable == ModData.parsed.playable then
         applyLive(ModData.parsed)
         -- a playable mod whose pools no longer fit reloads; else refresh the window
         local Main = MGE.Main -- created after this module loads
