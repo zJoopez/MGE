@@ -297,6 +297,15 @@ local function videoReport(now)
             if v.divs[div] then sizes[#sizes + 1] = (div == 1 and "full" or "1/" .. div) .. " " .. v.divs[div] end
         end
         line = line .. "; loaded " .. table.concat(sizes, ", ")
+        -- what the screen rule asks for now, before the budget: the size, the largest seen screen's height on
+        -- screen, the full size's height
+        local rule = {}
+        for _, p in ipairs(players) do
+            local need = p:pickDiv(p.pixels, 0)
+            rule[#rule + 1] = string.format("%s %s (%s of %s px)", p.name, need == 1 and "full" or "1/" .. need,
+                p.pixels and string.format("%.0f", p.pixels) or "?", tostring(p.source.height or "?"))
+        end
+        line = line .. "; screen rule " .. table.concat(rule, ", ")
         if (loaded.video.coarser or 0) > 0 then
             line = line .. string.format("; over budget: %d size(s) smaller", loaded.video.coarser)
         end

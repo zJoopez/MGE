@@ -3,19 +3,19 @@
 #   .\video_convert.ps1 "C:\clip.webm"                                     folder MGE's assets\videos\clip
 #   .\video_convert.ps1 "C:\clip.webm" -Name tv -Height 360 -Color         in color (256 a texture)
 #   .\video_convert.ps1 "C:\clip.webm" -Color -Colors 0 -Fps 10            full color: 3x bigger, loads 2.4x slower
-# Then in MGE: Atmo list, Video tab, Add screen, pick it; World > Export > Video mod packs it to share.
+# Then in MGE: Atmo list, Atmo Play tab, Video, Add screen, pick it; World > Export > Video mod packs it to share.
 # A box face shows a slice of its texture (u 0-0.8, a quarter high), and turning the box picks which: each PNG
 # holds 4 video frames, the last two turned 180 as their faces show them. Each texture also comes at half and
-# quarter height (f00001_2.png, f00001_4.png): Atmo Play loads those for screens small on screen.
+# quarter height while 120+ high (f00001_2.png, f00001_4.png): Atmo Play loads those for screens small on screen.
 param(
     [string]$Source,
     [ValidatePattern('^[a-z0-9_-]{1,32}$')][string]$Name, # default: from the file's name
-    [ValidateRange(36, 720)][int]$Height = 192,
-    [ValidateRange(1, 30)][int]$Fps = 15,
+    [ValidateRange(36, 720)][int]$Height = 360,
+    [ValidateRange(1, 30)][int]$Fps = 24,
     [ValidateRange(0, 64)][int]$Levels = 8,   # gray levels; 0 = all 256
     [switch]$Color,                           # in color (bigger than gray)
     [ValidateRange(0, 256)][int]$Colors = 256, # with -Color: colors a texture (4 frames), 0 = full color
-    [ValidateRange(1, 3)][int]$Sizes = 3,     # full, half, quarter height (each 36+ high); 1 = full only
+    [ValidateRange(1, 3)][int]$Sizes = 3,     # full, half, quarter height (each 120+ high); 1 = full only
     [string]$Out,                             # output folder (default MGE's assets\videos\<Name>)
     [switch]$Ask                              # ask for what isn't given (video_convert.cmd)
 )
@@ -57,7 +57,7 @@ if ($Ask) {
         if ($Color) { $Colors = $choices[$typed] }
     }
     if (-not $PSBoundParameters.ContainsKey('Height')) {
-        $typed = (Read-Host "Height in pixels, 36-720; above 360 costs fps up close [$Height]").Trim()
+        $typed = (Read-Host "Height in pixels, 36-720; 360-480 is sharp and light, 720 loads slowly (full only for one video) [$Height]").Trim()
         if ($typed) { $Height = [int]$typed }
     }
     if (-not $PSBoundParameters.ContainsKey('Fps')) {
@@ -90,11 +90,12 @@ $width = [int][Math]::Max(16, [Math]::Round($Height * [double]$size[1] / [double
 $texWidth = [int]($width / 4 * 5)
 $texHeight = $Height * 4
 
-# The sizes: full, then half and quarter height while 36+ high (div: the full height over theirs)
+# The sizes: full, then half and quarter height while 120+ high (div: the full height over theirs). Smaller ones
+# barely load faster and add bytes
 $sizeList = @()
 foreach ($div in @(1, 2, 4)[0..($Sizes - 1)]) {
     $h = [int][Math]::Round($Height / $div)
-    if ($div -gt 1 -and $h -lt 36) { break }
+    if ($div -gt 1 -and $h -lt 120) { break }
     $w = [int][Math]::Max(16, [Math]::Round($width / $div / 16) * 16)
     $sizeList += [pscustomobject]@{ Div = $div; W = $w; H = $h; File = $(if ($div -eq 1) { 'f%05d.png' } else { "f%05d_$div.png" }) }
 }
@@ -226,4 +227,4 @@ if ($hasAudio) { $lines += 'audio audio.ogg' }
 Set-Content -LiteralPath $info -Value $lines -Encoding Ascii
 
 Write-Host ("{0}: {1} frames, {2:N1} MB" -f $Out, $total, ($bytes / 1MB))
-Write-Host "In MGE: Atmo list, Video tab, Add screen, pick $Name; World > Export > Video mod packs it to share."
+Write-Host "In MGE: Atmo list, Atmo Play tab, Video, Add screen, pick $Name; World > Export > Video mod packs it to share."

@@ -771,6 +771,13 @@ T.test("video: each texture loads at the size its largest seen screen needs; uns
         set:update(screens, isSeen)
         T.eq(game.loaded[set.players[1].texture], "ap/mge/assets/videos/clip/f00001_4.png")
         set:close()
+        -- two sizes (the converter's smaller ones are 120+ high): the smallest there is, also when over budget
+        game.files["ap/mge/assets/videos/clip/info.txt"] = "atmovideo 1\nfps 10\nframes 8\nper 4\nframe 400 360\nsizes 1 2\n"
+        set = assert(Video.newSet({ { video = "clip" } }))
+        set.coarser = 2
+        set:update(screens, isSeen)
+        T.eq(game.loaded[set.players[1].texture], "ap/mge/assets/videos/clip/f00001_2.png", "no quarter: half")
+        set:close()
     end)
 end)
 
@@ -796,19 +803,38 @@ T.test("video: over the load-time budget videos go a size smaller; back when the
             return set.players[1].div
         end
         T.eq(run(0.3), 1, "full at first")
-        T.eq(run(0.4), 2, "0.3 of the time loading: half once the second's budget is spent, not at its end")
+        T.eq(run(0.6), 2, "0.3 of the time loading: half once the second's budget is spent, not at its end")
         T.eq(run(2), 2)
         T.eq(run(3), 2, "half fits the budget, full wouldn't: stays")
         cost = { 0.002, 0.0005, 0.0001 }
         T.eq(run(3), 1, "cheap loads: full again")
         T.eq(set.coarser, 0)
-        cost = { 0.2, 0.05, 0.01 }
+        cost = { 0.25, 0.06, 0.01 }
         local counts, counting = {}, load_texture
         load_texture = function(path)
             local div = game.files[path]:match("/(%d)$")
             counts[div] = (counts[div] or 0) + 1
             return counting(path)
         end
+        -- in game: the step back by each video's measured cost ratio between sizes
+        local player = set.players[1]
+        local was = { coarser = set.coarser, div = player.div, costs = player.costs }
+        local function second(coarser, div, spent, costs)
+            set.coarser, player.div, player.costs, player.spentNow = coarser, div, costs, spent
+            set.window = { at = game.now, spent = spent }
+            set:budget(game.now + 1)
+            return set.coarser
+        end
+        local dust3 = { 0.04, 0.0115, nil, 0.0037 } -- from the mod: half ~3.1x quarter
+        T.eq(second(2, 4, 0.047, dust3), 1, "dust3, quarter at 4.7% (half ~14.6%): half again")
+        T.eq(second(1, 2, 0.14, dust3), 1, "dust3, half at 14% (full ~49%): stays")
+        local dust2 = { 0.02, 0.01 } -- from a folder: full ~2x half
+        T.eq(second(1, 2, 0.12, dust2), 1, "dust2, half at 12% (full ~24%, over 0.18): stays")
+        T.eq(second(1, 2, 0.08, dust2), 0, "half at 8% (full ~16%): full")
+        T.eq(second(1, 2, 0.08, { 0.6, 0.01 }), 1, "a stale 60x ratio counts 4x at most: 32%, stays")
+        T.eq(second(1, 2, 0.04, { 0.6, 0.01 }), 0, "4x of 4%: full")
+        T.eq(second(1, 2, 0.08, { [2] = 0.01 }), 1, "full not measured: 3.5x, 28%, stays")
+        set.coarser, player.div, player.costs, set.window = was.coarser, was.div, was.costs, nil
         T.eq(run(4), 4, "still over at half: quarter")
         T.eq((counts["1"] or 0) .. " " .. (counts["2"] or 0), "1 4",
             "one full load spends the second's budget, four half ones the next (the hitch: was a second of each)")

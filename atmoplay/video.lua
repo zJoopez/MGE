@@ -241,6 +241,9 @@ end
 ---@field source AtmoPlayVideoSource
 ---@field div integer? the loaded texture's size
 ---@field cost number? s the last texture took (read, write, load; a prepared one: its load)
+---@field costs table<integer, number>? s a texture takes at each size (read, write, load: written ahead or not),
+---smoothed: the budget's ratio between sizes
+---@field spentNow number? s its textures took in the budget's current second
 ---@field loadedAt number?
 ---@field ready { i: integer, div: integer, k: integer, path: string, readMs: number, writeMs: number }? the next
 ---texture's file, written ahead (Player:prepare)
@@ -305,10 +308,10 @@ function Player:show(i, div)
     self.ready = nil
     self:free(k)
     local source = self.source
-    local path, readMs, writeMs, ahead = nil, 0, 0, false
+    local path, readMs, writeMs, ahead, before = nil, 0, 0, false, 0
     local t0 = os.clock_real()
     if ready and ready.i == i and ready.div == div and ready.k == k then
-        path, readMs, writeMs, ahead = ready.path, ready.readMs, ready.writeMs, true
+        path, readMs, writeMs, ahead, before = ready.path, ready.readMs, ready.writeMs, true, ready.spent or 0
     elseif source.folder then
         path = source.folder .. Video.textureFile(i, div)
     else
@@ -318,6 +321,9 @@ function Player:show(i, div)
     local id = load_texture(path)
     local t3 = os.clock_real()
     self.cost = t3 - t0
+    self.costs = self.costs or {}
+    local was, now = self.costs[div], self.cost + before
+    self.costs[div] = was and was + (now - was) * Video.COST_SMOOTHING or now
     if Video.measure then Video.measure(readMs, writeMs, (t3 - t2) * 1000, i, div, ahead) end
     if not id or id < 0 then return end -- the last frame stays
     for j, other in pairs(self.slots) do
@@ -382,8 +388,9 @@ function Player:prepare(i, div)
     self.ready = nil -- its file changes
     self:free(k)
     local path, readMs, writeMs = self:write(k, i, div)
-    self.ready = { i = i, div = div, k = k, path = path, readMs = readMs, writeMs = writeMs }
-    return os.clock_real() - t0
+    local spent = os.clock_real() - t0
+    self.ready = { i = i, div = div, k = k, path = path, readMs = readMs, writeMs = writeMs, spent = spent }
+    return spent
 end
 
 ---Writes the texture due next ahead, at the size it would load now: a mod's video, playing and seen. Nothing when
@@ -658,11 +665,18 @@ function Set:pace(now)
 end
 
 -- Load-time budget: over BUDGET of the time spent on textures (a second at a time), every video goes a size smaller
--- than its screens need; back when a size sharper (~4x the pixels) would fit with room to spare. Smaller as soon as
--- the second's budget is spent, not at its end: starting at full size hitched for 2 s (dust3: 8-18 fps)
-Video.BUDGET = 0.15
+-- than its screens need; back when the sharper size would fit under SHARPER_ROOM of it: each video's time this second
+-- times its measured cost ratio between the two sizes (a ratio holds when the PC gets busier or idler; absolute
+-- costs went stale), kept within SHARPER_RATIO a size (cost ~ pixels at most: 4x), SHARPER_COST until both are
+-- measured. Measured full / half: ~2x from a folder (dust2, 20 / 10 ms), ~3.1x from the mod (reads, writes).
+-- Smaller as soon as the second's budget is spent, not at its end: starting at full size hitched for 2 s (dust3:
+-- 8-18 fps). Was 0.15, x4, 0.8: dust3 (two 720p) stayed at quarter for good
+Video.BUDGET = 0.2
 Video.BUDGET_EVERY = 1 -- s
-Video.SHARPER_COST = 4
+Video.SHARPER_COST = 3.5
+Video.SHARPER_RATIO = { 1.5, 4 }
+Video.SHARPER_ROOM = 0.9
+Video.COST_SMOOTHING = 0.3 -- a new texture's share in its size's cost
 
 ---Checks the loading against the budget: Set.coarser
 function Set:budget(now)
@@ -673,17 +687,47 @@ function Set:budget(now)
     end
     local coarser = self.coarser or 0
     if coarser < 2 and window.spent > Video.BUDGET * Video.BUDGET_EVERY then -- over whatever the rest of it takes
-        self.coarser, window.at, window.spent = coarser + 1, now, 0
+        self.coarser = coarser + 1
+        self:newWindow(now)
         return
     end
     if now - window.at < Video.BUDGET_EVERY then return end
-    local share = window.spent / (now - window.at)
-    if share > Video.BUDGET and coarser < 2 then
+    local seconds = now - window.at
+    if window.spent / seconds > Video.BUDGET and coarser < 2 then
         coarser = coarser + 1
-    elseif coarser > 0 and share * Video.SHARPER_COST < Video.BUDGET * 0.8 then
+    elseif coarser > 0 and self:sharperShare(coarser - 1) / seconds < Video.BUDGET * Video.SHARPER_ROOM then
         coarser = coarser - 1
     end
-    self.coarser, window.at, window.spent = coarser, now, 0
+    self.coarser = coarser
+    self:newWindow(now)
+end
+
+---@param now number
+function Set:newWindow(now)
+    self.window.at, self.window.spent = now, 0
+    for _, player in ipairs(self.players) do player.spentNow = 0 end
+end
+
+---s this second's textures would have taken at `coarser`: each video's time by its cost ratio to the size it would
+---load then
+---@param coarser integer
+---@return number
+function Set:sharperShare(coarser)
+    local spent = 0
+    for _, player in ipairs(self.players) do
+        local from = player.div or 1
+        local to = player:pickDiv(player.pixels, coarser)
+        local ratio = 1
+        if to < from then
+            local steps = math.log(from / to) / math.log(2)
+            local costs = player.costs or {}
+            local low, high = Video.SHARPER_RATIO[1] ^ steps, Video.SHARPER_RATIO[2] ^ steps
+            ratio = (costs[to] and costs[from]) and math.min(math.max(costs[to] / costs[from], low), high)
+                or Video.SHARPER_COST ^ steps
+        end
+        spent = spent + (player.spentNow or 0) * ratio
+    end
+    return spent
 end
 
 ---Once a drawn frame. At most one video loads a texture in it (their hitches don't add up; whose turn goes round),
@@ -720,6 +764,7 @@ function Set:update(screens, isSeen)
             used, self.turn, player.loadedAt = true, i % count + 1, now
             self.spent = os.clock_real() - now
             self.window.spent = self.window.spent + (player.cost or 0)
+            player.spentNow = (player.spentNow or 0) + (player.cost or 0)
         end
     end
     -- a drawn frame without a load writes one video's next texture ahead (when it may load next: yielding, later)
@@ -731,6 +776,7 @@ function Set:update(screens, isSeen)
             if spent then
                 self.spent = (self.spent or 0) + spent
                 self.window.spent = self.window.spent + spent
+                player.spentNow = (player.spentNow or 0) + spent
                 break
             end
         end

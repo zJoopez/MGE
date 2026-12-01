@@ -47,8 +47,9 @@ video folders (no 1.9 GB cap, small `/lm`).
 
 ffmpeg. Drag a video onto the .cmd: asks name, colors (1 gray, 2-4 = 64 / 128 / 256, 5 full), height, fps; at the
 end "Convert another one? [y/n]" (`choice`, a new PowerShell each time).
-Defaults: 192 high, 15 fps, gray 8 levels; `-Color` uses 256 colors a texture (no dithering), PNG level 4.
-`-Sizes 3` (default): also half and quarter height, each 36+ high (widths in steps of 16 again), all from one
+Defaults: 360 high, 24 fps, gray 8 levels (were 192, 15 until 2026-12-01); `-Color` uses 256 colors a texture (no dithering), PNG level 4.
+`-Sizes 3` (default): also half and quarter height, each 120+ high (was 36+ until 2026-12-01: a
+90-high quarter of 360 barely loads faster than 180 and adds bytes) (widths in steps of 16 again), all from one
 decode. Writes the folder (`-Mod`, packing a mod copy with the video, was dropped 2026-12-01: Export > Video mod
 does it). Estimates the size from three samples (every size) and asks before it starts.
 
@@ -102,10 +103,16 @@ full color 640 MB, 256 colors 222, 64 colors 140. Bad Apple (3:39, 256x192 gray,
   edge in the screen's shape, so a turned screen counts right; the bounds when cut at the eye). Going smaller
   needs `COARSER_MARGIN` 1.25 more room than the size shown (no back and forth); sizes change only at the next
   texture. A video not seen yet loads its first picture at the smallest size.
-- **Budget:** over `BUDGET` 0.15 of the time spent on textures (read, write, load; a second at a time), every
+- **Budget:** over `BUDGET` 0.2 of the time spent on textures (read, write, load; a second at a time), every
   video loads a size smaller than its screens need (`Set.coarser`, up to 2), as soon as the second's budget is
-  spent (at its end it hitched 2 s at the start: below); back when the sharper size (x4 `SHARPER_COST`) would stay
-  under 0.8 of the budget, a whole second measured. The yield below only answers a game slow without videos.
+  spent (at its end it hitched 2 s at the start: below); back when the sharper size would stay under 0.9 of the budget
+  (`SHARPER_ROOM`), a whole second measured: each video's time that second x its measured cost ratio between the two
+  sizes (smoothed per size, written-ahead part included), kept within 1.5-4x a size (`SHARPER_RATIO`: stale costs
+  gave 60x in a test), 3.5x (`SHARPER_COST`) until both are measured. Ratios measured: full / half ~2x from a folder
+  (dust2, 20 / 10 ms), ~3.1x from the mod (reads, writes). dust2_video (two 720p, folders, 2026-12-01): the screen
+  rule asks full (screens 500-1400 px high), half takes ~12% of the time, full would ~24%: stays half at 0.2. Was 0.15, x4, 0.8 until 2026-12-01: dust3 (two
+  720p) stayed at quarter for good (log: quarter ~4.7% of the time, x4 over 0.12; half measured ~3.1x, ~14%). The
+  `/atmoplay video` line also gives what the screen rule asks for (`screen rule <video> 1/2 (412 of 720 px)`). The yield below only answers a game slow without videos.
 - **Yield:** a smoothed game frame (without the videos' loading) over 1/57 s, until under 1/59 (a 60 cap isn't
   slow; with `fpscap` 60 or less, against the cap, re-read every second) → each video loads at most twice a
   second.
@@ -119,7 +126,7 @@ full color 640 MB, 256 colors 222, 64 colors 140. Bad Apple (3:39, 256x192 gray,
 - Atmo list > **Atmo Play** tab > Video group (Video tab until 2026-12-01): Add screen (a 6.4-wide box in the video's shape facing the camera, one undo step),
   Video (pick from the video folders and the open mod's; trash removes), Playback On / Loop, Sound. Acts on the
   selected screens' videos, on all their screens.
-- **Preview:** Atmo Play's player; the videos that are on always play (restart when which are on changes or on
+- **Preview:** Atmo Play's player; the videos that are on always play (restart when which are on, their Loop or the Sound changes, or on
   a mod switch; saving keeps them). Drawn on the Atmo list and with F1; the other lists draw no screens and
   load nothing. Same seen test, occluders rebuilt per undo step. The preview box is 0.06 thicker in front of
   MGE's own box and 0.01 narrower a side (`FRONT`, `INSET`: faces in one plane z-fought).
@@ -260,7 +267,7 @@ underscore not checked (an in-game dump of `_G` would).
 
 ## Open
 
-- Tune `BUDGET`, `FIT` in game (`/atmoplay video`): two 720 videos on a 3k-shape map dropped fps before sizes.
+- Check in game (`/atmoplay video`): dust3 back to half with `BUDGET` 0.2; the screen rule's asks. Tune `FIT`: two 720 videos on a 3k-shape map dropped fps before sizes.
 - Match-frame timing (in step in replays, pauses with the fight).
 - The start hitch: the first ~2 s loaded full size (the budget stepped a size a second, from none): dust3 export
   8-18 fps, full loads ~38 ms (worst 52). Then mostly quarter (`over budget: 2 size(s) smaller`): half loads
@@ -276,7 +283,7 @@ underscore not checked (an in-game dump of `_G` would).
 Video's own cost (2026-11-30, dust3 export, one spot, fps cap 360, `tools/frame_timing.lua`): Video off 6.6 ms a
 frame (151-153 fps), on 6.9-7.1 (141-145) at quarter size, ~7.7 at half: +0.4 ms a frame at quarter, +1.1 at
 half (about `BUDGET`'s 0.15). Without Atmo Play 2.8 ms (360). Most of the rest is Atmo Play drawing the atmo
-(`draw3d:atmoplay` 5.8 ms with Video off; 3,201 shapes, `maxdraws 5000` in that cfg, default 1000). The 339 fps
+(`draw3d:atmoplay` 5.8 ms with Video off; 3,201 shapes, `maxdraws 5000` in that cfg, default then 1000). The 339 fps
 5 s earlier was another view.
 - A picture on the back (screens have a black back).
 - Not confirmed in game: everything under Built in Status; a real Explorer drag onto the converter; mods of
