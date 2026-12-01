@@ -119,12 +119,13 @@ local function typedAngles()
     return { typed[1] or 0, typed[2] or 0, typed[3] or 0 }
 end
 
----The Rot row as a rotation (like the Core tab's), nil for none
+---The Rot row as a rotation, nil for none. The angles are a rot line's, as the Core tab's Rot row shows
+---them: a piece typed 45 0 0 shows 45 0 0 there
 ---@return number[][]?
 local function typedRotation()
     local a = typedAngles()
     if a[1] == 0 and a[2] == 0 and a[3] == 0 then return nil end
-    return MGE.Mat3.fromEulerDegrees(a[1], a[2], a[3])
+    return MGE.Mat3.fromRotLine(a)
 end
 
 ---Pieces for the fields (placeholders for empty ones), for both preview and Generate: placed at the
@@ -385,8 +386,7 @@ local function rotateBy(rotation)
     local current = typedRotation() or Mat3.IDENTITY
     local frame = previewPieces[1].frame
     local turned = Mat3.mul(current, Mat3.mul(Mat3.transpose(frame), Mat3.mul(rotation, frame)))
-    local x, y, z = Mat3.toEulerXYZ(turned)
-    local angles = { math.deg(x), math.deg(y), math.deg(z) }
+    local angles = Mat3.toRotLine(turned) -- typedRotation's inverse
     for k, input in ipairs(inwuts.generateRot or {}) do
         if not input.destroyed then
             local text = Rows.formatNumberText(angles[k], 2)

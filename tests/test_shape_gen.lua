@@ -77,3 +77,11 @@ T.test("a world turn of the first piece (Rotate gizmo) becomes the pieces' own r
         T.nearList(both[1].frame[r], want[r], 1e-9, "on top of Rot, row " .. r)
     end
 end)
+
+T.test("the Rot row's angles are the piece's rot line (as the Core tab's Rot row shows it)", function()
+    local Mat3 = MGE.Mat3
+    for _, a in ipairs({ { 45, 0, 0 }, { 10, -30, 75 } }) do
+        local pieces = ShapeGen.plan(1, 0, 0, { 1, 1, 1 }, { 0, 0 }, { rotation = Mat3.fromRotLine(a) })
+        T.nearList(pieces[1].rot, a, 1e-9, table.concat(a, " "))
+    end
+end)
