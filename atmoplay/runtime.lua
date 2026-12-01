@@ -424,7 +424,7 @@ local function readMod(name)
             if video.name and video.index then mods[video.name] = { read = read, index = video.index } end
         end
         if whole then return { path = path, raw = whole, rest = Format.withoutVideos(read, size, videos), videos = mods } end
-        -- the signature reads the text outside the blocks anyway: the rest is made from it (was read twice)
+        -- the signature reads the text outside the blocks anyway: the rest is made from it
         local signature = signatureOf(read, size, videos, file)
         local rest = {}
         for i = 1, signature.gaps do rest[i] = signature.parts[i][2] end
@@ -440,7 +440,7 @@ local function switchMod(name, mod)
     mod = mod or readMod(name)
     state.modRaw, state.signature = mod.raw, mod.signature
     state.drawError, state.ghostError = nil, nil -- each mod reports its own once
-    -- playable to playable: the next atmo loads over ours (the player's built only to be dropped was slow)
+    -- playable to playable: the next atmo loads over ours, the player's isn't loaded in between
     local wasDrawn, hadCacheOff = false, false
     if state.loaded then
         wasDrawn, hadCacheOff = state.drawnByUs, state.cacheBefore ~= nil

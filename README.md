@@ -24,7 +24,7 @@ The window has four lists, each with its own tabs. Rows are in collapsible group
 | **Objects** | **Core**: Transform (position, rotation, scale, color, shape, align), Physics (mass, friction, bounce, hardness, flags), Misc (visibility, model, reindexing ids, To atmo), Thrust (frames, direction, axes). **Joints**: the 24 joint slots; Place (position, Link, Align), Motor (axis, range, strength, velocity), Other (type, visibility). **Generate**: rows, rings and grids of new objects, each piece turned with Rot or the Rotate gizmo. |
 | **Atmo** | **Core**: Transform's rows as on Objects and To objects, no groups. **Generate**: as on Objects. **Atmo Play**: what only Atmo Play reads: Physics, Props (visibility, Collision, Motion), Thrust, Video (screens). |
 | **Players** | **Player**: start position, rotation, scale and part averages of the selected players, model reset. **Parts**: Transform, Physics, Thrust and Scoring of the selected body parts. **Joints**: Place, Motor, Physics and Scoring of the selected joints. |
-| **World** | The mod's name (where Save writes), its message, the atmo's shader, map import, Export (Atmo, Mod), Atmo: Playable / Default (a playable atmo mod, or the atmo only drawn), Reset all (loads the classic mod). |
+| **World** | The mod's name (where Save writes), its message lines (`|` starts the next one), the atmo's shader, map import, Export (Atmo, Mod), Atmo: Playable / Default (a playable atmo mod, or the atmo only drawn), Reset all (loads the classic mod). |
 
 - Number fields apply what you type when you leave them (click elsewhere) or press Enter, then show the
   new value as their placeholder. Esc while typing drops it. The Generate tab's fields keep their text:
@@ -169,7 +169,7 @@ A box in the atmo can show a video, with sound, for players running **Atmo Play*
    `data/script/mge/tools/video_convert.cmd` and answer its questions. It lands in MGE's assets, in
    `mge/assets/videos/<name>/`.
    At the end it offers another one: drag the next video into its window.
-2. **Add a screen:** on the Atmo list's **Video** tab, **Add screen** and pick the video: a box in its shape
+2. **Add a screen:** on the Atmo list's **Atmo Play** tab, **Video** group, **Add screen** and pick the video: a box in its shape
    appears facing you. Or select a box you have and give it one with **Video**. It plays right away, here and
    in game: **On** (the default) / off, **Loop** repeats it, **Sound** picks the one video heard.
 3. **Save** as usual: it writes no video, so it stays quick and your versions stay small. The screens play
@@ -188,9 +188,10 @@ A box in the atmo can show a video, with sound, for players running **Atmo Play*
   each **different** video costs its own frame time, so keep those to a few.
 - Videos play when the mod loads; players can turn all of them off in Atmo Play's window. Only one is heard:
   the game's music player plays one track.
-- Size and speed: the default (192 pixels high, gray) is about 3.5 MB a minute for black and white footage.
-  Each video also gets half and quarter height copies (~45% more): screens small on screen load those, so a high
-  video costs its full price only up close. Colors (one question): 1 gray (default), 2 / 3 / 4 = 64 / 128 / 256
+- Size and speed: the default is 360 pixels high, 24 fps, gray. 360-480 high stays sharp and light; 720 loads
+  slowly (it plays full size only with one video on a fast PC). Each video also gets half and quarter height
+  copies while they're 120+ high (~45% more): screens small on screen load those, and when loading takes too
+  long every video goes a size down. Phone videos come out upright. Colors (one question): 1 gray (default), 2 / 3 / 4 = 64 / 128 / 256
   colors a texture (256: a third of full color's size, loading 2.4x faster; 64 ~20% faster still), 5 full color.
   Fewer frames per second (asked, or `-Fps`) shrink it and lighten playback.
 - A video mod holds up to 1.9 GB of video (1.5 GB tried; loading a mod that big freezes the game a few

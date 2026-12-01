@@ -14,7 +14,7 @@ its history is in git). User-facing description: README, "Atmo".
 - **One edit path:** `utils/transforms.lua` works on lines only for atmo objects (`inWorld` false, no
   `set_obj_*`); rows, gizmo, camera framing and the pivot all use it. `ModData.getEditSelection()` gives the
   selected atmo objects while the Atmo list shows.
-- **To atmo / To objects** (Core > Misc): joint-linked objects stay; To objects only as far as free ids go;
+- **To atmo / To objects** (Objects: Core > Misc; Atmo: Core's last row): joint-linked objects stay; To objects only as far as free ids go;
   one undo step. Objects entering the atmo get colors limited to 0–2.
 - **Drawing:** on the Atmo list atmo objects in their own color, the mod's objects see-through (alpha set live
   to `AtmoLayer.seeThroughAlpha`, put back on leaving, quitting and after reloads). On Objects they're ghosts.

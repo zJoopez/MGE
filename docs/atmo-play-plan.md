@@ -52,13 +52,18 @@ Converting is MGE's job; Atmo Play is player-side only.
 On `match_begin` (synchronous inside `/lm` and `open_replay`):
 1. Read the loaded mod (`get_game_rules().mod` keeps the `/lm` folder; read through `Files`: plain `io.open`
    lacks `:lines()` and failed on `../`). No header: give the player's atmo back, stop. Same mod and text as
-   last time: keep everything.
+   last time: keep everything. Playable to playable: the next atmo loads over ours (the player's isn't loaded in
+   between; replay cache stays off when both have props).
 2. Pool objects (marker) and atmo lines (~60 ms for 5k).
 3. Drawing: Atmo Play draws the plain shapes itself (`atmoplay/drawer.lua`); the game's atmo keeps only what
    it can't (models, `count`/random, `rotate`/`move`, `drawfunc`/`framefunc`, parents, header).
 4. Colliders: positioned boxes, spheres, pills. Not random or animated objects (rolled again per load).
 5. Fights only: pool moved from `draw2d` whenever the match frame changed, from match frame 1
-   (`Driver.FIRST_FRAME`); only what differs is set (pose read from the object).
+   (`Driver.FIRST_FRAME`); only what differs is set (pose read from the object). With props, the players'
+   centers come from the props' step that frame (`Dynamics.playerCentersAt`: body parts read once).
+
+Another atmo loaded over ours (the player's pick) stops our drawing, screens and video with its sound; so does
+MGE running (it plays its own preview).
 
 **Pool rule:** per group, colliders within `radius` of any player, nearest first, ties by index. Stable: an
 object keeps its collider while it's still wanted (fewer `set_obj_*` and EOBJ lines). 2D grid: 0.15 ms a

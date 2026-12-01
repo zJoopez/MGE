@@ -666,11 +666,11 @@ end
 
 -- Load-time budget: over BUDGET of the time spent on textures (a second at a time), every video goes a size smaller
 -- than its screens need; back when the sharper size would fit under SHARPER_ROOM of it: each video's time this second
--- times its measured cost ratio between the two sizes (a ratio holds when the PC gets busier or idler; absolute
--- costs went stale), kept within SHARPER_RATIO a size (cost ~ pixels at most: 4x), SHARPER_COST until both are
+-- times its measured cost ratio between the two sizes (a ratio holds when the PC gets busier or idler; a size not
+-- loaded lately has an old cost), kept within SHARPER_RATIO a size (cost ~ pixels at most: 4x), SHARPER_COST until both are
 -- measured. Measured full / half: ~2x from a folder (dust2, 20 / 10 ms), ~3.1x from the mod (reads, writes).
--- Smaller as soon as the second's budget is spent, not at its end: starting at full size hitched for 2 s (dust3:
--- 8-18 fps). Was 0.15, x4, 0.8: dust3 (two 720p) stayed at quarter for good
+-- Smaller as soon as the second's budget is spent, not at its end: a start at full size would hitch (dust3:
+-- 8-18 fps for 2 s)
 Video.BUDGET = 0.2
 Video.BUDGET_EVERY = 1 -- s
 Video.SHARPER_COST = 3.5

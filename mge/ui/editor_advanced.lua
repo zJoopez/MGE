@@ -1,5 +1,6 @@
 -- The Core page's Flags (Physics group), Model, Ids (Reindex) and Atmo layer (To atmo / To objects) rows (Misc
--- group). On the Atmo list Flags edits atmo lines and Model and Ids don't show
+-- group). On the Atmo list: Flags on the Atmo Play page's Physics, To objects Core's last row; Model and Ids don't
+-- show
 local Rows = MGE.EditorRows
 local ModData = MGE.ModData
 local History = MGE.History

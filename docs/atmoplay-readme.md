@@ -39,7 +39,8 @@ which opens it again:
   the one heard). Off: none play or load, the screens stay black. Sound uses the game's music player, so it
   replaces your music and needs music volume above 0 (`/music volume 64`). Far or small screens show a smaller
   picture (it looks the same there and loads faster), and when loading takes too long every video goes a size
-  down. Keep the `atmoplay/video` folder: frames are written there while it plays. A mod shared without its
+  down. Loading another atmo stops the screens and their sound. Keep the `atmoplay/video` folder: frames are
+  written there while it plays. A mod shared without its
   video (the video folders apart, no size limit): put each folder in `data/script/atmoplay/videos/<name>/`.
 - **Quit Atmo Play**: stops it and gives you your own atmo back.
 

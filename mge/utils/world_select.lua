@@ -349,7 +349,7 @@ function WorldSelect.pick(x, y)
     local ox, oy, oz, dx, dy, dz = origin[1], origin[2], origin[3], dir[1], dir[2], dir[3]
     for _, obj in ipairs(ModData.parsed.env_obj) do
         -- a bounding sphere first (sides' sum covers boxes, spheres and pills): the exact shape (rotation, axes,
-        -- tables) only for the few the ray can reach; every object's took a frame on big maps
+        -- tables) only for the few the ray can reach
         local id = obj.id - 1
         local x, y, z = get_obj_pos(id)
         if x then

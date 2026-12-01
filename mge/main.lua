@@ -631,7 +631,7 @@ add_hook("match_begin", MGE.hookname, function()
     -- switching between the working copy's two spellings isn't a mod switch
     local switchedMod = path ~= newPath and not (isSaveOutput(path) and isSaveOutput(newPath))
     -- the same mod restarted by the game (rules applied in its menu, a new fight): MGE's data stays, history too.
-    -- Reading the file again dropped edits only MGE and the game objects had (moves) and reset the history
+    -- Reading the file again would drop edits only MGE and the game objects have (moves)
     local kept = not switchedMod and not MGE.reloadPending and ModData.parsed ~= nil
     if kept then
         if MGE.Players then MGE.Players.forgetParts() end -- extra limbs are read again
@@ -652,8 +652,8 @@ add_hook("match_begin", MGE.hookname, function()
             Atmo.applyShader()
         end
     end
-    -- New baseline on a mod load. Applying rules in the game's menu also starts a match: that one keeps
-    -- the old baseline so the change gets saved
+    -- New baseline on a mod load. A restart by the game's rules menu keeps the old one: the change is taken
+    -- into the data below (kept)
     if switchedMod or MGE.reloadPending then MGE.snapshotGamerules() end
 
     MGE.PartTarget.reset() -- the bodies stand anew

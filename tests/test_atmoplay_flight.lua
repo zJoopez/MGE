@@ -368,7 +368,7 @@ T.test("shapes: a pill's inertia is ODE's capsule's (cylinder + two half spheres
     T.near(1 / b.invI[1], 0.00455, 2e-5, "~0.00455 (the box around it: 0.00677)")
 end)
 
--- predictions (ghosts) of props waking each other: review 2026-12-01
+-- predictions (ghosts) of props waking each other
 local function unitBox(pos, index)
     return { shape = "box", sides = { 1, 1, 1 }, pos = pos, rot = Flight.IDENTITY, frame = Colliders.frameOf({ 0, 0, 0 }),
         radius = math.sqrt(3) / 2, index = index }

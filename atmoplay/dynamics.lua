@@ -190,7 +190,7 @@ end
 
 -- Every prop is listed by the x / y cell it rests in; a carried one stays where it was taken until released.
 -- Props wider than BIG_CELLS cells aren't: they're on s.big, offered to every query. Queries widen by the largest
--- gridded prop's radius (s.maxRadius); one 120-wide prop anywhere made every query ~16x slower (review 2026-12-01).
+-- gridded prop's radius (s.maxRadius), so one huge prop doesn't widen every query.
 -- noGrid (tests): every prop every time
 
 local cellKey = Pool.cellKey

@@ -3,7 +3,7 @@
 Current design and the game facts it rests on. History: git log of this file (condensed 2026-11-30).
 
 **Status:** works in game: Atmo Play's player (from the mod and from a converted folder), several videos a mod, 4 frames
-a texture, the raw-bytes block, skipping unseen screens, on / off, MGE's Video tab and preview, sizes and the
+a texture, the raw-bytes block, skipping unseen screens, on / off, MGE's Video group and preview, sizes and the
 load-time budget (dust3, rr3 + ba3 720p: 92-93 fps of 96, mostly half size at ~9 ms a load; on a Ryzen 9800X3D /
 RTX 5080, an average PC likely 2-3x the load time). The converter in mge.zip was checked from an unzipped zip.
 Write ahead (2026-11-30, dust3 export, both videos, `/atmoplay video`): 61-64 of 63 textures a 5 s written
@@ -12,7 +12,10 @@ ahead, quarter loads 5.4 → 2.6 ms (as from `custom/`: 2.66), 96-97 fps at the 
 Built, offline-tested only (no in-game result yet): item lengths (2026-11-30), the wall and view tests, yield under
 60 fps, the edge and flicker fixes, the texture reload after a graphics change; converted videos in MGE's
 `assets/videos` (they were in `custom/`), Save writing no video and Export > Video mod back, the players' video
-folder `atmoplay/videos/` (2026-12-01).
+folder `atmoplay/videos/`, the budget's measured size ratios (`BUDGET` 0.2), MGE's preview starting again on Loop /
+Sound, the video and sound stopping under another atmo or MGE, the converter's rotation flag (checked on a real
+rotated clip) and its 360 / 24 fps defaults (2026-12-01). The `/atmoplay video` line's screen rule ran in game
+(dust2_video, below).
 
 User decisions (2026-11-29): ~5 min videos (Bad Apple) the target, higher resolution a bonus; everything in the
 .tbm; real time first, match frames a second option; sound nice to have; keep streaming (no extraction); several
@@ -259,6 +262,12 @@ Decode (`Video.decode`, offline, the 1.48 GB export): plain finds, not patterns 
 every byte), halved it: rr3 full 12.4 → 6.3 ms, half 3.05 → 1.42, quarter 1.00 → 0.51; ba3 (gray) full 1.5 → 0.8;
 the ogg at play start 38-44 → 19-26 ms. Reading a texture's lines: 0.2-1.5 ms; writing it 0.3-1 ms.
 
+Video's own cost (2026-11-30, dust3 export, one spot, fps cap 360, `tools/frame_timing.lua`): Video off 6.6 ms a
+frame (151-153 fps), on 6.9-7.1 (141-145) at quarter size, ~7.7 at half: +0.4 ms a frame at quarter, +1.1 at
+half (about `BUDGET`'s 0.15). Without Atmo Play 2.8 ms (360). Most of the rest is Atmo Play drawing the atmo
+(`draw3d:atmoplay` 5.8 ms with Video off; 3,201 shapes, `maxdraws 5000` in that cfg, default then 1000). The 339 fps
+5 s earlier was another view.
+
 ## The game's Lua (toribash.exe's startup script, read 2026-11-30)
 
 `os.execute`, `os.exit`, `os.getenv`, `os.remove`, `os.rename`, `os.setlocale`, `io.popen` and `package.loadlib`
@@ -269,7 +278,8 @@ underscore not checked (an in-game dump of `_G` would).
 
 ## Open
 
-- Check in game (`/atmoplay video`): dust3 back to half with `BUDGET` 0.2; the screen rule's asks. Tune `FIT`: two 720 videos on a 3k-shape map dropped fps before sizes.
+- Check in game (`/atmoplay video`): dust3 back to half with `BUDGET` 0.2 and the measured ratios. Two 720p
+  videos stay at half by design (full ~24% of the time); convert at 360-480 for sharper. Tune `FIT`.
 - Match-frame timing (in step in replays, pauses with the fight).
 - The start hitch: the first ~2 s loaded full size (the budget stepped a size a second, from none): dust3 export
   8-18 fps, full loads ~38 ms (worst 52). Then mostly quarter (`over budget: 2 size(s) smaller`): half loads
@@ -281,12 +291,6 @@ underscore not checked (an in-game dump of `_G` would).
   s (a 2 s timing window stretched to 5); Atmo Play's `match_begin` ~380 ms loading the export, of it ~75 ms reading
   the mod (scan, lines) and ~30 ms the ogg (decode, write) by offline times; the rest the atmo (3,201 shapes). A
   kept scan per file would save the ~65 ms scan when switching back. A new fight on the same mod: the 2 ms check.
-
-Video's own cost (2026-11-30, dust3 export, one spot, fps cap 360, `tools/frame_timing.lua`): Video off 6.6 ms a
-frame (151-153 fps), on 6.9-7.1 (141-145) at quarter size, ~7.7 at half: +0.4 ms a frame at quarter, +1.1 at
-half (about `BUDGET`'s 0.15). Without Atmo Play 2.8 ms (360). Most of the rest is Atmo Play drawing the atmo
-(`draw3d:atmoplay` 5.8 ms with Video off; 3,201 shapes, `maxdraws 5000` in that cfg, default then 1000). The 339 fps
-5 s earlier was another view.
 - A picture on the back (screens have a black back).
 - Not confirmed in game: everything under Built in Status; a real Explorer drag onto the converter; mods of
   1.5-1.9 GB; the timing log playing from a 1.4 GB mod.

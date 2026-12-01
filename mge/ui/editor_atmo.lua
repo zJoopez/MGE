@@ -1,4 +1,4 @@
--- The Atmo list's rows in the Core page's Misc group: how props behave in
+-- The Atmo list's rows in the Atmo Play page's Props group: how props behave in
 -- Atmo Play. Collision (`prop_collide <player> <dynamic> <atmo>`): Player / Dynamic make a prop real near
 -- those (both off: never real, no pool object); Atmo: flying props hit each other. Motion
 -- (`prop_motion`): Active moves from the first frame, off waits to be reached; default: active with
