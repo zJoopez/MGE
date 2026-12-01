@@ -434,62 +434,91 @@ local function collectAtmo(full, plain, most)
     end
 end
 
--- Atmo list: the mod's objects AtmoLayer hid (setObjectsSeeThrough), drawn faint near to far like the faint
--- ghosts: the nearest fill the depth, so what they cover doesn't show through. Reused each frame
-local objIds, objDist = {}, {}
+-- The mod's objects MGE draws (AtmoLayer.setObjectsHidden) go with the atmo: the nearest Max draws of both, with
+-- Atmo Play's Drawer helpers (as in game). Reused each frame
+local objectsOn, objectIds = {}, {}
+local probe = { pos = { 0, 0, 0 }, radius = 0 }
 
----The hidden objects on screen, nearest first, at most Max draws
+---@return boolean on screen (onScreen with a reused probe)
+local function objectShows(x, y, z, r)
+    local p = probe.pos
+    p[1], p[2], p[3], probe.radius = x, y, z, r
+    return onScreen(probe)
+end
+
+---The objects MGE draws that are on screen, into objectsOn nearest first
 ---@return integer count
 local function collectObjects()
-    local AtmoLayer, Shape = MGE.AtmoLayer, MGE.Shape
-    local hidden = AtmoLayer.hiddenObjects()
+    local hidden = MGE.AtmoLayer.hiddenObjects()
     if not hidden then return 0 end
-    local e = view and view.eye
     local n = 0
     for id in pairs(hidden) do
-        local x, y, z = get_obj_pos(id)
-        if x then
-            local sx, sy, sz = get_obj_sides(id)
-            local probe = { pos = { x, y, z }, radius = Shape.radius(sx, sy, sz, Shape.nameOf(get_obj_shape(id))) }
-            if onScreen(probe) then
-                n = n + 1
-                objIds[n] = id
-                objDist[id] = e and (x - e[1]) ^ 2 + (y - e[2]) ^ 2 + (z - e[3]) ^ 2 or id
+        n = n + 1
+        objectIds[n] = id
+    end
+    for i = #objectIds, n + 1, -1 do objectIds[i] = nil end
+    return MGE.AtmoPlay.Drawer.collectObjects(objectIds, view and view.eye, objectShows, objectsOn)
+end
+
+---Objects the game still draws itself on screen (with a model): drawAtmo leaves them their share of Max draws
+---@return integer
+local function countGameObjects()
+    local Shape, hidden = MGE.Shape, MGE.AtmoLayer.hiddenObjects() or {}
+    local n = 0
+    for _, obj in ipairs(ModData.parsed.env_obj) do
+        local id = obj.id - 1
+        if obj.props.visible ~= "0" and not hidden[id] then
+            local x, y, z = get_obj_pos(id)
+            if x then
+                local sx, sy, sz = get_obj_sides(id)
+                if objectShows(x, y, z, Shape.radius(sx, sy, sz, Shape.nameOf(get_obj_shape(id)))) then n = n + 1 end
             end
         end
     end
-    for i = #objIds, n + 1, -1 do objIds[i] = nil end
-    table.sort(objIds, function(a, b) return objDist[a] < objDist[b] end)
-    local most = AtmoLayer.maxDraws
-    return (most and most > 0) and math.min(n, most) or n
+    return n
 end
 
----Draws collectObjects' first n in their own colors, at most seeThroughAlpha
+---Draws objectsOn[1..n]: in their own colors, or faint (Atmo list: at most AtmoLayer.seeThroughAlpha)
 ---@param n integer
-local function drawObjects(n)
-    local AtmoLayer, nameOf = MGE.AtmoLayer, MGE.Shape.nameOf
-    local most = AtmoLayer.seeThroughAlpha
-    for k = 1, n do
-        local id = objIds[k]
-        local x, y, z = get_obj_pos(id)
-        local sx, sy, sz = get_obj_sides(id)
-        local r, g, b, a = AtmoLayer.liveColor(id)
-        set_color(tonumber(r) or 1, tonumber(g) or 1, tonumber(b) or 1, math.min(tonumber(a) or 1, most))
-        local rot, shape = getObjRotTB(id), nameOf(get_obj_shape(id))
-        if shape == "sphere" then
-            draw_sphere_m(x, y, z, sx, rot)
-        elseif shape == "cylinder" then
-            draw_capsule_m(x, y, z, sy, sx, rot)
-        else
-            draw_box_m(x, y, z, sx, sy, sz, rot)
-        end
+---@param faint boolean?
+local function drawObjects(n, faint)
+    local Drawer, alpha = MGE.AtmoPlay.Drawer, faint and MGE.AtmoLayer.seeThroughAlpha or 1
+    for k = 1, n do Drawer.drawObject(objectsOn[k], alpha) end
+end
+
+local shareSlice = {} -- shareRoom's sort buffer
+
+---The unselected atmo's nearest (visOrder[1..n]) and the objects (objectsOn[1..objects], nearest first) share room.
+---prefer: what's edited fills it first, the other gets the rest; nil (F1, as in game): nearest first, a near ring
+---piece wins over a far object
+---@param prefer "atmo"|"objects"|nil
+---@return integer objects shown
+---@return integer atmo shown
+local function shareRoom(n, room, objects, prefer)
+    if prefer == "atmo" then
+        local a = math.min(n, room)
+        return math.min(objects, room - a), a
     end
+    local k = prefer == "objects" and math.min(objects, room) or nil
+    if n > 1 and (not k or room - k < n) then -- a prefix is kept: orderNearest leaves its buckets unsorted inside
+        for i = 1, n do shareSlice[i] = visOrder[i] end
+        for i = #shareSlice, n + 1, -1 do shareSlice[i] = nil end
+        table.sort(shareSlice, nearerVis)
+        for i = 1, n do visOrder[i] = shareSlice[i] end
+    end
+    if k then return k, math.min(n, room - k) end
+    return MGE.AtmoPlay.Drawer.share(room, n, function(i) return visDist[visOrder[i]] end, objects,
+        function(j) return objectsOn[j].dist end)
 end
 
 ---@param full boolean
 ---@param plain boolean? with full: as when played (window hidden), no selection highlight
----@param reserved integer? draws already taken this frame (the Atmo list's objects): Max draws keeps under the game's cap
-local function drawAtmo(full, plain, reserved)
+---@param objects integer? the objects MGE draws on screen (collectObjects): they share Max draws, nearest first
+---@param reserved integer? shapes the game draws itself (countGameObjects): Max draws is for both
+---@param faintObjects boolean? the Atmo list: the objects faint, drawn last (the atmo shows inside them); else opaque,
+---before the see-through atmo (drawn after it, they'd vanish behind it)
+---@param prefer "atmo"|"objects"|nil short of room: the edited list's first (shareRoom); nil: nearest first
+local function drawAtmo(full, plain, objects, reserved, faintObjects, prefer)
     local most = MGE.AtmoLayer.maxDraws
     if not (most and most > 0) then most = math.huge end
     most = math.max(most - (reserved or 0), 0)
@@ -513,6 +542,8 @@ local function drawAtmo(full, plain, reserved)
     else
         visCut = visN >= room and visDist[visOrder[room]] * CUT_MARGIN + 1 or math.huge
     end
+    local objectsShown = 0
+    if objects and objects > 0 then objectsShown, n = shareRoom(n, math.max(room, 0), objects, prefer) end
     -- one function call per shape (up to Max draws a frame): the rotation kept on the ghost (AtmoLayer.ghost's
     -- are rebuilt when their lines change; liveGhost's and moved props' copies are new or set it), set_color
     -- only on change (thousands of shapes mostly share a color)
@@ -548,6 +579,7 @@ local function drawAtmo(full, plain, reserved)
     local factors = view and MGE.AtmoLayer.shade and Drawer.shadeFactors(Drawer.SHADE_STRENGTH) or nil
     local limits, band, shadeBand = Drawer.shadeLimits(), 0, Drawer.shadeBand -- near to far: a step from the last
     local seeThrough = false
+    if not full and not faintObjects then drawObjects(objectsShown) end -- faint ghosts only: the objects first
     for k = 1, n do
         local i = visOrder[k]
         if full and visA[i] < 1 then
@@ -560,6 +592,10 @@ local function drawAtmo(full, plain, reserved)
             end
             draw(visG[i], visC[i], visA[i], visGrow[i], shade)
         end
+    end
+    if full and not faintObjects then -- after the solid atmo, before the see-through
+        drawObjects(objectsShown)
+        lastC = nil
     end
     for k = seeThrough and n or 0, 1, -1 do
         local i = visOrder[k]
@@ -574,6 +610,7 @@ local function drawAtmo(full, plain, reserved)
     end
     local color = Highlight.color -- selected last: see-through, they'd hide what's behind
     for k = 1, math.min(selN, most) do draw(selG[k], color, selA[k], selGrow[k], 1) end
+    if faintObjects then drawObjects(objectsShown, true) end
     visN, selN = 0, 0
 end
 
@@ -748,12 +785,16 @@ add_hook("draw3d", MGE.hookname, function()
             -- window hidden (F1): the atmo as in game. The placement view draws alone
             local placing = MGE.isPlacing()
             drawVideo(not placing)
-            if not placing then drawAtmo(true, true) end
+            if placing then
+                drawObjects(math.min(collectObjects(), MGE.AtmoLayer.maxDraws or math.huge))
+            else
+                drawAtmo(true, true, collectObjects(), countGameObjects())
+            end
             return
         end
         if Main.listTab == "players" and not Main.partsShown() then
             drawVideo(false)
-            drawAtmo(false) -- faint ghosts, apart from solid objects
+            drawAtmo(false, nil, collectObjects(), countGameObjects(), nil, "objects") -- faint ghosts, apart from solid objects
             -- selected players, or the scaled ones during a scale drag
             local Players = MGE.Players
             local scale = Players and Players.scalePreview
@@ -764,7 +805,7 @@ add_hook("draw3d", MGE.hookname, function()
         end
         if Main.partsShown() then
             drawVideo(false)
-            drawAtmo(false)
+            drawAtmo(false, nil, collectObjects(), countGameObjects(), nil, "objects")
             local Players, PartTarget = MGE.Players, MGE.PartTarget
             local scale = PartTarget and PartTarget.scalePreview
             if scale then -- a scale drag: the parts (and twins) at their new size
@@ -812,6 +853,7 @@ add_hook("draw3d", MGE.hookname, function()
         end
         if Main.jointsShown() then
             drawVideo(false)
+            drawObjects(math.min(collectObjects(), MGE.AtmoLayer.maxDraws or math.huge)) -- no atmo here
             -- picking or an edited draft: the draft instead
             if Main.linkSlot() or MGE.Joints.draft then
                 drawLinkHighlights(Main.selectedSlot())
@@ -825,9 +867,8 @@ add_hook("draw3d", MGE.hookname, function()
         drawVideo(atmo)
         for _, box in ipairs(boxes or {}) do drawPreviewBox(box) end
         for _, p in ipairs(anchors or {}) do drawAnchor(p[1], p[2], p[3]) end -- Generate's joints
-        local objects = atmo and collectObjects() or 0
-        drawAtmo(atmo, nil, objects)
-        drawObjects(objects) -- after the atmo: it shows inside them
+        -- the objects share Max draws with the atmo, the edited list's first; faint on the Atmo list
+        drawAtmo(atmo, nil, collectObjects(), countGameObjects(), atmo, atmo and "atmo" or "objects")
         -- a pick in progress (color picker): the hovered object in white
         local WorldSelect = MGE.WorldSelect
         local hover = WorldSelect and WorldSelect.picking and WorldSelect.hover

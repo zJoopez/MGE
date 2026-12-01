@@ -155,6 +155,12 @@ local function loadAtmo(name)
     return ok
 end
 
+---The mod's objects Atmo Play drew (Drawer.hideObjects) back to the game's drawing
+local function giveObjectsBack()
+    if state.hiddenObjects then Drawer.hideObjects(state.hiddenObjects, false) end
+    state.hiddenObjects = nil
+end
+
 ---Remembers the atmos others load (what comes back when a normal mod loads). The originals are kept in globals so a
 ---restart doesn't wrap the wrapper
 local function wrapAtmoLoading()
@@ -166,6 +172,7 @@ local function wrapAtmoLoading()
     local function replaced()
         state.drawnByUs, state.drawer, state.occluders = false, nil, nil
         Drawer.release()
+        giveObjectsBack()
         local loaded = state.loaded
         if loaded then
             if loaded.video then pcall(loaded.video.close, loaded.video) end
@@ -228,10 +235,12 @@ end
 ---manager the rest (the cache atmo: models, animated shapes, the header)
 ---@param atmoLines string[]
 ---@param dynamics table? the props
+---@param own AtmoPlayOwnObject[]? the mod's objects: drawn with the atmo (Drawer.objectsToTake), hidden from the game's
 ---@return boolean drawn
 ---@return table[]? screens
-local function drawModAtmo(atmoLines, dynamics)
+local function drawModAtmo(atmoLines, dynamics, own)
     state.drawer, state.occluders = nil, nil
+    giveObjectsBack()
     if not manager() then
         say("the game's atmosphere manager isn't loaded, the atmo isn't drawn")
         return false
@@ -242,6 +251,9 @@ local function drawModAtmo(atmoLines, dynamics)
     local split = Drawer.split(atmoLines, dynamics and dynamics.byIndex, state.level)
     state.drawer = Drawer.new(split, dynamics and dynamics.byIndex)
     state.drawer.left = split.game
+    state.drawer.objects = Drawer.objectsToTake(own)
+    state.hiddenObjects = state.drawer.objects
+    Drawer.hideObjects(state.hiddenObjects, true)
     if split.screens[1] then state.occluders = Video.occludersOf(split.items, dynamics and dynamics.byIndex) end
     if not writeLines(Runtime.ATMO_FOLDER .. Runtime.CACHE_ATMO, split.gameLines) then
         say("couldn't write data/atmospheres/" .. Runtime.CACHE_ATMO .. ", the atmo isn't drawn")
@@ -291,7 +303,7 @@ local function loadPlayable(path, raw, videos)
     local name = path:match("([^/]+)%.tbm$") or path
     if Runtime.mgeRunning() then return nil end -- MGE plays it itself (two drivers would move the same objects)
     if Format.isDrawOnly(file.header) then
-        local drawn, screens = drawModAtmo(file.atmo)
+        local drawn, screens = drawModAtmo(file.atmo, nil, file.own)
         return { path = path, name = name, file = file, drawn = drawn, drawOnly = true, screens = screens,
             video = openVideo(screens, videos), videos = videos }
     end
@@ -323,7 +335,7 @@ local function loadPlayable(path, raw, videos)
         driver.moreCenters = function() return Dynamics.centers(dynamics) end
         driver.centersAt = function(frame) return Dynamics.playerCentersAt(dynamics, frame) end
     end
-    local drawn, screens = drawModAtmo(file.atmo, dynamics)
+    local drawn, screens = drawModAtmo(file.atmo, dynamics, file.own)
     if missing > 0 then
         say(missing .. " pool objects missing: load the mod again (/lm)")
     end
@@ -365,6 +377,7 @@ local function leavePlayable(switching)
     if state.loaded and state.loaded.video then pcall(state.loaded.video.close, state.loaded.video) end
     state.loaded, state.drawer, state.occluders = nil, nil, nil
     Drawer.release()
+    giveObjectsBack()
     Dynamics.release()
     if Runtime.measure then Runtime.measure.stop() end
     if switching then return end
@@ -497,6 +510,8 @@ local function onMatchBegin()
             switchMod(name, mod)
         end
     end
+    -- a new fight may show the objects again: Atmo Play still draws them
+    if state.hiddenObjects then Drawer.hideObjects(state.hiddenObjects, true) end
     if state.loaded then
         local ws = get_world_state()
         runDynamics(Dynamics.matchBegin, ws) -- props first: the static pool covers the carried ones

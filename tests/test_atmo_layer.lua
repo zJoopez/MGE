@@ -515,12 +515,13 @@ T.test("merged history steps: a wheel scroll is one undo step", function()
     T.eq(History.lastMerge, nil, "reset ends the run")
 end)
 
-T.test("the Atmo list hides the objects for MGE to draw; undo keeps them hidden", function()
+T.test("MGE hides the objects it draws; models and hidden lines stay the game's; undo keeps them hidden", function()
     local a = object(2, { color = "1 0 0 1", visible = "1" })
     local b = object(3, { visible = "0" })
-    setup({ a, b })
-    -- the world: two objects, the second one already hidden by its line
-    local color, vis = { [1] = { 1, 0, 0, 1 }, [2] = { 1, 1, 1, 1 } }, { [1] = 1, [2] = 0 }
+    local m = object(4, { use_model = "1" })
+    setup({ a, b, m })
+    -- the world: three objects, the second hidden by its line, the third a model
+    local color, vis = { [1] = { 1, 0, 0, 1 }, [2] = { 1, 1, 1, 1 }, [3] = { 1, 1, 1, 1 } }, { [1] = 1, [2] = 0, [3] = 1 }
     local saved = { get_obj_pos, get_obj_color, set_obj_color, get_obj_vis, set_obj_vis }
     get_obj_pos = function(id) return color[id] and 0 or nil, 0, 0 end
     get_obj_color = function(id) local c = color[id] return c[1], c[2], c[3], c[4] end
@@ -528,18 +529,30 @@ T.test("the Atmo list hides the objects for MGE to draw; undo keeps them hidden"
     get_obj_vis = function(id) return vis[id] end
     set_obj_vis = function(id, v) vis[id] = v end
     local ok, err = pcall(function()
-        AtmoLayer.setObjectsSeeThrough(true)
-        T.eq(vis[1], 0, "hidden live on the Atmo list")
+        AtmoLayer.setObjectsHidden(true)
+        T.eq(vis[1], 0, "hidden from the game's drawing")
         T.ok(AtmoLayer.hiddenObjects()[1], "MGE draws it")
         T.eq(AtmoLayer.hiddenObjects()[2], nil, "an object hidden by its line isn't drawn")
+        T.eq(AtmoLayer.hiddenObjects()[3], nil, "a model stays the game's")
+        T.eq(vis[3], 1, "the model shows")
         T.eq(table.concat(color[1], " "), "1 0 0 1", "colors untouched")
         a.props.color = "0 1 0 1"
         MGE.History.commit()
         MGE.History.undo() -- the restored lines are set live (applyLive), visible 1 among them
         T.eq(color[1][2], 0, "the undone color")
         T.eq(vis[1], 0, "still hidden after the undo")
-        AtmoLayer.setObjectsSeeThrough(false)
-        T.eq(vis[1], 1, "leaving the list shows it again")
+        AtmoLayer.setObjectVis(1, 0) -- the Visible row hides it: MGE stops drawing it
+        T.eq(AtmoLayer.hiddenObjects()[1], nil, "hidden by the row: not drawn")
+        AtmoLayer.setObjectVis(1, 1) -- shown again: MGE draws it, the game's stays hidden
+        T.ok(AtmoLayer.hiddenObjects()[1], "shown by the row: drawn by MGE")
+        T.eq(vis[1], 0, "still hidden from the game's")
+        AtmoLayer.setObjectVis(3, 0, true) -- the model hidden by the row
+        T.eq(vis[3], 0, "the game hides the model")
+        AtmoLayer.setObjectVis(3, 1, true) -- and shown again: still the game's
+        T.eq(vis[3], 1, "the game shows the model")
+        T.eq(AtmoLayer.hiddenObjects()[3], nil, "MGE never draws a model")
+        AtmoLayer.setObjectsHidden(false)
+        T.eq(vis[1], 1, "quitting shows it again")
         T.eq(vis[2], 0, "the one hidden by its line stays hidden")
         T.eq(AtmoLayer.hiddenObjects(), nil, "nothing for MGE to draw")
     end)

@@ -194,6 +194,11 @@ order, so a fight equals its replay and rewinds.
 nearest on screen, predicted `PREDICT_MS` 2 a drawn frame, a new prediction swapped in once complete; drawn
 last, shrunk `GHOST_SHRINK` so the prop shows through.
 
+**Mod objects:** the game draws every visible object whatever the atmo needs, so both drawers take the mod's own
+objects (`Format.read`'s `own`: visible by their line, no model) from the game's drawing (`set_obj_vis 0`, they
+still collide; given back when the drawer goes, hidden again each fight start) and draw them with the atmo: the
+nearest Max draws of both (`Drawer.share`). Opaque objects go between the solid and the see-through atmo.
+
 **Drawing:** both drawers (Atmo Play's and MGE's `drawAtmo`) cull to the screen and draw the nearest **Max
 draws** (default 512 since 2026-12-01, was 1000; 512 safe on every graphics setting (user); past ~5k fps drops) by 256 distance buckets,
 early stop by cells, colors set only on change. Solid shapes near to far (the nearest fill the depth first, so

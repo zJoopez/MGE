@@ -16,11 +16,14 @@ its history is in git). User-facing description: README, "Atmo".
   selected atmo objects while the Atmo list shows.
 - **To atmo / To objects** (Objects: Core > Misc; Atmo: Core's last row): joint-linked objects stay; To objects only as far as free ids go;
   one undo step. Objects entering the atmo get colors limited to 0–2.
-- **Drawing:** on the Atmo list atmo objects in their own color, the mod's objects see-through: hidden live
-  (`set_obj_vis`, they still collide; shown again on leaving, quitting, F1, and hidden again after reloads) and
-  drawn by MGE at `AtmoLayer.seeThroughAlpha`, near to far after the atmo, so the nearest hide what's behind them
-  (the game drew its translucent objects in its own order). Their draws come out of Max draws. On Objects the
-  atmo objects are ghosts.
+- **Drawing:** MGE draws the mod's objects itself for the whole session (`AtmoLayer.setObjectsHidden`): the
+  game draws every visible object whatever the atmo needs, so they're hidden live (`set_obj_vis`, they still
+  collide; shown on quit, hidden again after reloads) and share Max draws with the atmo (Atmo Play's
+  `Drawer.collectObjects` / `share` / `drawObject`). F1: nearest first, as in game. Editing, short of room: the
+  shown list's first (Atmo list: atmo; Objects, Players, Parts: objects), the other gets the rest. Visible by their line, no model: models stay the
+  game's and keep their share. Opaque ones go after the solid atmo and before the see-through (after it they'd
+  vanish behind it); on the Atmo list they're faint (`AtmoLayer.seeThroughAlpha`) and last, so the atmo shows
+  inside them. On Objects the atmo objects are ghosts.
   The nearest `AtmoLayer.maxDraws` (Settings > Max atmos) are drawn; Generate adds at most `MAX_GENERATE`.
   `AtmoLayer.shade` (Settings > Shade, config `atmoShade`): unselected atmo fades by distance with Atmo Play's
   `Drawer.shadeAt` (drawer.lua is loaded into MGE.AtmoPlay for it).

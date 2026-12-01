@@ -29,6 +29,12 @@ local NS = ATMOPLAY_LOADING
 ---@field pool AtmoPlayPoolObject[] in file order
 ---@field dynamic AtmoPlayPoolObject[] the props' pool, in file order
 ---@field park integer? the parking platform's id
+---@field own AtmoPlayOwnObject[] the mod's own objects (not Atmo Play's), in file order
+
+---@class AtmoPlayOwnObject
+---@field id integer 1-based, as the file
+---@field visible string? its visible line
+---@field model boolean use_model 1: the game draws it (a model)
 
 ---@class AtmoPlayFormat
 local Format = {
@@ -378,10 +384,13 @@ end
 ---@param lines string[]
 ---@return AtmoPlayModFile
 function Format.read(lines)
-    local result = { header = nil, atmo = {}, pool = {}, dynamic = {}, park = nil }
+    local result = { header = nil, atmo = {}, pool = {}, dynamic = {}, park = nil, own = {} }
     local block = nil -- { id, props, marked = marker kind }
     local function closeBlock()
-        if block and block.marked then
+        if block and not block.marked then
+            result.own[#result.own + 1] = { id = block.id, visible = block.props.visible,
+                model = block.props.use_model == "1" }
+        elseif block and block.marked then
             local object = { id = block.id, shape = block.props.shape or "box", friction = block.props.friction,
                 hardness = block.props.hardness, pos = block.props.pos, sides = block.props.sides,
                 mass = block.props.mass, bounce = block.props.bounce, flag = block.props.flag }

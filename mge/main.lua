@@ -688,7 +688,7 @@ add_hook("match_begin", MGE.hookname, function()
     MGE.reloadPending = false
     MGE.keptSelection, MGE.keptKeys = nil, nil
     MGE.focusAfterReload = nil
-    MGE.AtmoLayer.reapplySeeThrough() -- the reload restored file colors
+    MGE.AtmoLayer.reapplyHidden() -- the reload shows the objects MGE draws
     MGE.Playable.onMatchBegin()
     if not kept then
         MGE.appliedKey = MGE.dataKey() -- what the game loaded
@@ -906,11 +906,9 @@ add_hook("key_up", MGE.hookname, function(key)
     if Main.window.displayed then
         Main.window:hide(false)
         MGE.hideGameHud(false)
-        MGE.AtmoLayer.setObjectsSeeThrough(false)
     else
         Main.window:show(false)
         MGE.hideGameHud(true)
-        MGE.AtmoLayer.setObjectsSeeThrough(Main.listTab == "atmo")
         Main.updateWindow()
     end
 end)
@@ -942,6 +940,7 @@ MGE_ATMO = {
     playable = function() return ModData.parsed.playable end,
 }
 MGE.AtmoLayer.unloadGameAtmo() -- MGE draws the atmo itself
+MGE.AtmoLayer.setObjectsHidden(true) -- and the objects with it (Max draws, nearest first)
 MGE.Playable.onMatchBegin()
 -- remember the player's shader, then show the mod's
 Atmo.rememberShader()

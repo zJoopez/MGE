@@ -457,3 +457,43 @@ T.test("drawer: max draws reached exactly within a cell: the threshold is the fa
     for _, x in ipairs(xs) do out[#out + 1] = tostring(x) end
     T.eq(table.concat(out, " "), "10 20 29.99 29.995", "the nearest 4")
 end)
+
+T.test("drawer: the mod's objects share Max draws with the atmo, nearest first; models stay the game's", function()
+    T.eq(table.concat(Drawer.objectsToTake({ { id = 1 }, { id = 2, visible = "0" }, { id = 3, model = true },
+        { id = 4, visible = "1" } }), " "), "0 3", "0-based, visible by their line, no model")
+    local split = Drawer.split(T.lines([[
+env_obj near
+   shape box
+   pos 10 0 0
+env_obj far
+   shape box
+   pos 30 0 0]]))
+    local d = Drawer.new(split)
+    d.objects = { 0, 1 } -- one at x 20, one at x 50
+    local objects = { [0] = 20, [1] = 50 }
+    local view = { eye = { 0, 0, 0 }, forward = { 1, 0, 0 }, right = { 0, -1, 0 }, up = { 0, 0, 1 }, cx = 500, cy = 500,
+        m11 = 1000, m12 = 0, m21 = 0, m22 = -1000, w = 1000, h = 1000 }
+    local names = { "set_color", "draw_box_m", "get_obj_pos", "get_obj_sides", "get_obj_shape", "get_obj_rot",
+        "get_obj_color" }
+    local saved = {}
+    for _, n in ipairs(names) do saved[n] = _G[n] end
+    local drawn = {}
+    set_color = function() end
+    draw_box_m = function(x) drawn[#drawn + 1] = x end
+    get_obj_pos = function(id) if objects[id] then return objects[id], 0, 0 end end
+    get_obj_sides = function() return 1, 1, 1 end
+    get_obj_shape = function() return 1 end
+    get_obj_rot = function() return { 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1 } end
+    get_obj_color = function() return { 1, 1, 1, 1 } end
+    local ok, err = pcall(function()
+        T.eq(Drawer.draw(d, view, 2), 2, "two draws")
+        table.sort(drawn)
+        T.eq(table.concat(drawn, " "), "10 20", "the near atmo shape and the nearer object, not the far ones")
+        drawn = {}
+        T.eq(Drawer.draw(d, view, 10), 4, "room for all")
+        T.eq(Drawer.share(3, 2, function(i) return ({ 1, 4 })[i] end, 2, function(k) return ({ 2, 3 })[k] end), 2,
+            "share: objects 2 and 3 beat atmo 4")
+    end)
+    for _, n in ipairs(names) do _G[n] = saved[n] end
+    assert(ok, err)
+end)

@@ -364,66 +364,58 @@ function AtmoLayer.liveGhost(g, live, obj)
     return { shape = g.shape, pos = { x, y, z }, frame = frame, sides = sides, radius = radius }
 end
 
----@type table<integer, boolean>? the objects hidden for the Atmo list, by 0-based game id
-local seeThrough = nil
+---@type table<integer, boolean>? the objects MGE draws, by 0-based game id
+local hidden = nil
 
----@param id integer 0-based
----@return boolean whether the game draws it now
-local function liveVisible(id)
-    local ok, v = pcall(get_obj_vis, id)
-    if not ok or v == nil then return true end
-    if type(v) == "boolean" then return v end
-    return tonumber(v) ~= 0
-end
-
----The mod's objects see-through (Atmo list) or back. The game draws translucent objects in its own order, so
----they're hidden live (set_obj_vis: they still collide) and Highlight draws them faint, near to far (the nearest
----hide what's behind them). Lines untouched. A reload shows them again; reapplySeeThrough redoes it
+---Takes the mod's objects from the game's drawing for MGE's (Highlight: with the atmo, the nearest Max draws of
+---both; Atmo Play does the same in game), or gives them back. Visible by their line, no model (the game keeps
+---those); hidden live (set_obj_vis: they still collide), lines untouched. A reload shows them again: reapplyHidden
 ---@param on boolean
-function AtmoLayer.setObjectsSeeThrough(on)
+function AtmoLayer.setObjectsHidden(on)
     if on then
-        if seeThrough then return end
-        seeThrough = {}
+        if hidden then return end
+        hidden = {}
         for _, obj in ipairs(ModData.parsed.env_obj) do
             local id = obj.id - 1
-            if get_obj_pos(id) ~= nil and liveVisible(id) then
-                seeThrough[id] = true
+            if obj.props.visible ~= "0" and obj.props.use_model ~= "1" and get_obj_pos(id) ~= nil then
+                hidden[id] = true
                 pcall(set_obj_vis, id, 0)
             end
         end
-    elseif seeThrough then
-        for id in pairs(seeThrough) do
+    elseif hidden then
+        for id in pairs(hidden) do
             if get_obj_pos(id) ~= nil then pcall(set_obj_vis, id, 1) end
         end
-        seeThrough = nil
+        hidden = nil
     end
 end
 
----The objects MGE draws for the game while the Atmo list shows (Highlight), nil when none are hidden
+---The objects MGE draws for the game (Highlight), nil before setObjectsHidden
 ---@return table<integer, boolean>? by 0-based game id
 function AtmoLayer.hiddenObjects()
-    return seeThrough
+    return hidden
 end
 
----Sets an object's live visibility (undo) keeping see-through: hidden while the Atmo list shows, shown after
+---Sets an object's live visibility (the Visible row, undo): a shown one MGE draws stays hidden from the game's
 ---@param id integer 0-based
 ---@param visible integer
-function AtmoLayer.setObjectVis(id, visible)
-    if seeThrough then
-        seeThrough[id] = visible ~= 0 or nil
-        visible = 0
+---@param model boolean? use_model 1: the game draws it
+function AtmoLayer.setObjectVis(id, visible, model)
+    if hidden then
+        hidden[id] = (visible ~= 0 and not model) or nil
+        if hidden[id] then visible = 0 end
     end
     set_obj_vis(id, visible)
 end
 
----After a reload: see-through again if it was
-function AtmoLayer.reapplySeeThrough()
-    if not seeThrough then return end
-    seeThrough = nil
-    AtmoLayer.setObjectsSeeThrough(true)
+---After a reload: hidden again
+function AtmoLayer.reapplyHidden()
+    if not hidden then return end
+    hidden = nil
+    AtmoLayer.setObjectsHidden(true)
 end
 
-table.insert(MGE.onQuit, function() AtmoLayer.setObjectsSeeThrough(false) end)
+table.insert(MGE.onQuit, function() AtmoLayer.setObjectsHidden(false) end)
 
 ---World > Export > Atmo: writes data/atmospheres/MGE - exp_<name>.atmo for players without Atmo Play
 function AtmoLayer.exportAtmo()
