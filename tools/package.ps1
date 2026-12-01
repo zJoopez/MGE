@@ -95,12 +95,14 @@ try {
     $stage = Join-Path ([System.IO.Path]::GetTempPath()) ("mge-package-" + [guid]::NewGuid())
     New-Item -ItemType Directory -Path $stage | Out-Null
     $script:stripped, $script:before, $script:after = 0, 0, 0
+    $script:shipped = @{} # repo file -> its shipped copy: Atmo Play's files go in both zips, stripped once
 
     # the file that goes into a zip for a repo file: a .lua file's stripped copy (checked: the same code),
     # anything else as it is
     function Get-Shipped([string]$file) {
         $source = Join-Path $repo $file
         if (-not ($strip -and $file -match "\.lua$")) { return $source }
+        if ($script:shipped.ContainsKey($file)) { return $script:shipped[$file] }
         $staged = Join-Path $stage ($file -replace "[\\/]", "_")
         & $Lua "tools/strip_comments.lua" $source $staged
         if ($LASTEXITCODE -ne 0) { throw "stripping comments failed: $file" }
@@ -115,6 +117,7 @@ try {
         $script:before += (Get-Item $source).Length
         $script:after += (Get-Item $staged).Length
         $script:stripped++
+        $script:shipped[$file] = $staged
         return $staged
     }
 
