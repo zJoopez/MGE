@@ -16,8 +16,11 @@ its history is in git). User-facing description: README, "Atmo".
   selected atmo objects while the Atmo list shows.
 - **To atmo / To objects** (Objects: Core > Misc; Atmo: Core's last row): joint-linked objects stay; To objects only as far as free ids go;
   one undo step. Objects entering the atmo get colors limited to 0–2.
-- **Drawing:** on the Atmo list atmo objects in their own color, the mod's objects see-through (alpha set live
-  to `AtmoLayer.seeThroughAlpha`, put back on leaving, quitting and after reloads). On Objects they're ghosts.
+- **Drawing:** on the Atmo list atmo objects in their own color, the mod's objects see-through: hidden live
+  (`set_obj_vis`, they still collide; shown again on leaving, quitting, F1, and hidden again after reloads) and
+  drawn by MGE at `AtmoLayer.seeThroughAlpha`, near to far after the atmo, so the nearest hide what's behind them
+  (the game drew its translucent objects in its own order). Their draws come out of Max draws. On Objects the
+  atmo objects are ghosts.
   The nearest `AtmoLayer.maxDraws` (Settings > Max atmos) are drawn; Generate adds at most `MAX_GENERATE`.
   `AtmoLayer.shade` (Settings > Shade, config `atmoShade`): unselected atmo fades by distance with Atmo Play's
   `Drawer.shadeAt` (drawer.lua is loaded into MGE.AtmoPlay for it).

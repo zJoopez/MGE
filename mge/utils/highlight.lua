@@ -434,11 +434,65 @@ local function collectAtmo(full, plain, most)
     end
 end
 
+-- Atmo list: the mod's objects AtmoLayer hid (setObjectsSeeThrough), drawn faint near to far like the faint
+-- ghosts: the nearest fill the depth, so what they cover doesn't show through. Reused each frame
+local objIds, objDist = {}, {}
+
+---The hidden objects on screen, nearest first, at most Max draws
+---@return integer count
+local function collectObjects()
+    local AtmoLayer, Shape = MGE.AtmoLayer, MGE.Shape
+    local hidden = AtmoLayer.hiddenObjects()
+    if not hidden then return 0 end
+    local e = view and view.eye
+    local n = 0
+    for id in pairs(hidden) do
+        local x, y, z = get_obj_pos(id)
+        if x then
+            local sx, sy, sz = get_obj_sides(id)
+            local probe = { pos = { x, y, z }, radius = Shape.radius(sx, sy, sz, Shape.nameOf(get_obj_shape(id))) }
+            if onScreen(probe) then
+                n = n + 1
+                objIds[n] = id
+                objDist[id] = e and (x - e[1]) ^ 2 + (y - e[2]) ^ 2 + (z - e[3]) ^ 2 or id
+            end
+        end
+    end
+    for i = #objIds, n + 1, -1 do objIds[i] = nil end
+    table.sort(objIds, function(a, b) return objDist[a] < objDist[b] end)
+    local most = AtmoLayer.maxDraws
+    return (most and most > 0) and math.min(n, most) or n
+end
+
+---Draws collectObjects' first n in their own colors, at most seeThroughAlpha
+---@param n integer
+local function drawObjects(n)
+    local AtmoLayer, nameOf = MGE.AtmoLayer, MGE.Shape.nameOf
+    local most = AtmoLayer.seeThroughAlpha
+    for k = 1, n do
+        local id = objIds[k]
+        local x, y, z = get_obj_pos(id)
+        local sx, sy, sz = get_obj_sides(id)
+        local r, g, b, a = AtmoLayer.liveColor(id)
+        set_color(tonumber(r) or 1, tonumber(g) or 1, tonumber(b) or 1, math.min(tonumber(a) or 1, most))
+        local rot, shape = getObjRotTB(id), nameOf(get_obj_shape(id))
+        if shape == "sphere" then
+            draw_sphere_m(x, y, z, sx, rot)
+        elseif shape == "cylinder" then
+            draw_capsule_m(x, y, z, sy, sx, rot)
+        else
+            draw_box_m(x, y, z, sx, sy, sz, rot)
+        end
+    end
+end
+
 ---@param full boolean
 ---@param plain boolean? with full: as when played (window hidden), no selection highlight
-local function drawAtmo(full, plain)
+---@param reserved integer? draws already taken this frame (the Atmo list's objects): Max draws keeps under the game's cap
+local function drawAtmo(full, plain, reserved)
     local most = MGE.AtmoLayer.maxDraws
     if not (most and most > 0) then most = math.huge end
+    most = math.max(most - (reserved or 0), 0)
     if not view then visCut = math.huge end
     collectAtmo(full, plain, most)
     local room = most - math.min(selN, most) -- draws left for the unselected
@@ -771,7 +825,9 @@ add_hook("draw3d", MGE.hookname, function()
         drawVideo(atmo)
         for _, box in ipairs(boxes or {}) do drawPreviewBox(box) end
         for _, p in ipairs(anchors or {}) do drawAnchor(p[1], p[2], p[3]) end -- Generate's joints
-        drawAtmo(atmo)
+        local objects = atmo and collectObjects() or 0
+        drawAtmo(atmo, nil, objects)
+        drawObjects(objects) -- after the atmo: it shows inside them
         -- a pick in progress (color picker): the hovered object in white
         local WorldSelect = MGE.WorldSelect
         local hover = WorldSelect and WorldSelect.picking and WorldSelect.hover

@@ -19,7 +19,7 @@ local AtmoLayer = {
     -- Settings > Shade: atmo shapes fade slightly with distance (Atmo Play's Drawer.shadeAt), selected ones not
     shade = false,
     MAX_GENERATE = 5000, -- most pieces one Generate adds to the atmo (no more could be drawn)
-    -- the objects' alpha while the Atmo list shows, so the atmo stands out
+    -- the objects' alpha while the Atmo list shows (MGE draws them, Highlight), so the atmo stands out
     seeThroughAlpha = 0.15,
     ---@type { move: number[]?, rotation: number[][]?, scale: number[]?, pivot: number[], frame: number[][] }?
     ---a gizmo drag in progress on the selected atmo objects, drawn as a preview
@@ -364,11 +364,21 @@ function AtmoLayer.liveGhost(g, live, obj)
     return { shape = g.shape, pos = { x, y, z }, frame = frame, sides = sides, radius = radius }
 end
 
----@type table<integer, number[]>? colors before see-through, by 0-based game id
+---@type table<integer, boolean>? the objects hidden for the Atmo list, by 0-based game id
 local seeThrough = nil
 
----Makes the mod's objects see-through (Atmo list) or restores them. Live alpha only, lines untouched.
----A reload restores file colors; reapplySeeThrough redoes it
+---@param id integer 0-based
+---@return boolean whether the game draws it now
+local function liveVisible(id)
+    local ok, v = pcall(get_obj_vis, id)
+    if not ok or v == nil then return true end
+    if type(v) == "boolean" then return v end
+    return tonumber(v) ~= 0
+end
+
+---The mod's objects see-through (Atmo list) or back. The game draws translucent objects in its own order, so
+---they're hidden live (set_obj_vis: they still collide) and Highlight draws them faint, near to far (the nearest
+---hide what's behind them). Lines untouched. A reload shows them again; reapplySeeThrough redoes it
 ---@param on boolean
 function AtmoLayer.setObjectsSeeThrough(on)
     if on then
@@ -376,30 +386,34 @@ function AtmoLayer.setObjectsSeeThrough(on)
         seeThrough = {}
         for _, obj in ipairs(ModData.parsed.env_obj) do
             local id = obj.id - 1
-            if get_obj_pos(id) ~= nil then
-                local r, g, b, a = objColor(id)
-                if r then
-                    seeThrough[id] = { r, g, b, a }
-                    pcall(set_obj_color, id, r, g, b, math.min(a, AtmoLayer.seeThroughAlpha))
-                end
+            if get_obj_pos(id) ~= nil and liveVisible(id) then
+                seeThrough[id] = true
+                pcall(set_obj_vis, id, 0)
             end
         end
     elseif seeThrough then
-        for id, c in pairs(seeThrough) do
-            if get_obj_pos(id) ~= nil then pcall(set_obj_color, id, c[1], c[2], c[3], c[4]) end
+        for id in pairs(seeThrough) do
+            if get_obj_pos(id) ~= nil then pcall(set_obj_vis, id, 1) end
         end
         seeThrough = nil
     end
 end
 
----Sets an object's live color (undo) keeping see-through: the color is stored for restoring instead
+---The objects MGE draws for the game while the Atmo list shows (Highlight), nil when none are hidden
+---@return table<integer, boolean>? by 0-based game id
+function AtmoLayer.hiddenObjects()
+    return seeThrough
+end
+
+---Sets an object's live visibility (undo) keeping see-through: hidden while the Atmo list shows, shown after
 ---@param id integer 0-based
-function AtmoLayer.setObjectColor(id, r, g, b, a)
+---@param visible integer
+function AtmoLayer.setObjectVis(id, visible)
     if seeThrough then
-        seeThrough[id] = { r, g, b, a }
-        a = math.min(a, AtmoLayer.seeThroughAlpha)
+        seeThrough[id] = visible ~= 0 or nil
+        visible = 0
     end
-    set_obj_color(id, r, g, b, a)
+    set_obj_vis(id, visible)
 end
 
 ---After a reload: see-through again if it was

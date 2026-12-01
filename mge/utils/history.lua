@@ -161,9 +161,7 @@ local function applyLive(parsed)
             end
             if p.color then
                 local v = parseNumbers(p.color)
-                -- keeps see-through while the Atmo list shows
-                local setColor = MGE.AtmoLayer and MGE.AtmoLayer.setObjectColor or set_obj_color
-                setColor(id, v[1] or 1, v[2] or 1, v[3] or 1, v[4] or 1)
+                set_obj_color(id, v[1] or 1, v[2] or 1, v[3] or 1, v[4] or 1)
             end
             if p.mass then
                 set_obj_mass(id, math.max(tonumber(p.mass) or 1, 0.0001)) -- zero mass breaks physics
@@ -175,7 +173,9 @@ local function applyLive(parsed)
                 set_obj_flag(id, tonumber(p.flag) or 0)
             end
             if p.visible then
-                set_obj_vis(id, tonumber(p.visible) or 1)
+                -- keeps see-through (hidden) while the Atmo list shows
+                local setVis = MGE.AtmoLayer and MGE.AtmoLayer.setObjectVis or set_obj_vis
+                setVis(id, tonumber(p.visible) or 1)
             end
         end
     end

@@ -515,25 +515,37 @@ T.test("merged history steps: a wheel scroll is one undo step", function()
     T.eq(History.lastMerge, nil, "reset ends the run")
 end)
 
-T.test("undo keeps the objects see-through on the Atmo list", function()
-    local a = object(2, { color = "1 0 0 1" })
-    setup({ a })
-    -- the world: one object, its live color
-    local live = { [1] = { 1, 0, 0, 1 } }
-    local saved = { get_obj_pos, get_obj_color, set_obj_color }
-    get_obj_pos = function(id) return live[id] and 0 or nil, 0, 0 end
-    get_obj_color = function(id) local c = live[id] return c[1], c[2], c[3], c[4] end
-    set_obj_color = function(id, r, g, b, al) live[id] = { r, g, b, al } end
-    AtmoLayer.setObjectsSeeThrough(true)
-    T.eq(live[1][4], AtmoLayer.seeThroughAlpha, "see-through on the Atmo list")
-    a.props.color = "0 1 0 1"
-    MGE.History.commit()
-    MGE.History.undo() -- the same objects: the restored colors are set live (applyLive)
-    T.eq(live[1][2], 0, "the undone color")
-    T.eq(live[1][4], AtmoLayer.seeThroughAlpha, "still see-through after the undo")
-    AtmoLayer.setObjectsSeeThrough(false)
-    T.eq(table.concat(live[1], " "), "1 0 0 1", "leaving the list gives the restored color back")
-    get_obj_pos, get_obj_color, set_obj_color = saved[1], saved[2], saved[3]
+T.test("the Atmo list hides the objects for MGE to draw; undo keeps them hidden", function()
+    local a = object(2, { color = "1 0 0 1", visible = "1" })
+    local b = object(3, { visible = "0" })
+    setup({ a, b })
+    -- the world: two objects, the second one already hidden by its line
+    local color, vis = { [1] = { 1, 0, 0, 1 }, [2] = { 1, 1, 1, 1 } }, { [1] = 1, [2] = 0 }
+    local saved = { get_obj_pos, get_obj_color, set_obj_color, get_obj_vis, set_obj_vis }
+    get_obj_pos = function(id) return color[id] and 0 or nil, 0, 0 end
+    get_obj_color = function(id) local c = color[id] return c[1], c[2], c[3], c[4] end
+    set_obj_color = function(id, r, g, bl, al) color[id] = { r, g, bl, al } end
+    get_obj_vis = function(id) return vis[id] end
+    set_obj_vis = function(id, v) vis[id] = v end
+    local ok, err = pcall(function()
+        AtmoLayer.setObjectsSeeThrough(true)
+        T.eq(vis[1], 0, "hidden live on the Atmo list")
+        T.ok(AtmoLayer.hiddenObjects()[1], "MGE draws it")
+        T.eq(AtmoLayer.hiddenObjects()[2], nil, "an object hidden by its line isn't drawn")
+        T.eq(table.concat(color[1], " "), "1 0 0 1", "colors untouched")
+        a.props.color = "0 1 0 1"
+        MGE.History.commit()
+        MGE.History.undo() -- the restored lines are set live (applyLive), visible 1 among them
+        T.eq(color[1][2], 0, "the undone color")
+        T.eq(vis[1], 0, "still hidden after the undo")
+        AtmoLayer.setObjectsSeeThrough(false)
+        T.eq(vis[1], 1, "leaving the list shows it again")
+        T.eq(vis[2], 0, "the one hidden by its line stays hidden")
+        T.eq(AtmoLayer.hiddenObjects(), nil, "nothing for MGE to draw")
+    end)
+    get_obj_pos, get_obj_color, set_obj_color, get_obj_vis, set_obj_vis =
+        saved[1], saved[2], saved[3], saved[4], saved[5]
+    if not ok then error(err, 0) end
 end)
 
 T.test("undo keeps the atmo selection by object, not by list position", function()
