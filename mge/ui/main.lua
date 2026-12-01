@@ -2,7 +2,7 @@ require("toriui.uielement")
 
 ---@class Main
 ---@field window UIElement
----@field page integer
+---@field pages { objects: integer, atmo: integer } each list's page
 ---@field pageSize integer
 ---@field activeTabs table<string, string> each list's active editor tab (panel id), by list
 ---@field listTab "objects"|"atmo"|"players"|"misc" the shown list (misc: World)
@@ -13,7 +13,7 @@ require("toriui.uielement")
 ---@field selectPlayer fun(id: integer, additive: boolean?)
 ---@field selectedJoints table<integer, boolean> selected joint slots (empty ones too), never empty
 ---@field jointSlot integer current slot (last clicked, always selected): the Link row edits it
-local Main = { page = 1, pageSize = 66, listTab = "objects", selectedPlayer = 0,
+local Main = { pages = { objects = 1, atmo = 1 }, pageSize = 66, listTab = "objects", selectedPlayer = 0,
     selectedPlayers = { [0] = true }, selectedJoints = { [1] = true }, jointSlot = 1,
     activeTabs = { objects = "core", atmo = "core", players = "player", misc = "misc" },
     openGroups = { core = "transform", atmoplay = "physics", objJoints = "place" } }
@@ -792,7 +792,7 @@ function Main.toggleSelectAllAtmo()
 end
 
 function Main.resetWindow()
-    Main.page = 1
+    Main.pages = { objects = 1, atmo = 1 }
     Main.selectedJoints, Main.jointSlot = { [1] = true }, 1 -- another mod's joints
     part_list.reset()
     MGE.Joints.resetDraft()

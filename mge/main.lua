@@ -268,10 +268,16 @@ function MGE.apply()
     local spelling = MGE.modName == MGE.workSpellings[1] and MGE.workSpellings[2] or MGE.workSpellings[1]
     MGE.syncGamerules()
     local parsed = ModData.parsed
+    local written
     if MGE.Playable.isOn() then
-        writeText(MGE.workPath, MGE.Playable.workingText(parsed)) -- carries the pool, MGE moves it in fights
+        written = writeText(MGE.workPath, MGE.Playable.workingText(parsed)) -- carries the pool, MGE moves it in fights
     else
-        FileHandler.WriteMod(parsed, MGE.modFolder .. MGE.workPath)
+        written = FileHandler.WriteMod(parsed, MGE.modFolder .. MGE.workPath)
+    end
+    -- reloading the old working copy would put it in the data: the edit would drop out, still in the history
+    if not written then
+        MGE.say("couldn't write " .. MGE.workPath .. ": the game shows the last applied state")
+        return
     end
     MGE.reloadPending = true -- keeps history and selection over our own reload
     MGE.keptSelection, MGE.keptKeys = {}, {}

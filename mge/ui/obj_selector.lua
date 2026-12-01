@@ -120,8 +120,9 @@ end
 local function create(view, fullList, mode)
     local atmo = mode == "atmo"
 
-    Main.page = obj_selector.pagedGrid(view, fullList, Main.page, Main.pageSize, function(page)
-        Main.page = page
+    local list = atmo and "atmo" or "objects"
+    Main.pages[list] = obj_selector.pagedGrid(view, fullList, Main.pages[list], Main.pageSize, function(page)
+        Main.pages[list] = page
         Main.updateWindow()
     end, {
         label = function(obj) return (atmo and "A" or "") .. tostring(obj.id) end,

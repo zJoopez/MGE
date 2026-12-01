@@ -233,9 +233,13 @@ local function restore(index)
     local selected = {}
     for _, obj in ipairs(current.env_obj) do selected[obj.id] = obj.selected end
     for _, obj in ipairs(ModData.parsed.env_obj) do obj.selected = selected[obj.id] end
+    -- atmo objects have no ids: by selKey (undo shifts the list: a deleted one comes back in between)
+    ModData.keyObjects(current.atmo)
     local atmoSelected = {}
-    for i, obj in ipairs(current.atmo or {}) do atmoSelected[i] = obj.selected end
-    for i, obj in ipairs(ModData.parsed.atmo) do obj.selected = atmoSelected[i] end
+    for _, obj in ipairs(current.atmo or {}) do
+        if obj.selected then atmoSelected[obj.selKey] = true end
+    end
+    for _, obj in ipairs(ModData.parsed.atmo) do obj.selected = obj.selKey and atmoSelected[obj.selKey] or nil end
 
     if current.playable ~= ModData.parsed.playable and MGE.EditorRows then
         MGE.EditorRows.refreshBlocks({ "playable" })

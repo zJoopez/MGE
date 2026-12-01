@@ -577,3 +577,24 @@ T.test("undo keeps the objects see-through on the Atmo list", function()
     T.eq(table.concat(live[1], " "), "1 0 0 1", "leaving the list gives the restored color back")
     get_obj_pos, get_obj_color, set_obj_color = saved[1], saved[2], saved[3]
 end)
+
+T.test("undo keeps the atmo selection by object, not by list position", function()
+    setup({})
+    local atmo = {}
+    for i = 1, 3 do atmo[i] = { kind = "atmo", id = i, lines = {}, props = { pos = i .. " 0 0", shape = "box" } } end
+    ModData.parsed.atmo = atmo
+    local History = MGE.History
+    History.reset()
+    local c = atmo[3]
+    atmo[2].selected = true
+    AtmoLayer.removeSelected() -- B gone: [A, C]
+    History.commit()
+    for _, obj in ipairs(ModData.parsed.atmo) do obj.selected = nil end
+    c.selected = true -- C, now second in the list
+    History.undo() -- B back in between: [A, B, C]
+    local selected = {}
+    for _, obj in ipairs(ModData.parsed.atmo) do
+        if obj.selected then selected[#selected + 1] = obj.props.pos end
+    end
+    T.eq(table.concat(selected, ","), "3 0 0", "C still selected (was: B, now at C's old position)")
+end)
