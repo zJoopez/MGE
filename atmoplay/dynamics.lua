@@ -39,6 +39,7 @@ local Dynamics = {
     -- (the after-fight replay is right either way); cached ones also put teleported dynamic objects 33-88 off
     CACHE_OFF = true,
     DEFAULT_RADIUS = 2,
+    BIG_CELLS = 2, -- a prop with a radius over this many grid cells isn't in the grid (s.big)
     REST_SPEED = 0.05,
     REST_SPIN = 0.1,
     TOUCH = 0.5, -- a body part this close to a prop keeps it carried
@@ -188,6 +189,8 @@ end
 ---------------------------------------------------------------------------------------------------- the grid
 
 -- Every prop is listed by the x / y cell it rests in; a carried one stays where it was taken until released.
+-- Props wider than BIG_CELLS cells aren't: they're on s.big, offered to every query. Queries widen by the largest
+-- gridded prop's radius (s.maxRadius); one 120-wide prop anywhere made every query ~16x slower (review 2026-12-01).
 -- noGrid (tests): every prop every time
 
 local cellKey = Pool.cellKey
@@ -198,7 +201,7 @@ end
 
 ---Lists a prop in the cell it is in now
 local function gridPlace(s, prop)
-    if s.noGrid then return end
+    if s.noGrid or prop.big then return end
     local key = cellKey(cellOf(s, prop.pos[1]), cellOf(s, prop.pos[2]))
     if prop.cell == key then return end
     if prop.cell then
@@ -243,6 +246,12 @@ local function gather(s, p, reach, out, seen)
             end
         end
     end
+    for _, prop in ipairs(s.big) do
+        if not seen[prop] then
+            seen[prop] = true
+            out[#out + 1] = prop
+        end
+    end
 end
 
 ---------------------------------------------------------------------------------------------------- state
@@ -264,7 +273,7 @@ function Dynamics.new(objects, props, params)
         samples = {}, -- by frame: the points far props pause by (Dynamics.sample)
         simFrame = 0, -- the frame every flight is at
         snapshots = {},
-        cells = {}, maxRadius = 0,
+        cells = {}, maxRadius = 0, big = {},
         events = {}, lastFrame = nil,
         follow = params.follow, followSizes = {},
         fromFrame = params.fromFrame or Driver.FIRST_FRAME,
@@ -321,7 +330,12 @@ function Dynamics.new(objects, props, params)
         end
         -- carriable: its group has pool objects and it may become real
         if s.groups[prop.group] ~= nil and not prop.noReal then prop.grouped = true end
-        if prop.radius > s.maxRadius then s.maxRadius = prop.radius end
+        if prop.radius > s.cellSize * Dynamics.BIG_CELLS then
+            prop.big = true
+            s.big[#s.big + 1] = prop
+        elseif prop.radius > s.maxRadius then
+            s.maxRadius = prop.radius
+        end
         gridPlace(s, prop)
     end
     -- props overlapping where the map places them never push each other apart
@@ -413,6 +427,7 @@ local function stillNear(s, prop, reach)
                 if list then n = addStill(list, prop, stamp, n) end
             end
         end
+        n = addStill(s.big, prop, stamp, n)
     end
     for i = #nearOut, n + 1, -1 do nearOut[i] = nil end
     if n > 1 then table.sort(nearOut, byIndex) end

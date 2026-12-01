@@ -160,6 +160,9 @@ and gets launched). Header `dradius=` (default 2).
 - **Far props** (player option: Atmo Play window / `farprops`, MGE Settings, config `propPauseFar`): Pause
   stops flights farther than `FLY_RANGE` 30 from every player and the mod's dynamic objects (sampled in
   `enter_frame`, so replays pause the same). Never starts an Active-off prop.
+- **Grid:** props by x / y cell (`dradius` x 2); queries widen by the largest gridded prop. Props with a radius
+  over `BIG_CELLS` 2 cells stay off it (`s.big`, offered to every query): one 120-wide prop made every query ~16x
+  slower (offline, 40 props: 135.8 → 8.6 ms per 300 frames, 2026-12-01).
 
 ## 7. Drawn flight (measured physics)
 

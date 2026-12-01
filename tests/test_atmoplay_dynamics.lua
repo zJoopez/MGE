@@ -521,7 +521,8 @@ end)
 
 ---A field of crates (some scattered, two groups), players walking through it; carried crates drift while
 ---"moving" (deterministic from the takes). Returns the fight's events and the pool objects' positions per frame
-local function gridField()
+---@param big boolean? also a 40-wide crate where the players walk and a 120-wide one far off (kept out of the grid)
+local function gridField(big)
     local lines = {}
     math.randomseed(7)
     for i = 0, 299 do
@@ -532,12 +533,18 @@ local function gridField()
         lines[#lines + 1] = i % 7 == 0 and "   sides 0.25 0 0" or "   sides 0.4 0.4 0.4"
         lines[#lines + 1] = "   flag 0"
     end
+    if big then
+        for _, l in ipairs({ "env_obj slab", "   shape box", "   pos 9 7 -0.3", "   sides 40 40 0.4", "   flag 0",
+            "env_obj far", "   shape box", "   pos 500 500 0.5", "   sides 120 120 1", "   flag 0" }) do
+            lines[#lines + 1] = l
+        end
+    end
     return lines
 end
 
-local function runFight(noGrid)
+local function runFight(noGrid, big)
     stubEngine()
-    local _, _, props = Colliders.build(gridField())
+    local _, _, props = Colliders.build(gridField(big))
     local objects = {}
     for i = 1, 12 do objects[i] = { id = i, shape = i <= 3 and "sphere" or "box" } end
     local s = Dynamics.new(objects, props, { dradius = 2, noGrid = noGrid, fromFrame = 0 })
@@ -571,9 +578,9 @@ local function runFight(noGrid)
     return log, track
 end
 
-local function runWatch(noGrid, track)
+local function runWatch(noGrid, track, big)
     stubEngine()
-    local _, _, props = Colliders.build(gridField())
+    local _, _, props = Colliders.build(gridField(big))
     local objects = {}
     for i = 1, 12 do objects[i] = { id = i, shape = i <= 3 and "sphere" or "box" } end
     local s = Dynamics.new(objects, props, { dradius = 2, noGrid = noGrid, fromFrame = 0 })
@@ -834,6 +841,19 @@ T.test("flight: a prop let go spinning spins on drawn; taken again, its object g
     T.eq(carried(s), "crateA", "taken again")
     T.nearList(world.objects[0].ang, { 0, 0, 4 }, 1e-9, "its object spins on")
     T.ok(world.objects[0].lin[1] > 4.9, "and moves on")
+end)
+
+T.test("the grid with big props (kept off it, offered to every query) finds the same as looking at every one", function()
+    local gridLog, track = runFight(false, true)
+    local fullLog = runFight(true, true)
+    T.ok(#gridLog > 20, "a busy fight: " .. #gridLog .. " events")
+    T.eq(table.concat(gridLog, "\n"), table.concat(fullLog, "\n"), "the same takes and releases")
+    T.eq(table.concat(runWatch(false, track, true), "\n"), table.concat(runWatch(true, track, true), "\n"),
+        "the same in the replay")
+    local _, _, props = Colliders.build(gridField(true))
+    local s = Dynamics.new({}, props, { dradius = 2, fromFrame = 0 })
+    T.eq(#s.big, 2, "both big ones off the grid")
+    T.ok(s.maxRadius < 1, "queries widen by the small ones only")
 end)
 
 T.test("collide: the rocket wakes a crate in its way; a rewind and the replay fly them the same", function()
