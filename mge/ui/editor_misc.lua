@@ -7,38 +7,57 @@ local History = MGE.History
 local createRow = Rows.createRow
 local createToggleButtonRow = Rows.createToggleButtonRow
 
----The mod's message line
----@return integer? index in ModData.parsed.ignores, nil without one
----@return string? text
-local function findMessage()
+-- A mod can have several message lines (a chat line each); the field shows them joined by " | "
+local MESSAGE_SEPARATOR = " | "
+
+---The mod's message lines
+---@return integer[] at indexes in ModData.parsed.ignores
+---@return string[] texts
+local function findMessages()
+    local at, texts = {}, {}
     for i, line in ipairs(ModData.parsed.ignores or {}) do
         if line:match("^%s*message%s") or line:match("^%s*message$") then
-            return i, line:match("^%s*message%s*(.-)%s*$")
+            at[#at + 1], texts[#texts + 1] = i, line:match("^%s*message%s*(.-)%s*$")
         end
     end
-    return nil, nil
+    return at, texts
 end
 
----Sets the message line (empty: removes it), one undo step, the mod reloads with it
+---"|" separates lines; blank ones dropped
+---@param text string?
+---@return string[]
+local function splitMessage(text)
+    local lines = {}
+    for part in (tostring(text or "") .. "|"):gmatch("([^|]*)|") do
+        part = part:gsub("^%s+", ""):gsub("%s+$", "")
+        if part ~= "" then lines[#lines + 1] = part end
+    end
+    return lines
+end
+
+---Sets the message lines from the field ("|" starts a new line, empty removes them), one undo step, the mod reloads
+---with them. They go where the first one was
 ---@param text string?
 local function setMessage(text)
-    text = tostring(text or ""):gsub("^%s+", ""):gsub("%s+$", "")
     if not ModData.parsed.ignores then return end
-    local i, current = findMessage()
-    if (current or "") == text then return end
+    local at, current = findMessages()
+    -- as shown: unchanged, even with "|" in a line or blank lines (splitting would rewrite those)
+    if tostring(text or "") == table.concat(current, MESSAGE_SEPARATOR) then return end
+    local wanted = splitMessage(text)
+    if table.concat(current, "|") == table.concat(wanted, "|") and #current == #wanted then return end
     -- replaced, not modified: undo states share it
     local ignores = ModData.copy(ModData.parsed.ignores)
     ModData.parsed.ignores = ignores
-    if text == "" then
-        table.remove(ignores, i)
-    elseif i then
-        ignores[i] = "message " .. text
-    else
+    local first = at[1]
+    for k = #at, 1, -1 do table.remove(ignores, at[k]) end
+    if not first then
         -- after the #! and version lines, like the game's mods
-        local at = 1
-        while ignores[at] and (ignores[at]:match("^#!") or ignores[at]:match("^%s*version%s")) do at = at + 1 end
-        table.insert(ignores, at, "message " .. text)
+        first = 1
+        while ignores[first] and (ignores[first]:match("^#!") or ignores[first]:match("^%s*version%s")) do
+            first = first + 1
+        end
     end
+    for k, line in ipairs(wanted) do table.insert(ignores, first + k - 1, "message " .. line) end
     History.commit()
     MGE.apply()
 end
@@ -102,10 +121,10 @@ local function buildFileRows(holder)
         MGE.saveTargetName(), function() MGE.renameProject() end, nil, Widgets.PANEL_STYLE)
 
     row, contentX, contentW = createRow("Message", holder,
-        "Shown in chat when the mod loads (its message line).\nEnter applies it, empty removes it.")
+        "Shown in chat when the mod loads. | starts a\nnew line. Enter applies, empty removes them.")
     local container = row:addChild({ pos = { contentX, 0 }, size = { contentW, row.size.h } })
-    local _, message = findMessage()
-    createTextInput(container, message or "", "No message", setMessage)
+    local _, messages = findMessages()
+    createTextInput(container, table.concat(messages, MESSAGE_SEPARATOR), "No message", setMessage)
 
     local _, shader = findShader()
     Rows.createPickRow("Shader", holder, "The atmo's shader, saved with it.\nTrash icon: no shader.",
