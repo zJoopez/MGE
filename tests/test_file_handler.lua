@@ -133,6 +133,24 @@ T.test("shared player parts: read per player, written back shared", function()
     T.eq(FileHandler.modText(p2), text, "a second round changes nothing")
 end)
 
+T.test("shared player parts between objects, blank lines around them: the first save is already final", function()
+    -- as crouchingtigerkatana.tbm: unindented parts after the objects, a blank line between each
+    T.files["kat.tbm"] = table.concat({
+        "env_obj 1", "shape box", "pos 0 0 1", "", "",
+        "body stomach", "\tforce 0 5 1", "",
+        "body breast", "\tforce 0 5 1", "",
+        "env_obj 2", "shape box", "pos 1 0 1", "",
+    }, "\n")
+    local p = FileHandler.ParseMod("kat.tbm")
+    FileHandler.splitSharedPlayers(p, 2)
+    local first = FileHandler.modText(p)
+    T.files["kat2.tbm"] = first
+    local p2 = FileHandler.ParseMod("kat2.tbm")
+    FileHandler.splitSharedPlayers(p2, 2)
+    T.eq(FileHandler.modText(p2), first, "a second save writes the same")
+    T.eq(count(first, "body stomach"), 1, "the parts once")
+end)
+
 T.test("shared player parts: one player changed, every player written in full", function()
     T.files["fat.tbm"] = SHARED
     local p = FileHandler.ParseMod("fat.tbm")

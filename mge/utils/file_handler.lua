@@ -509,10 +509,24 @@ end
 ---@param list string[]
 ---@return string[]
 local function withoutSharedParts(list)
-    local out = {}
+    -- blank lines next to a removed run go with it (else they stayed behind, and a second save differed)
+    local out, blanks, afterPart = {}, {}, false
     scanSharedParts(list, function(line, part)
-        if not part then out[#out + 1] = line end
+        if part then
+            blanks, afterPart = {}, true
+        elseif line:match("^%s*$") then
+            blanks[#blanks + 1] = line
+        else
+            if not afterPart then
+                for _, blank in ipairs(blanks) do out[#out + 1] = blank end
+            end
+            blanks, afterPart = {}, false
+            out[#out + 1] = line
+        end
     end)
+    if not afterPart then
+        for _, blank in ipairs(blanks) do out[#out + 1] = blank end
+    end
     return out
 end
 
