@@ -9,19 +9,16 @@ local inwuts = Rows.inputs
 local sharedChoice = Rows.sharedChoice
 local createInputRow = Rows.createInputRow
 local createChoiceRow = Rows.createChoiceRow
+local readInputs = Rows.readInputs
 
 -- "thrust <frames> <x> <y> <z> <space>" pushes along x y z every <frames> frames. No live setter:
 -- applies by reloading. On the Atmo list, props with thrust fly in Atmo Play
 ---@class Thrust
 ---@field frames integer
 ---@field dir number[] x y z
----@field space integer see THRUST_SPACES
+---@field space integer 0 world axes, 1 its own
 
--- <space>: 0 world axes (also when left out, as most mods do), 1 the object's
-local THRUST_SPACES = {
-    { label = "World", value = 0 },
-    { label = "Object", value = 1 },
-}
+-- <space>: 0 world axes (also when left out, as most mods do), 1 the object's (or body's)
 -- the parts of a thrust an object doesn't have yet
 local THRUST_DEFAULT = { frames = 1, dir = { 0, 0, 0 }, space = 0 }
 
@@ -70,8 +67,58 @@ local function formatThrust(thrust)
         " " .. thrust.space
 end
 
--- the body Thrust group (ui/editor_parts.lua) has the same line
-Rows.thrust = { parse = parseThrust, format = formatThrust, DEFAULT = THRUST_DEFAULT }
+---@class ThrustRowsOptions
+---@field read fun(item: any): Thrust? nil without thrust
+---@field edit fun(edit: fun(thrust: Thrust): Thrust?) edits every selected one (a copy, defaults without one; nil: Off)
+---@field frames string input list name of Frames
+---@field dir string input list name of Direction
+---@field own string the own-axes choice's label (Object, Body)
+---@field dirHelp string
+---@field axesHelp string
+
+---Frames, Direction and Axes rows; things without thrust show the defaults and count as Off
+---@param holder UIElement
+---@param items any[]
+---@param opts ThrustRowsOptions
+local function thrustRows(holder, items, opts)
+    local any = #items > 0
+    local function shown(it) return opts.read(it) or THRUST_DEFAULT end
+    inwuts[opts.frames] = createInputRow("Frames", holder, function()
+        local typed = readInputs(inwuts[opts.frames], 1)[1]
+        if not typed or not any then return end
+        opts.edit(function(thrust)
+            thrust.frames = math.max(1, math.floor(typed + 0.5)) -- 0 would never fire
+            return thrust
+        end)
+    end, Rows.sharedHints(items, 1, function(it) return shown(it).frames end, Rows.numberHint, { "1" }),
+        "Pushes every N frames, 1: every frame.", nil, { whole = true })
+    inwuts[opts.dir] = createInputRow("Direction", holder, function(_, i)
+        local typed = readInputs(inwuts[opts.dir], i)[i]
+        if not typed or not any then return end
+        opts.edit(function(thrust)
+            thrust.dir[i] = typed
+            return thrust
+        end)
+    end, Rows.sharedHints(items, 3, function(it) return shown(it).dir end, Rows.numberHint, { "0", "0", "0" }),
+        opts.dirHelp)
+    local current = sharedChoice(items, function(it)
+        local thrust = opts.read(it)
+        return thrust and thrust.space or "off"
+    end)
+    createChoiceRow("Axes", holder,
+        { { label = "Off", value = "off" }, { label = "World", value = 0 }, { label = opts.own, value = 1 } }, current,
+        function(space)
+            if not any then return end
+            opts.edit(function(thrust)
+                if space == "off" then return nil end
+                thrust.space = space
+                return thrust
+            end)
+        end, opts.axesHelp)
+end
+
+-- the body Thrust group (ui/editor_parts.lua) has the same line and rows
+Rows.thrust = { parse = parseThrust, format = formatThrust, DEFAULT = THRUST_DEFAULT, rows = thrustRows }
 
 ---Edits every selected object's thrust; commits if any changed
 ---@param edit fun(thrust: Thrust): Thrust? gets a copy (defaults without one), nil removes it
@@ -100,55 +147,20 @@ local function editThrust(edit)
     if atmoShown() then Rows.afterAtmoEdit() else MGE.apply() end
 end
 
----Applies a typed thrust field: 1 frames, 2-4 direction x y z
----@param index integer
-local function setThrustField(index)
-    local input = (inwuts.thrust or {})[index]
-    local value = input and tonumber(input.textfieldstr[1])
-    if not value then return end
-    editThrust(function(thrust)
-        if index == 1 then
-            thrust.frames = math.max(1, math.floor(value + 0.5)) -- 0 would never fire
-        else
-            thrust.dir[index - 1] = value
-        end
-        return thrust
-    end)
-end
-
 ---Thrust panel: Frames, Direction and Axes (or Off); objects without thrust show the defaults
 ---@param holder UIElement
 ---@param selected FileParserEnvObj[]
 local function buildThrust(holder, selected)
-    local function shown(read)
-        return sharedChoice(selected, function(obj) return read(getThrust(obj) or THRUST_DEFAULT) end)
-    end
-    local frames = shown(function(t) return tostring(t.frames) end) or tostring(THRUST_DEFAULT.frames)
-    local dir = {}
-    for i = 1, 3 do
-        dir[i] = shown(function(t) return Rows.formatHint(t.dir[i]) end) or "0.00"
-    end
-    local framesInputs = createInputRow("Frames", holder, function() setThrustField(1) end, { frames },
-        "Pushes every N frames, 1: every frame.", nil, { whole = true })
-    local dirInputs = createInputRow("Direction", holder, function(_, i) setThrustField(i + 1) end, dir,
-        "Push along the axes below. Turns thrust on if it's off.")
-    inwuts.thrust = { framesInputs[1], dirInputs[1], dirInputs[2], dirInputs[3] }
-
-    -- objects without thrust count as Off
-    local choices = { { label = "Off", value = "off" } }
-    for _, space in ipairs(THRUST_SPACES) do table.insert(choices, space) end
-    local current = sharedChoice(selected, function(obj)
-        local thrust = getThrust(obj)
-        return thrust and thrust.space or "off"
-    end)
-    createChoiceRow("Axes", holder, choices, current, function(space)
-        editThrust(function(thrust)
-            if space == "off" then return nil end
-            thrust.space = space
-            return thrust
-        end)
-    end, "Off: no thrust. World: world axes.\nObject: turns with the object." ..
-        (atmoShown() and "\nAtmo: only props (not Static) fly, in Atmo Play." or ""))
+    thrustRows(holder, selected, {
+        read = getThrust,
+        edit = editThrust,
+        frames = "thrustFrames",
+        dir = "thrustDir",
+        own = "Object",
+        dirHelp = "Push along the axes below. Turns thrust on if it's off.",
+        axesHelp = "Off: no thrust. World: world axes.\nObject: turns with the object." ..
+            (atmoShown() and "\nAtmo: only props (not Static) fly, in Atmo Play." or ""),
+    })
 end
 
 
@@ -156,5 +168,5 @@ Rows.object.thrust = buildThrust
 
 ---@type EditorPanelModule
 return {
-    inputs = { rebuilt = { "thrust" } },
+    inputs = { rebuilt = { "thrustFrames", "thrustDir" } },
 }

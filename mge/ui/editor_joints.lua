@@ -28,18 +28,16 @@ local function valueOf(joint, key)
     return joint.props[key] or DEFAULTS[key]
 end
 
----Placeholder for number `index` of a `count`-number prop: the shared number, or "mixed"
+---Placeholders for a `count`-number prop: the shared numbers, "mixed" where they differ (Rows.sharedHints)
 ---@param joints FileParserEnvObjJoint[]
 ---@param key string
----@param index integer
 ---@param count integer
----@return InputPlaceholder
-local function hintOf(joints, key, index, count)
-    return Rows.sharedChoice(joints, function(joint)
+---@return InputPlaceholder[]
+local function hintsOf(joints, key, count)
+    return Rows.sharedHints(joints, count, function(joint)
         local value = valueOf(joint, key)
-        if value == nil then return "-" end
-        return Joints.parseNumbers(value, count)[index]
-    end) or "-"
+        return value and Joints.parseNumbers(value, count) or nil
+    end, Rows.numberHint)
 end
 
 ---A row of one prop's numbers; each field sets its number on every selected joint
@@ -51,12 +49,10 @@ end
 ---@param count integer numbers in the prop
 ---@param help string
 local function numberRow(holder, joints, label, name, key, count, help)
-    local hints = {}
-    for i = 1, count do hints[i] = hintOf(joints, key, i, count) end
     inwuts[name] = Rows.createInputRow(label, holder, function(inputs, index)
         local value = tonumber(inputs[index].textfieldstr[1])
         if value then Joints.setComponent(selectedJoints(), key, index, count, value) end
-    end, hints, help)
+    end, hintsOf(joints, key, count), help)
 end
 
 ---Sets a whole prop to one value on the selected joints

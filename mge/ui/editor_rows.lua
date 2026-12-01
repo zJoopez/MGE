@@ -153,6 +153,22 @@ local function formatStep(value, decimals)
 end
 Rows.formatNumberText = formatStep
 
+---A placeholder with up to 4 decimals, trailing zeros dropped (float noise like 0.059999999 reads 0.06,
+---small values like 0.0274 stay readable). The exact value stays for wheel steps
+---@param v number
+---@return { text: string, value: number }
+function Rows.numberHint(v)
+    return { text = formatStep(v, 4), value = v }
+end
+
+---A placeholder in whole degrees (no "-0"); the exact value stays for wheel steps
+---@param v number degrees
+---@return { text: string, value: number }
+function Rows.degreeHint(v)
+    local whole = math.floor(v + 0.5)
+    return { text = tostring(whole == 0 and 0 or whole), value = v }
+end
+
 ---Where a wheel step starts: the typed number, else the placeholder's leading number, else 0
 ---@param text string?
 ---@param placeholder string?
@@ -383,6 +399,34 @@ local function createInputRow(label, parent, func, placeholders, help, onLabelCl
     return inputs, row, labelButton
 end
 
+---@class NumberRow
+---@field [1] string input list name (Rows.inputs)
+---@field [2] string label
+---@field [3] string key passed to read / write
+---@field [4] number? smallest value, a typed lower one is raised to it; nil: any
+---@field [5] string help
+---@field [6] boolean? whole numbers
+
+---One-number rows for a selection: placeholder the shared value ("mixed" where it differs), a typed one
+---set on all (raised to the row's smallest value)
+---@param holder UIElement
+---@param items any[]
+---@param rows NumberRow[]
+---@param read fun(item: any, key: string): number? nil: not set
+---@param write fun(key: string, value: number)
+function Rows.numberRows(holder, items, rows, read, write)
+    for _, row in ipairs(rows) do
+        local name, key, min, whole = row[1], row[3], row[4], row[6]
+        Rows.inputs[name] = createInputRow(row[2], holder, function()
+            local typed = readInputs(Rows.inputs[name], 1)[1]
+            if not typed or #items == 0 then return end
+            if whole then typed = math.floor(typed + 0.5) end
+            write(key, min and math.max(typed, min) or typed)
+        end, Rows.sharedHints(items, 1, function(it) return read(it, key) end, Rows.numberHint),
+            row[5] .. "\nSet on all selected.", nil, whole and { whole = true } or nil)
+    end
+end
+
 ---A row with a wide button (opens a picker) and a square trash icon button
 ---@param label string
 ---@param parent UIElement
@@ -583,18 +627,15 @@ local function formatProperty(property, value)
     return string.format("%." .. property.decimals .. "f", value)
 end
 
----Sets a property on the edit selection from an input (atmo: lines only)
+---Sets a property on the edit selection (atmo: lines only); the row raised it to the property's min
 ---@param key "mass"|"friction"|"bounce"|"hardness"
----@param input UIElement
-local function setProperty(key, input)
-    local value = tonumber(input.textfieldstr[1])
-    if not value then return end
+---@param value number
+local function setProperty(key, value)
     local atmo = Rows.atmoShown()
     local selectedObjects = ModData.getEditSelection()
     if #selectedObjects == 0 then return end
 
     local property = PROPERTIES[key]
-    if property.min then value = math.max(value, property.min) end
     for _, v in ipairs(selectedObjects) do
         v.props[key] = formatProperty(property, value)
         if property.setter and not atmo then property.setter(v.id - 1, value) end
@@ -609,34 +650,30 @@ local function setProperty(key, input)
     end
 end
 
-local PROPERTY_HELP = {
-    mass = "Applies mass\n\"mixed\": the selected objects differ.",
-    friction = "Applied by saving, the game can't change it live.",
-    bounce = "Bounciness. \"mixed\": the selected objects differ.",
-    hardness = "Points multiplier when it touches a player.\n0 (default): no points, still damages. 0.5: half,\n1: full, 2: double. Applied by saving.",
+-- Physics rows: input name, label, key, min, help (min from PROPERTIES)
+local PROPERTY_ROWS = {
+    { "propMass", "Mass", "mass", "Applies live." },
+    { "propFriction", "Friction", "friction", "Applied by saving, the game can't change it live." },
+    { "propBounce", "Bounce", "bounce", "Bounciness, applies live." },
+    { "propHardness", "Hardness", "hardness", "Points multiplier when it touches a player.\n0 (default): no points, " ..
+        "still damages. 0.5: half,\n1: full, 2: double. Applied by saving." },
 }
+-- their input lists, kept over a rebuild (ui/editor_core.lua)
+Rows.PROPERTY_INPUTS = {}
+for i, row in ipairs(PROPERTY_ROWS) do Rows.PROPERTY_INPUTS[i] = row[1] end
 
----Single value rows; placeholders show the selection's value
+---Mass, Friction, Bounce, Hardness rows (Rows.numberRows): the line, else the live value, else the default
 ---@param holder UIElement
 ---@param selected FileParserEnvObj[]
----@param entries string[][] { label, key } pairs
----@return UIElement[] inputs
-local function buildPropertyRows(holder, selected, entries)
-    local inputs = {}
-    for _, entry in ipairs(entries) do
-        local label, key = entry[1], entry[2]
-        local property = PROPERTIES[key] ---@type EditorProperty
-        -- the line, else the live value, else the default ("mixed" when they differ)
-        local hint = sharedChoice(selected, function(obj)
-            local value = tonumber(obj.props[key])
-                or (property.getter and obj.kind ~= "atmo" and property.getter(obj.id - 1))
-            return formatProperty(property, value or property.default)
-        end) or formatProperty(property, property.default)
-        local row = createInputRow(label, holder, function(rowInputs) setProperty(key, rowInputs[1]) end,
-            { hint }, PROPERTY_HELP[key])
-        table.insert(inputs, row[1])
-    end
-    return inputs
+local function buildPropertyRows(holder, selected)
+    local rows = {}
+    for i, row in ipairs(PROPERTY_ROWS) do rows[i] = { row[1], row[2], row[3], PROPERTIES[row[3]].min, row[4] } end
+    Rows.numberRows(holder, selected, rows, function(obj, key)
+        local property = PROPERTIES[key]
+        return tonumber(obj.props[key])
+            or (property.getter and obj.kind ~= "atmo" and property.getter(obj.id - 1))
+            or property.default
+    end, setProperty)
 end
 
 ---Writes a prop on the edit selection; commits and applies if anything changed

@@ -239,8 +239,7 @@ end
 ---------------------------------------------------------------------------------------------------- the page
 
 local function buildPhysics(holder, selected)
-    inwuts.physicsProps = Rows.buildPropertyRows(holder, selected,
-        { { "Mass", "mass" }, { "Friction", "friction" }, { "Bounce", "bounce" }, { "Hardness", "hardness" } })
+    Rows.buildPropertyRows(holder, selected)
     Rows.object.flags(holder, selected)
 end
 
@@ -288,9 +287,18 @@ local ATMO_PLAY_GROUPS = {
 }
 
 -- each page's input lists (closed groups have none); the Atmo list's Core has no physics / thrust fields
-local INPUTS = { "position", "angle", "size", "color", "physicsProps", "thrust" }
+local THRUST_INPUTS = { "thrustFrames", "thrustDir" }
+local INPUTS = { "position", "angle", "size", "color" }
 local ATMO_INPUTS = { "position", "angle", "size", "color" }
-local ATMO_PLAY_INPUTS = { "physicsProps", "thrust" }
+local ATMO_PLAY_INPUTS = {}
+for _, list in ipairs({ Rows.PROPERTY_INPUTS, THRUST_INPUTS }) do
+    for _, name in ipairs(list) do
+        INPUTS[#INPUTS + 1] = name
+        ATMO_PLAY_INPUTS[#ATMO_PLAY_INPUTS + 1] = name
+    end
+end
+local REBUILT = { "position", "angle", "size", "color" }
+for _, name in ipairs(Rows.PROPERTY_INPUTS) do REBUILT[#REBUILT + 1] = name end
 
 ---@param holder UIElement
 ---@param selected FileParserEnvObj[]
@@ -324,5 +332,5 @@ return {
         { name = "core", build = buildPage, panel = "core", row = 0, rows = MGE.Widgets.PANEL_ROWS },
         { name = "atmoplay", build = buildAtmoPlayPage, panel = "atmoplay", row = 0, rows = MGE.Widgets.PANEL_ROWS },
     },
-    inputs = { rebuilt = { "position", "angle", "size", "color", "physicsProps" } },
+    inputs = { rebuilt = REBUILT },
 }

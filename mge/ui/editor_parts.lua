@@ -13,15 +13,7 @@ local NOT_SET = { "-", "-", "-" }
 
 ---@alias PartItem { player: integer, name: string, section: BodySection }
 
----A placeholder showing up to 4 decimals, trailing zeros dropped (float noise like 0.059999999 or 0.00000842
----reads 0.06 and 0; small body values like 0.0274 stay readable). The exact value stays for wheel steps
----@param v number
----@return { text: string, value: number }
-local function hint(v)
-    local s = (string.format("%.4f", v):gsub("0+$", ""):gsub("%.$", ""))
-    if s == "-0" then s = "0" end
-    return { text = s, value = v }
-end
+local hint, degreeHint, numberRows = Rows.numberHint, Rows.degreeHint, Rows.numberRows
 
 -- Gizmo rows (Pos, Rot, Scale) as the Player tab's: 2 decimals (plain numbers: the rows' own format), Rot in
 -- whole degrees. The exact values stay for wheel steps
@@ -30,19 +22,6 @@ end
 ---@return number[]
 local function gizmoHints(values) return { values[1], values[2], values[3] } end
 
----@param v number degrees
----@return { text: string, value: number }
-local function degreeHint(v)
-    local whole = math.floor(v + 0.5)
-    return { text = tostring(whole == 0 and 0 or whole), value = v } -- no "-0"
-end
-
----@param v number
----@return string
-local function gizmoText(v)
-    local s = string.format("%.2f", v)
-    return s == "-0.00" and "0.00" or s
-end
 
 ---@param edit fun(section: BodySection, player: integer, names: string[], mirrorX: number?)
 local function editSelected(edit) MGE.PartList.edit(edit) end
@@ -65,25 +44,6 @@ local function editJoints(fn)
     MGE.PartList.edit(function(section, _, _, mirrorX, joints)
         if #joints > 0 then fn(section, joints, mirrorX) end
     end)
-end
-
----One-number rows: placeholder the shared value ("mixed"), a typed one set on all selected
----@param holder UIElement
----@param items PartItem[]
----@param rows { [1]: string, [2]: string, [3]: string, [4]: number?, [5]: string, [6]: boolean? }[] input name,
----label, line, smallest value (nil: any), help, whole numbers
----@param read fun(item: PartItem, key: string): number?
----@param write fun(key: string, value: number)
-local function numberRows(holder, items, rows, read, write)
-    for _, row in ipairs(rows) do
-        local name, key, min, whole = row[1], row[3], row[4], row[6]
-        inwuts[name] = createInputRow(row[2], holder, function()
-            local typed = readInputs(inwuts[name], 1)[1]
-            if not typed or #items == 0 or (min and typed < min) then return end
-            write(key, whole and math.floor(typed + 0.5) or typed)
-        end, Rows.sharedHints(items, 1, function(it) return read(it, key) end, hint), row[5] .. "\nSet on all selected.",
-            nil, whole and { whole = true } or nil)
-    end
 end
 
 ---@param it PartItem
@@ -118,11 +78,7 @@ end
 ---@param read fun(item: PartItem, key: string): number?
 ---@param write fun(key: string, value: number)
 local function onceRow(holder, items, read, write)
-    local once = nil
-    for i, it in ipairs(items) do
-        local v = read(it, "trig_score_once")
-        if i == 1 then once = v elseif v ~= once then once = nil end
-    end
+    local once = Rows.sharedChoice(items, function(it) return read(it, "trig_score_once") or false end)
     Rows.createChoiceRow("Score once", holder, { { label = "Off", value = 0 }, { label = "On", value = 1 } }, once,
         function(v) if #items > 0 then write("trig_score_once", v) end end,
         "Its trigger scores only once (trig_score_once).")
@@ -259,17 +215,13 @@ local function bodyTransform(holder, parts)
     end, Rows.sharedHints(parts, 3, function(p)
         local s = BodyParts.vector(p.section, "body", p.name, "sides")
         return s and PartTarget.extents(BodyParts.shape(p.section, p.name) or "box", s)
-    end, function(v) return { text = gizmoText(v), value = v } end, NOT_SET),
+    end, function(v) return { text = Rows.formatHint(v), value = v } end, NOT_SET),
         "Each part's size along its own axes, set on all\n(as objects' Scale: a sphere takes any axis).")
     highlightPartLabels()
     gripRow(holder, parts)
 
     -- Shape: lit when the selection shares one
-    local shared = nil
-    for i, p in ipairs(parts) do
-        local s = BodyParts.shape(p.section, p.name)
-        if i == 1 then shared = s elseif s ~= shared then shared = nil end
-    end
+    local shared = Rows.sharedChoice(parts, function(p) return BodyParts.shape(p.section, p.name) or false end)
     Rows.createChoiceRow("Shape", holder, {
         { label = "Box", value = "box" },
         { label = "Sphere", value = "sphere" },
@@ -318,46 +270,19 @@ local function editThrust(edit)
     end)
 end
 
----Frames, Direction, Axes; bodies without thrust show the defaults
+---Frames, Direction, Axes (Rows.thrust.rows); bodies without thrust show the defaults
 ---@param holder UIElement
 ---@param parts PartItem[]
 local function bodyThrust(holder, parts)
-    local function shownThrust(it) return thrustOf(it) or Thrust.DEFAULT end
-    inwuts.partThrustFrames = createInputRow("Frames", holder, function()
-        local typed = readInputs(inwuts.partThrustFrames, 1)[1]
-        if not typed or #parts == 0 then return end
-        editThrust(function(thrust)
-            thrust.frames = math.max(1, math.floor(typed + 0.5)) -- 0 would never fire
-            return thrust
-        end)
-    end, Rows.sharedHints(parts, 1, function(it) return shownThrust(it).frames end, hint, { "1" }),
-        "Pushes every N frames, 1: every frame.", nil, { whole = true })
-    inwuts.partThrustDir = createInputRow("Direction", holder, function(_, i)
-        local typed = readInputs(inwuts.partThrustDir, i)[i]
-        if not typed or #parts == 0 then return end
-        editThrust(function(thrust)
-            thrust.dir[i] = typed
-            return thrust
-        end)
-    end, Rows.sharedHints(parts, 3, function(it) return shownThrust(it).dir end, hint, { "0", "0", "0" }),
-        "Push along the axes below. Turns thrust on if\nit's off. Mirror: the twin's x reversed.")
-
-    local current = nil
-    for i, it in ipairs(parts) do
-        local thrust = thrustOf(it)
-        local v = thrust and thrust.space or "off"
-        if i == 1 then current = v elseif v ~= current then current = nil end
-    end
-    Rows.createChoiceRow("Axes", holder,
-        { { label = "Off", value = "off" }, { label = "World", value = 0 }, { label = "Body", value = 1 } }, current,
-        function(space)
-            if #parts == 0 then return end
-            editThrust(function(thrust)
-                if space == "off" then return nil end
-                thrust.space = space
-                return thrust
-            end)
-        end, "Off: no thrust. World: world axes.\nBody: turns with the body.")
+    Thrust.rows(holder, parts, {
+        read = thrustOf,
+        edit = editThrust,
+        frames = "partThrustFrames",
+        dir = "partThrustDir",
+        own = "Body",
+        dirHelp = "Push along the axes below. Turns thrust on if\nit's off. Mirror: the twin's x reversed.",
+        axesHelp = "Off: no thrust. World: world axes.\nBody: turns with the body.",
+    })
 end
 
 ---------------------------------------------------------------------------------------------------- joints

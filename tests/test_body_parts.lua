@@ -810,6 +810,18 @@ T.test("body parts: shared placeholders show mixed where the selection differs",
     T.eq(table.concat(Rows.sharedHints({ 1, false }, 1, function(v) return v or nil end, fmt), " "), "mixed",
         "one set, one not")
     T.eq(table.concat(Rows.sharedHints({}, 2, function(v) return v end, fmt, { "0", "0" }), " "), "0 0", "fallback")
+
+    -- the shared placeholders every number row uses: shown short, the exact value kept for wheel steps
+    local h = Rows.numberHint(0.059999999)
+    T.eq(h.text, "0.06", "float noise rounded away")
+    T.eq(h.value, 0.059999999, "exact value kept")
+    T.eq(Rows.numberHint(-0.00001).text, "0", "no -0")
+    T.eq(Rows.numberHint(10000).text, "10000", "big values plain, no exponent")
+    T.eq(Rows.numberHint(0.0274).text, "0.0274", "small values readable")
+    T.eq(Rows.degreeHint(-0.4).text, "0", "degrees: no -0")
+    T.eq(Rows.degreeHint(44.6).text, "45", "whole degrees")
+    local mixed = Rows.sharedHints({ 0.1, 0.1000000001 }, 1, function(v) return v end, Rows.numberHint)
+    T.eq(mixed[1].text, "0.1", "joint-style noise isn't mixed")
 end)
 
 T.test("body parts: thrust lines, mirrored to the twin with x reversed; off drops them", function()

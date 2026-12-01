@@ -8,20 +8,11 @@ local createInputRow = Rows.createInputRow
 
 local NOT_SET = { "-", "-", "-" }
 
----Three significant digits (keeps small densities readable)
----@param v number
----@return string
-local function hint(v)
-    return string.format("%.3g", v)
-end
-
----Whole-degree placeholders (engageplayerrot keeps whole degrees)
+---Whole-degree placeholders (engageplayerrot keeps whole degrees); the exact value stays for wheel steps
 ---@param values number[]
----@return string[]
+---@return InputPlaceholder[]
 local function wholeHints(values)
-    local hints = {}
-    for i = 1, 3 do hints[i] = tostring(MGE.Players.wholeDegrees(values[i])) end
-    return hints
+    return { Rows.degreeHint(values[1]), Rows.degreeHint(values[2]), Rows.degreeHint(values[3]) }
 end
 
 ---The panel's players: selected ones with the picked one first (its rotation is shown), or only the
@@ -123,7 +114,7 @@ local function buildParts(holder)
         local current = MGE.Players.groupPartAverage(list, key)
         inwuts[name] = createInputRow(row[2], holder, function()
             applyTyped(inwuts[name], key, list, current)
-        end, { #list > 0 and { text = hint(current), value = current } or "-" }, row[4])
+        end, { #list > 0 and Rows.numberHint(current) or "-" }, row[4])
     end
 end
 
