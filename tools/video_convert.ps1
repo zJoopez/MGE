@@ -83,6 +83,10 @@ $video = @($probe | Where-Object { $_ -match '^video,' })[0]
 if (-not $video) { throw "no video in $source" }
 $hasAudio = [bool]($probe | Where-Object { $_ -match '^audio' })
 $size = $video.Split(',')
+# Phone videos are stored turned with a rotation flag; ffmpeg decodes them upright, so the frame is taller than wide
+$rotation = & ffprobe -v error -select_streams v:0 -show_entries stream_side_data=rotation -of default=nw=1:nk=1 $source
+$rotation = @($rotation | Where-Object { $_ -match '^-?\d+' })[0]
+if ($rotation -and [Math]::Abs([int]$rotation) % 180 -eq 90) { $size[1], $size[2] = $size[2], $size[1] }
 
 # The picture must fill exactly 0.8 of the texture (anything more shows on the screen's sides), and texture widths
 # must be multiples of 4 (other row sizes can crash the game): widths in steps of 16
