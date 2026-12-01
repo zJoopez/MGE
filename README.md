@@ -205,7 +205,7 @@ A box in the atmo can show a video, with sound, for players running **Atmo Play*
 | F1 | Hide / show the window |
 | Alt + Q / W / E | Move / Rotate / Scale tool (press again to turn it off) |
 | Shift while dragging Move | Stop against other objects |
-| Shift + Z / Shift + Y | Undo / redo (50 steps; the selection stays as it is) |
+| Shift + Z / Shift + Y | Undo / redo (50 steps; the selection stays as it is). Kept until another mod loads: rules applied in the game's menu (an undo step themselves) and new fights keep it and the edits |
 | Ctrl + Shift + Z / Y | Selection back / forward (Objects except its Joints tab, Atmo, and the Players list's part tabs, 50 steps): brings back a selection a misclick replaced |
 | Ctrl + S | Save |
 | Ctrl + A | Select / deselect all (objects, atmo objects, players, env joints on the Joints tab, or on the part tabs the shown player's parts or joints) |

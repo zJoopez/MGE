@@ -210,6 +210,7 @@ function MGE.snapshotGamerules()
 end
 
 ---Puts rules changed in the game's menu into the mod data, so saves keep them. Only changed ones
+---@return boolean changed
 function MGE.syncGamerules()
     local current = readGamerules()
     local changed, names = {}, {}
@@ -219,11 +220,18 @@ function MGE.syncGamerules()
             table.insert(names, name)
         end
     end
-    if #names == 0 then return end
+    if #names == 0 then return false end
     FileHandler.setGamerules(ModData.parsed, changed, current)
     MGE.loadedGamerules = current -- one message per change
     table.sort(names)
     MGE.say("gamerules: " .. table.concat(names, ", "))
+    return true
+end
+
+---What the game would get from the data now: compared with MGE.appliedKey (what it has) to see unapplied edits
+---@return string
+function MGE.dataKey()
+    return FileHandler.modText(ModData.parsed) .. (MGE.Playable.isOn() and "\n#playable" or "")
 end
 
 -- Saving: edits go to a working copy the game loads (MGE.apply). Only Save writes the mod, always into
@@ -279,6 +287,7 @@ function MGE.apply()
         MGE.say("couldn't write " .. MGE.workPath .. ": the game shows the last applied state")
         return
     end
+    MGE.appliedKey = MGE.dataKey()
     MGE.reloadPending = true -- keeps history and selection over our own reload
     MGE.keptSelection, MGE.keptKeys = {}, {}
     for _, obj in ipairs(ModData.parsed.env_obj) do
@@ -617,10 +626,19 @@ function MGE.quit(fromWindow)
 end
 
 add_hook("match_begin", MGE.hookname, function()
-    local path = MGE.modPath
-    MGE.updateSource()
+    local path, name = MGE.modPath, get_game_rules().mod
+    local newPath = resolveModPath(name)
     -- switching between the working copy's two spellings isn't a mod switch
-    local switchedMod = path ~= MGE.modPath and not (isSaveOutput(path) and isSaveOutput(MGE.modPath))
+    local switchedMod = path ~= newPath and not (isSaveOutput(path) and isSaveOutput(newPath))
+    -- the same mod restarted by the game (rules applied in its menu, a new fight): MGE's data stays, history too.
+    -- Reading the file again dropped edits only MGE and the game objects had (moves) and reset the history
+    local kept = not switchedMod and not MGE.reloadPending and ModData.parsed ~= nil
+    if kept then
+        if MGE.Players then MGE.Players.forgetParts() end -- extra limbs are read again
+        MGE.modName, MGE.modPath = name, newPath
+    else
+        MGE.updateSource()
+    end
     if MGE.Align then MGE.Align.drop() end -- its objects are gone
     if switchedMod then
         set_camera_mode(0)
@@ -639,7 +657,16 @@ add_hook("match_begin", MGE.hookname, function()
     if switchedMod or MGE.reloadPending then MGE.snapshotGamerules() end
 
     MGE.PartTarget.reset() -- the bodies stand anew
-    if MGE.reloadPending then
+    local pending = false -- edits the game didn't load (moves are live only, the file has them from the next apply)
+    if kept then
+        pending = MGE.dataKey() ~= MGE.appliedKey
+        -- rules from the game's menu: in the data as an undo step (the game has them already)
+        if MGE.syncGamerules() then
+            History.commit()
+            if not pending then MGE.appliedKey = MGE.dataKey() end
+        end
+        MGE.Main.updateWindow()
+    elseif MGE.reloadPending then
         -- our own apply: same objects, restore selection and list page
         for _, obj in ipairs(ModData.parsed.env_obj) do
             obj.selected = MGE.keptSelection and MGE.keptSelection[obj.id] or nil
@@ -661,6 +688,11 @@ add_hook("match_begin", MGE.hookname, function()
     MGE.focusAfterReload = nil
     MGE.AtmoLayer.reapplySeeThrough() -- the reload restored file colors
     MGE.Playable.onMatchBegin()
+    if not kept then
+        MGE.appliedKey = MGE.dataKey() -- what the game loaded
+    elseif pending and get_world_state().replay_mode == 0 then
+        MGE.apply() -- the game loaded the file without MGE's newer edits: they go back in (not in replays)
+    end
 end)
 
 -- Alt + Q / W / E toggle the gizmo tools. Alt: the game binds Shift on some of these
@@ -901,6 +933,7 @@ else
 end
 -- first undo state after the atmo is read, or undoing to it would empty the atmo
 History.reset()
+MGE.appliedKey = MGE.dataKey() -- what the game has loaded
 MGE_ATMO = {
     objects = function() return ModData.parsed.atmo end,
     state = function() return Atmo.state end,
