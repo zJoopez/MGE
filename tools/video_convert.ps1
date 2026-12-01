@@ -3,7 +3,6 @@
 #   .\video_convert.ps1 "C:\clip.webm"                                     folder MGE's assets\videos\clip
 #   .\video_convert.ps1 "C:\clip.webm" -Name tv -Height 360 -Color         in color (256 a texture)
 #   .\video_convert.ps1 "C:\clip.webm" -Color -Colors 0 -Fps 10            full color: 3x bigger, loads 2.4x slower
-#   .\video_convert.ps1 "C:\clip.webm" -Mod my.tbm                         also my-video.tbm, video inside
 # Then in MGE: Atmo list, Video tab, Add screen, pick it; World > Export > Video mod packs it to share.
 # A box face shows a slice of its texture (u 0-0.8, a quarter high), and turning the box picks which: each PNG
 # holds 4 video frames, the last two turned 180 as their faces show them. Each texture also comes at half and
@@ -17,7 +16,6 @@ param(
     [switch]$Color,                           # in color (bigger than gray)
     [ValidateRange(0, 256)][int]$Colors = 256, # with -Color: colors a texture (4 frames), 0 = full color
     [ValidateRange(1, 3)][int]$Sizes = 3,     # full, half, quarter height (each 36+ high); 1 = full only
-    [string]$Mod,                             # a .tbm to pack a copy of with the video
     [string]$Out,                             # output folder (default MGE's assets\videos\<Name>)
     [switch]$Ask                              # ask for what isn't given (video_convert.cmd)
 )
@@ -78,7 +76,6 @@ if (-not $Out) {
     $Out = Join-Path $assets "videos\$Name"
 }
 $Out = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($Out)
-if ($Mod) { $Mod = (Resolve-Path -LiteralPath $Mod).Path }
 
 $probe = & ffprobe -v error -show_entries "stream=codec_type,width,height" -of csv=p=0 $source
 if ($LASTEXITCODE) { throw "ffprobe can't read $source" }
@@ -230,59 +227,3 @@ Set-Content -LiteralPath $info -Value $lines -Encoding Ascii
 
 Write-Host ("{0}: {1} frames, {2:N1} MB" -f $Out, $total, ($bytes / 1MB))
 Write-Host "In MGE: Atmo list, Video tab, Add screen, pick $Name; World > Export > Video mod packs it to share."
-
-if (-not $Mod) { return }
-
-# In a mod: comment lines the game skips, kept short in case its parser has a line limit
-#   #atmovideo 2 name=.. fps=.. frames=.. per=4 frame=WxH texture=WxH sizes=1,2,4
-#   #vf <div> <length>   next texture at full (1), half (2) or quarter (4) height, smaller ones after all full ones
-#   #va <length>         the audio
-#   #v <bytes>           its data, near raw: "=" escapes NUL, LF, CR, Ctrl-Z and "=" (=0 =n =r =z ==)
-#   #atmovideo end
-# <length>: the bytes of the item's "#v " lines, line breaks included: readers jump marker to marker
-$latin = [Text.Encoding]::GetEncoding(28591) # every byte of the mod survives
-# the mod is read whole (the video never is): one without video, as MGE saves it
-if ((Get-Item -LiteralPath $Mod).Length -gt 256MB) { throw "$Mod is over 256 MB: give the mod without its video (MGE's Save)" }
-$text = [IO.File]::ReadAllText($Mod, $latin)
-# replaces this video's block; other videos' stay
-$text = [regex]::Replace($text, '(?ms)^#atmovideo \d+ name=' + [regex]::Escape($Name) + ' .*?^#atmovideo end\r?\n?', '')
-$eol = if ($text.Contains("`r`n")) { "`r`n" } else { "`n" }
-if ($text.Length -and -not $text.EndsWith("`n")) { $text += $eol }
-
-# A screen for it, unless the mod's atmo has one: a box thin in y, facing -y. Atmo Play reads atmo lines only after
-# its header, so a mod without one gets a draw-only header
-if ($text -notmatch ('(?m)^#@\s+video\s+' + [regex]::Escape($Name) + '\s*?$')) {
-    $tall = [Math]::Round(6.4 * $Height / $width, 3).ToString([Globalization.CultureInfo]::InvariantCulture)
-    $screen = @()
-    if ($text -notmatch '(?m)^#atmoplay v\d') { $screen += '#atmoplay v1 mode=draw' }
-    $screen += '#@ env_obj video_screen', '#@ shape box', '#@ pos 0 6 3', "#@ sides 6.4 0.2 $tall",
-        '#@ color 0 0 0 1', "#@ video $Name"
-    $text += ($screen -join $eol) + $eol
-    Write-Host 'added a screen at 0 6 3'
-}
-
-# Written as it goes, a file at a time: nothing the video's size is held
-$packed = Join-Path (Split-Path $Mod) ([IO.Path]::GetFileNameWithoutExtension($Mod) + '-video.tbm')
-$writer = New-Object IO.StreamWriter($packed, $false, $latin, 1MB)
-try {
-    $writer.Write($text)
-    $writer.Write("#atmovideo 2 name=$Name fps=$Fps frames=$total per=4 frame=${width}x$Height " +
-        "texture=${texWidth}x$texHeight sizes=$(($sizeList | ForEach-Object { $_.Div }) -join ',')$eol")
-    $items = @($frames | ForEach-Object { [pscustomobject]@{ Marker = "#vf $($_.Div)"; Path = $_.File.FullName } })
-    if ($hasAudio) { $items += [pscustomobject]@{ Marker = '#va'; Path = $audio } }
-    foreach ($item in $items) {
-        $data = $latin.GetString([IO.File]::ReadAllBytes($item.Path)).Replace('=', '==').Replace([string][char]0, '=0').
-            Replace("`n", '=n').Replace("`r", '=r').Replace([string][char]26, '=z')
-        $lines = [Math]::Ceiling($data.Length / 240)
-        $writer.Write("$($item.Marker) $($data.Length + $lines * (3 + $eol.Length))$eol")
-        for ($i = 0; $i -lt $data.Length; $i += 240) {
-            $writer.Write('#v ')
-            $writer.Write($data.Substring($i, [Math]::Min(240, $data.Length - $i)))
-            $writer.Write($eol)
-        }
-    }
-    $writer.Write("#atmovideo end$eol")
-} finally {
-    $writer.Close()
-}
-Write-Host ("{0}: {1:N1} MB" -f $packed, ((Get-Item -LiteralPath $packed).Length / 1MB))

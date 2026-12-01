@@ -140,10 +140,9 @@ end
 ---@return table? info
 function Video.check(name, limit)
     local info = Video.folderInfo(name)
-    if not info then return nil, "no video " .. tostring(name) .. " in a video folder" end
+    if not info then return nil, tostring(name) .. ": not found" end
     local function tooBig()
-        return nil, string.format("%s is too big for a mod (%d MB for all videos): convert it smaller", name,
-            math.floor(Video.MAX_PACK / 1048576))
+        return nil, name .. ": too large"
     end
     if info.bytes then
         if info.bytes > (limit or Video.MAX_PACK) then return tooBig() end
@@ -492,7 +491,7 @@ local function startJob(what, path, total, body, onDone)
             MGE.say(string.format("%s: %d%%", what, math.floor(j.done / j.total * 100)))
         end
     end)
-    MGE.say(string.format("%s %s (%.0f MB) a little each frame: keep MGE open", what, path, total / 1048576))
+    MGE.say(string.format("%s %s (%.0f MB): keep MGE open", what, path, total / 1048576))
     return true
 end
 
@@ -550,16 +549,13 @@ function Video.exportQuestion(items, notes, complete)
     local lines, total = {}, 0
     for _, item in ipairs(items) do total = total + sizeOf(item) end
     if not complete then
-        lines[#lines + 1] = "Not every video fits in the mod:\n" .. table.concat(notes, "\n") ..
-            "\nIts screens stay black for players without the video."
+        lines[#lines + 1] = "Not included:\n" .. table.concat(notes, "\n")
     end
     if total > Video.EXPORT_WARN then
-        lines[#lines + 1] = string.format("The video mod would hold %.0f MB of video: the game reads all of it on " ..
-            "every load (1.5 GB froze it 2-3.5 s). Sharing the mod and its video folders apart doesn't (players put " ..
-            "them in data/script/atmoplay/videos).", total / 1048576)
+        lines[#lines + 1] = "Large videos detected\nSharing as folders recommended"
     end
     if not lines[1] then return nil end
-    return table.concat(lines, "\n") .. "\nExport anyway?"
+    return table.concat(lines, "\n")
 end
 
 ---Writes a mod with its videos a piece at a time, nothing joined in memory
@@ -628,23 +624,18 @@ end
 ---@class MGEVideoSavePlan what Save leaves out of the video (Video.prepareSave)
 ---@field target string under data/mod
 ---@field dropped string[] videos the target holds: Save writes it without them
----@field unsaved string[] screens' videos with no folder, not in the target either: after the save, nowhere to play from
----@field outside boolean the screens show video (it plays from its folder here)
 
 ---What Save leaves out of the video
 ---@param target string under data/mod
 ---@return MGEVideoSavePlan
 function Video.prepareSave(target)
-    local plan = { target = target, dropped = {}, unsaved = {}, outside = Video.names()[1] ~= nil }
+    local plan = { target = target, dropped = {} }
     local held = {}
     for _, each in ipairs(Atmo.videos(target)) do
         if each.index and not held[each.name] then
             held[each.name] = true
             plan.dropped[#plan.dropped + 1] = each.name
         end
-    end
-    for _, name in ipairs(Video.names()) do
-        if not held[name] and not Video.folderInfo(name) then plan.unsaved[#plan.unsaved + 1] = name end
     end
     return plan
 end
@@ -656,12 +647,7 @@ end
 function Video.saveWarning(plan)
     local lines = {}
     if plan.dropped[1] then
-        lines[#lines + 1] = plan.target .. " holds the video " .. table.concat(plan.dropped, ", ") ..
-            ": Save writes the mod without it (World > Export > Video mod first keeps a copy with it)."
-    end
-    if plan.unsaved[1] then
-        lines[#lines + 1] = "No converted folder for the video " .. table.concat(plan.unsaved, ", ") ..
-            ": after saving it plays from nowhere (World > Export > Video mod from the file holding it keeps it)."
+        lines[#lines + 1] = "This file has videos: saving removes them"
     end
     return lines[1] and table.concat(lines, "\n") or nil
 end

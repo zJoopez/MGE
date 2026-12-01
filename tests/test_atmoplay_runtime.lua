@@ -760,7 +760,7 @@ run("video: on videos play from the load; the player's Video off loads nothing, 
     assert(ok, err)
 end)
 
-run("video: a screen whose video isn't in the mod plays from MGE's folder, and says so", function(game)
+run("video: a screen whose video isn't in the mod plays from a video folder, quietly", function(game)
     local Format = ATMOPLAY.Format
     local lines = { "env_obj 1", "    shape box", "    flag 8", "", Format.headerLine({ mode = Format.DRAW_MODE }) }
     for _, line in ipairs({ "env_obj a", "shape box", "pos 0 6 3", "sides 6.4 0.2 4.8", "video clip",
@@ -789,8 +789,12 @@ run("video: a screen whose video isn't in the mod plays from MGE's folder, and s
         local before = #game.said
         game.lm("tv.tbm")
         local said = table.concat(game.said, "\n", before + 1)
-        T.ok(said:find("mine not in the mod", 1, true) ~= nil, said)
-        T.ok(not said:find("clip", 1, true), "the one in the mod isn't named")
+        T.ok(not said:find("mine", 1, true) and not said:find("clip", 1, true), said)
+        local playing = {}
+        for _, player in ipairs(ATMOPLAY.Runtime.state.loaded.video.players) do
+            playing[#playing + 1] = player.name .. (player.source.folder and " (folder)" or "")
+        end
+        T.eq(table.concat(playing, " "), "clip mine (folder)", "both play: one from the mod, one from its folder")
         game.lm("plain.tbm")
     end)
     io.open, os.clock_real = realOpen, realClock

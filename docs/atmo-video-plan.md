@@ -49,9 +49,8 @@ ffmpeg. Drag a video onto the .cmd: asks name, colors (1 gray, 2-4 = 64 / 128 / 
 end "Convert another one? [y/n]" (`choice`, a new PowerShell each time).
 Defaults: 192 high, 15 fps, gray 8 levels; `-Color` uses 256 colors a texture (no dithering), PNG level 4.
 `-Sizes 3` (default): also half and quarter height, each 36+ high (widths in steps of 16 again), all from one
-decode. Writes the folder; `-Mod` also a `<mod>-video.tbm` with the block (and a screen plus a draw-only header
-if the mod has none), written a file at a time (it held the whole mod in memory, failing near 1 GB); the given
-mod is read whole, so over 256 MB is refused (give one without video). Estimates the size from three samples (every size) and asks before it starts.
+decode. Writes the folder (`-Mod`, packing a mod copy with the video, was dropped 2026-12-01: Export > Video mod
+does it). Estimates the size from three samples (every size) and asks before it starts.
 
 The smaller sizes add ~45% (a 720p 256-color test clip: half 35%, quarter 11% of the full size's bytes; small
 PNGs compress worse than their pixels suggest).
@@ -74,8 +73,7 @@ full color 640 MB, 256 colors 222, 64 colors 140. Bad Apple (3:39, 256x192 gray,
   release's `atmoplay/videos/`, MGE's `assets/videos` beside Atmo Play's own folder (a dev copy, or Atmo Play from
   mge.zip), else `mge/mge/assets/videos/` (mge.zip unzipped). MGE's copy: its assets, the repo's `videos/`,
   `atmoplay/videos/` (`Video.FOLDERS`). Paths under data/script (textures as they are, the ogg with
-  `data/script/`). One from a folder is named in chat at load: players the mod is shared with see a black screen
-  there.
+  `data/script/`). Quietly: every test of a project (Save writes no video) plays from folders.
 - **Playing:** real time from the mod's load, a player a video (`Video.newSet`), all together, one heard
   (`music play`; a block's ogg written to `atmoplay/video/<name>.ogg`). Player setting Video on / off
   (`video` in atmoplay.cfg): off loads nothing, screens black.
@@ -126,10 +124,8 @@ full color 640 MB, 256 colors 222, 64 colors 140. Bad Apple (3:39, 256x192 gray,
   load nothing. Same seen test, occluders rebuilt per undo step. The preview box is 0.06 thicker in front of
   MGE's own box and 0.01 narrower a side (`FRONT`, `INSET`: faces in one plane z-fought).
 - **Save writes no video** (user, 2026-12-01): the mod's lines only, so saves stay quick and versions small;
-  screens play from their folders here, and the first save that leaves video out says how to share (once a
-  session). Asked first (`Video.saveWarning`): a file that holds video, saved over (itself too: the user's old
-  video mods were tests), is written without it; a screen's video with no folder and not in the file has nowhere
-  to play from after the save. Atmo Play's "same mod" check compares everything outside the blocks and each
+  screens play from their folders here. One question (`Video.saveWarning`): a file that holds video (a renamed
+  export; old video mods aren't supported) is written without it. Atmo Play's "same mod" check compares everything outside the blocks and each
   block's header. A `/lm` of the same name doesn't read the file again: the probe reloads under another spelling
   (`mge_tests//`).
   Tried 2026-11-30 / 12-01 and dropped for this: Save packing new video into the mod (appended over frames, the
@@ -151,8 +147,11 @@ full color 640 MB, 256 colors 222, 64 colors 140. Bad Apple (3:39, 256x192 gray,
   deleted); 1.7 GB crashed the game when a Save held it whole. Likely hard limit 2 GB: Lua 5.1 on Windows seeks
   with 32-bit offsets (inferred); the game is 32-bit (large address aware). Mod and folders shared apart have no
   cap. Past `EXPORT_WARN` 500 MB the export asks first (`Video.exportQuestion`, with the videos left out): every
-  load reads the whole mod, and playing it writes each texture (1-3.5 MB/s for dust3's two at quarter / half);
-  big videos are better shared as folders.
+  load reads the whole mod, and playing it writes each texture; big videos are better shared as folders.
+  Writes while playing from a mod (dust3's two, 12.5 textures/s, PNG sizes measured): ~0.55 MB/s at quarter
+  (what the budget mostly loads), ~1.6 at half, ~4.6 at full (2 / 6 / 17 GB an hour). SSD wear isn't a concern:
+  a 600 TBW drive lasts ~12,000 hours of full-size playing even at 3x write amplification. Unmeasured: a hard
+  drive's write time in the write-ahead frame; Defender's CPU scanning each written file.
 - **Video folders** (`Video.FOLDERS`, first found wins): MGE's `assets/videos` (the converter writes there),
   the repo's / release's `videos/`, `atmoplay/videos/` (the players'). The picker, the export (sizing, packing,
   the converted-again check) and the preview all look in these, so a video someone shared plays, is picked

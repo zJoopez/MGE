@@ -332,28 +332,22 @@ T.test("video: the export over frames writes what the export at once does, a sli
 end)
 
 
-T.test("video: Save writes no video; it asks first when the file holds some, or a video would have nowhere to play", function()
+T.test("video: Save writes no video; it asks first when the file it writes holds some", function()
     with(function(objects, convert, files)
         withDisk(function(disk)
             convert("clip")
             Video.attach({ objects[1] }, "clip")
             local plan = Video.prepareSave("m.tbm")
-            T.ok(plan.outside and not plan.dropped[1] and not plan.unsaved[1], "plays from its folder: nothing to ask")
+            T.ok(not plan.dropped[1], "plays from its folder: nothing to ask")
             T.eq(Video.saveWarning(plan), nil)
             -- a file holding video, saved over (itself or another): written without it, asked first
             disk["data/mod/m.tbm"] = "env_obj 1\r\n" .. assert(Video.pack("clip"))
             plan = Video.prepareSave("m.tbm")
             T.eq(table.concat(plan.dropped, " "), "clip")
             local warning = Video.saveWarning(plan)
-            T.ok(warning and warning:find("m.tbm holds the video clip", 1, true) ~= nil, tostring(warning))
-            T.ok(not plan.unsaved[1], "named once")
-            -- a screen's video with no folder, not in the file saved over: nowhere to play from after the save
+            T.ok(warning and warning:find("This file has videos", 1, true) ~= nil, tostring(warning))
             files[DIR .. "clip/info.txt"] = nil
-            plan = Video.prepareSave("other.tbm")
-            T.eq(table.concat(plan.unsaved, " "), "clip")
-            T.ok(Video.saveWarning(plan):find("No converted folder for the video clip", 1, true) ~= nil)
-            Video.detach({ objects[1] })
-            T.ok(not Video.prepareSave("other.tbm").outside, "no screens: nothing said")
+            T.eq(Video.saveWarning(Video.prepareSave("other.tbm")), nil, "another file without video: nothing to ask")
         end)
     end)
 end)
@@ -406,7 +400,7 @@ T.test("video: a conversion's size comes from its info.txt, without opening its 
         local none, why = Video.check("clip")
         Video.MAX_PACK = before
         T.eq(none, nil)
-        T.ok(why:find("too big", 1, true) ~= nil, why)
+        T.ok(why:find("too large", 1, true) ~= nil, why)
     end)
 end)
 
@@ -584,7 +578,7 @@ T.test("video: too big for a mod isn't packed (it crashes the game)", function()
             Video.MAX_PACK = 100
             local block, why = Video.pack("big")
             T.eq(block, nil)
-            T.ok(why:find("too big", 1, true) ~= nil, why)
+            T.ok(why:find("too large", 1, true) ~= nil, why)
             Video.MAX_PACK = before
             Video.MAX_PACK = Video.check("clip") + 100 -- room for one of the two
             Video.attach({ objects[1] }, "clip")
@@ -592,7 +586,7 @@ T.test("video: too big for a mod isn't packed (it crashes the game)", function()
             local items, notes = Video.exportPlan({})
             T.eq(#items, 1)
             T.eq(items[1].name, "clip")
-            T.ok(notes[1]:find("too big", 1, true) ~= nil, notes[1])
+            T.ok(notes[1]:find("too large", 1, true) ~= nil, notes[1])
         end)
         Video.MAX_PACK = before
         assert(ok, err)
@@ -604,13 +598,12 @@ T.test("video: an export asks before leaving a video out or writing a mod that f
     local ok, err = pcall(function()
         T.eq(Video.exportQuestion({ { bytes = 10 } }, {}, true), nil, "small and complete: no question")
         local q = Video.exportQuestion({ { bytes = 10 } }, { "big is too big" }, false)
-        T.ok(q:find("Not every video fits", 1, true) and q:find("big is too big", 1, true) and
-            q:find("Export anyway?", 1, true), q)
+        T.ok(q:find("Not included:\nbig is too big", 1, true) ~= nil, q)
         Video.EXPORT_WARN = 5
         q = Video.exportQuestion({ { bytes = 4 }, { entry = { size = 3 } } }, {}, true)
-        T.ok(q and q:find("would hold", 1, true) ~= nil and q:find("atmoplay/videos", 1, true) ~= nil, tostring(q))
+        T.ok(q and q:find("Large videos", 1, true) ~= nil, tostring(q))
         q = Video.exportQuestion({ { bytes = 9 } }, { "big is too big" }, false)
-        T.ok(q:find("Not every video fits", 1, true) and q:find("would hold", 1, true), "both in one question")
+        T.ok(q:find("Not included", 1, true) and q:find("Large videos", 1, true), "both in one question")
     end)
     Video.EXPORT_WARN = warn
     assert(ok, err)

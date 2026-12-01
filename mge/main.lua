@@ -403,9 +403,6 @@ local function modText()
     return Atmo.bundledText(FileHandler.modText(parsed)), nil -- the mod with its atmo inside
 end
 
--- said once a session: a save leaves the screens' videos out (they play from their folders here)
-local toldExport = false
-
 ---Writes the mod to path, which becomes the source, then applies. No video goes in (versions stay small; World >
 ---Export > Video mod writes the copy with it)
 ---@param path string
@@ -424,10 +421,6 @@ local function writeMod(path, videoPlan)
             MGE.say("saved " .. path .. (count > 0 and (" (+" .. count .. " atmo objects)") or ""))
         end
         Atmo.markSaved()
-        if videoPlan and videoPlan.outside and not toldExport then
-            toldExport = true
-            MGE.say("the videos play from their folders here: World > Export > Video mod writes a copy with them to share")
-        end
         local warning = MGE.Main and MGE.Main.dynamicWarning()
         if warning then MGE.say("saved with " .. warning) end
         MGE.apply()

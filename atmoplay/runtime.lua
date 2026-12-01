@@ -257,15 +257,6 @@ local function openVideo(screens, mods)
     local set, errors = Video.newSet(screens, mods)
     for _, err in ipairs(errors) do say(err) end
     if set then
-        -- not in the mod: it plays here from a video folder, but players without that folder see a black screen
-        local fromFolder = {}
-        for _, player in ipairs(set.players) do
-            if player.source.folder then fromFolder[#fromFolder + 1] = player.name end
-        end
-        if fromFolder[1] then
-            say(table.concat(fromFolder, ", ") .. " not in the mod, played from a video folder: players without it " ..
-                "see a black screen (MGE: World > Export > Video mod puts it in)")
-        end
         set:play()
         Runtime.musicHint()
     end
