@@ -844,32 +844,25 @@ local function buildMap(el, player)
         local it = partAt(x, y)
         if not it then return end
         if PartList.picking() then return PartList.offerLink(player, it.name) end
-        local onPlayerTab = Main.activeTabs.players == "player"
-        PartList.select(player, it.name, get_keyboard_shift() ~= 0 and not onPlayerTab, it.kind)
-        if onPlayerTab then Main.setTab("parts") end -- from the Player tab: the Parts tab opens with it
+        PartList.select(player, it.name, get_keyboard_shift() ~= 0, it.kind)
     end, function(x, y)
         hovered = partAt(x, y)
     end)
     el.killAction = function() hovered = nil end
 end
 
----The player switch: on the Player tab it selects players (Shift adds), on the part tabs it picks whose parts
----the map selects
+---The part tabs' player switch: whose parts the map shows and selects
 ---@param holder UIElement
 ---@param count integer
----@param playerTab boolean
-local function buildPlayerSwitch(holder, count, playerTab)
+local function buildPlayerSwitch(holder, count)
     local items = {}
     for p = 0, count - 1 do
-        items[#items + 1] = { label = "P" .. p, onClick = function()
-            if playerTab then Main.selectPlayer(p, get_keyboard_shift() ~= 0) else PartList.showPlayer(p) end
-        end }
+        items[#items + 1] = { label = "P" .. p, onClick = function() PartList.showPlayer(p) end }
     end
     local buttons = Widgets.buttonRow(holder, 0, holder.size.h, items, Widgets.GAP, Widgets.TAB_TEXT_SCALE,
         Widgets.PANEL_STYLE)
     for p, btn in ipairs(buttons) do
-        local lit = playerTab and Main.selectedPlayers[p - 1] or (not playerTab and p - 1 == Main.selectedPlayer)
-        if lit then btn.bgColor = Widgets.ACTIVE_COLOR end
+        if p - 1 == Main.selectedPlayer then btn.bgColor = Widgets.ACTIVE_COLOR end
     end
 end
 
@@ -882,19 +875,30 @@ local function countsLine(section)
     return "Extra bodies " .. nb .. "/" .. BodyParts.MAX_EXTRA .. ", joints " .. nj .. "/" .. BodyParts.MAX_EXTRA
 end
 
----@return string
-local function playerSummary()
-    local list = Main.selectedPlayerList()
-    if #list == 0 then return "Click a player\n(Shift adds)" end
-    local lines = {}
-    for i, p in ipairs(list) do
-        if i > 4 then
-            lines[#lines + 1] = "+" .. (#list - 4) .. " more"
-            break
-        end
-        lines[#lines + 1] = "P" .. p .. ": " .. MGE.PlayerList.describeModel(p)
-    end
-    return table.concat(lines, "\n")
+---The Player tab's list: a row a player, its model beside it; a click selects it (Shift adds). The body map is
+---the part tabs' (it lit parts while the tab acts on whole players)
+---@param view UIElement
+---@param count integer
+local function buildPlayerRows(view, count)
+    local ids = {}
+    for p = 0, count - 1 do ids[#ids + 1] = p end
+    local FAINT_TEXT = { 1, 1, 1, 0.55 }
+    MGE.ScrollList.create(view, { x = 0, y = 0, w = view.size.w, h = view.size.h }, ids, function(row, p)
+        local gap = Widgets.GAP
+        local h = row.size.h - gap
+        local cell = Widgets.button(row, { x = gap, y = gap / 2, w = row.size.w - gap * 2, h = h }, "", function()
+            Main.selectPlayer(p, get_keyboard_shift() ~= 0)
+        end, Widgets.TEXT_SCALE_SMALL, Widgets.PANEL_STYLE)
+        if Main.selectedPlayers[p] then cell.bgColor = Widgets.ACTIVE_COLOR end
+        local pad = Widgets.px(6)
+        local nameW = (cell.size.w - pad * 3) * 0.3
+        cell:addChild({ pos = { pad, 0 }, size = { nameW, h } }):addAdaptedText("P" .. p, nil, nil, Widgets.FONT,
+            LEFTMID, Widgets.TEXT_SCALE_SMALL, nil, nil)
+        local model = cell:addChild({ pos = { pad * 2 + nameW, 0 }, size = { cell.size.w - nameW - pad * 3, h } })
+        model.uiColor = FAINT_TEXT
+        model:addAdaptedText(MGE.PlayerList.describeModel(p), nil, nil, Widgets.FONT, RIGHTMID,
+            Widgets.TEXT_SCALE_SMALL * 0.85, nil, nil)
+    end, nil, nil, true)
 end
 
 ---The list's buttons: the Player tab's act on players, the part tabs' on parts
@@ -1019,11 +1023,12 @@ function PartList.create(view)
     local count = Main.getPlayerCount() -- keeps Main.selectedPlayer in range
     local playerTab = Main.activeTabs.players == "player"
     buildActions(playerTab)
+    if playerTab then return buildPlayerRows(view, count) end
 
     local gap = Widgets.px(6)
     local top = 0
-    if count > 1 or playerTab then
-        buildPlayerSwitch(view:addChild({ pos = { 0, 0 }, size = { view.size.w, Widgets.LIST_ROW_H } }), count, playerTab)
+    if count > 1 then
+        buildPlayerSwitch(view:addChild({ pos = { 0, 0 }, size = { view.size.w, Widgets.LIST_ROW_H } }), count)
         top = Widgets.LIST_ROW_H + Widgets.GAP
     end
     local h = view.size.h - top
@@ -1031,11 +1036,6 @@ function PartList.create(view)
     local map = view:addChild({ pos = { 0, top }, size = { mapW, h }, interactive = true })
     buildMap(map, Main.selectedPlayer)
     local side = view:addChild({ pos = { mapW + gap, top }, size = { view.size.w - mapW - gap, h } })
-
-    if playerTab then
-        side:addAdaptedText(playerSummary(), nil, nil, Widgets.FONT, LEFT, Widgets.TEXT_SCALE_SMALL, nil, nil)
-        return
-    end
     -- part tabs: the shown fighter's extra limbs of the tab's kind as a list, the counts at the bottom
     local kind = PartList.mapKind()
     local section = ModData.parsed and BodyParts.section(ModData.parsed, Main.selectedPlayer) or nil

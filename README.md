@@ -59,13 +59,14 @@ The window has four lists, each with its own tabs. Rows are in collapsible group
 
 ### Players and their body parts (parts: experimental)
 
-The **Players** list shows a map of the default tori seen from behind (its left on the left; joints only on
-the Joints tab), whatever shape the mod gives the body, and the player buttons P0, P1... Its tab decides what
-everything acts on:
+The **Players** list's tab decides what everything acts on:
 
-- **Player tab:** whole players. P0, P1... select them (Shift adds), as do world clicks and Shift + drag; the
-  list's buttons add, duplicate, import, export and delete players. A click on the map opens the part's tab.
-- **Parts and Joints tabs:** single body parts and joints of the players' models.
+- **Player tab:** whole players. The list has a row a player with its model (default body, or how many parts
+  changed); a click selects it (Shift adds), as do world clicks and Shift + drag. The list's buttons add,
+  duplicate, import, export and delete players.
+- **Parts and Joints tabs:** single body parts and joints of the players' models, on a map of the default tori
+  seen from behind (its left on the left; joints only on the Joints tab), whatever shape the mod gives the body,
+  with the player buttons P0, P1... above it.
 
 On the part tabs:
 
