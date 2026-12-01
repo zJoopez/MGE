@@ -748,8 +748,6 @@ function MapConv.objects(boxes, anchor, options, report)
     local objects = {}
     for i, box in ipairs(boxes) do
         local pos, frame, sides = MapConv.toWorld(box, anchor, opts)
-        -- the game reads rot x y z as Rx(-x) Ry(-y) Rz(-z) (Transforms.orientationOf)
-        local ax, ay, az = Mat3.toEulerXYZ(frame)
         if report then
             if pos[3] + halfHeight(box) * opts.scale < 0 then report.belowGround = report.belowGround + 1 end
             if box.brushId:find("^disp") then
@@ -772,7 +770,7 @@ function MapConv.objects(boxes, anchor, options, report)
             props = {
                 shape = "box",
                 pos = formatNumbers(pos[1], pos[2], pos[3]),
-                rot = formatNumbers(-math.deg(ax), -math.deg(ay), -math.deg(az)),
+                rot = formatNumbers(unpack(Mat3.toRotLine(frame))),
                 sides = formatNumbers(sides[1], sides[2], sides[3]),
                 color = formatNumbers(color[1], color[2], color[3], color[4]),
                 flag = tostring(flag),

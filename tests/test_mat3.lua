@@ -44,3 +44,18 @@ T.test("toEulerXYZ gimbal lock", function()
     T.eq(z, 0, "z")
     nearMat(Mat3.mul(Mat3.rotX(x), Mat3.mul(Mat3.rotY(y), Mat3.rotZ(z))), m, 1e-6, "same rotation")
 end)
+
+T.test("mat3: rot lines as the game reads them, and back", function()
+    local r = { 30, -45, 60 }
+    nearMat(Mat3.fromRotLine(r), Mat3.mul(Mat3.rotX(math.rad(-30)), Mat3.mul(Mat3.rotY(math.rad(45)),
+        Mat3.rotZ(math.rad(-60)))), 1e-12, "rotX(-x) rotY(-y) rotZ(-z)")
+    T.nearList(Mat3.toRotLine(Mat3.fromRotLine(r)), r, 1e-9, "round trip")
+    nearMat(Mat3.fromRotLine({}), Mat3.IDENTITY, 0, "missing angles are 0")
+    local zero = Mat3.toRotLine(Mat3.IDENTITY)
+    T.eq(1 / zero[1], math.huge, "no -0 (x)")
+    T.eq(1 / zero[3], math.huge, "no -0 (z)")
+    -- a turn W on an orientation O: the line of W * O gives W * O back (the rotate commit)
+    local W = Mat3.fromEulerDegrees(10, 80, -35)
+    local O = Mat3.fromRotLine({ -120, 30, 170 })
+    nearMat(Mat3.fromRotLine(Mat3.toRotLine(Mat3.mul(W, O))), Mat3.mul(W, O), 1e-9, "turned")
+end)

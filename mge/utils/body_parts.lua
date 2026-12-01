@@ -524,18 +524,12 @@ end
 ---A rot line (degrees) as a matrix: rotX(-x) rotY(-y) rotZ(-z), like env_obj (measured for bodies)
 ---@param r number[]
 ---@return number[][]
-function BodyParts.rotMatrix(r)
-    local x, y, z = math.rad(r[1]), math.rad(r[2]), math.rad(r[3])
-    return Mat3.mul(Mat3.rotX(-x), Mat3.mul(Mat3.rotY(-y), Mat3.rotZ(-z)))
-end
+function BodyParts.rotMatrix(r) return Mat3.fromRotLine(r) end
 
 ---The rot line (degrees) of a matrix, BodyParts.rotMatrix's inverse
 ---@param m number[][]
 ---@return number[]
-function BodyParts.rotLine(m)
-    local x, y, z = Mat3.toEulerXYZ(m)
-    return { -math.deg(x), -math.deg(y), -math.deg(z) }
-end
+function BodyParts.rotLine(m) return Mat3.toRotLine(m) end
 
 local sub, cross, length = Mat3.vec.sub, Mat3.vec.cross, Mat3.vec.length
 

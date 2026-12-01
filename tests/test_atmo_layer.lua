@@ -292,7 +292,7 @@ T.test("atmo move, rotate and scale write what the objects' own would, without t
         T.eq(worldCalls, 0, "move " .. i .. ": the game untouched")
         T.eq(twin.props.pos, obj.props.pos, "move " .. i)
 
-        -- rotate around the pivot: rotBy's offsets from the matrix, like the gizmo's rotateByMatrix
+        -- rotate around the pivot by a matrix, like the gizmo's rotateByMatrix
         obj = object(1, { pos = props.pos, rot = props.rot, sides = props.sides })
         twin = atmoTwin(obj)
         local rotation = Mat3.mul(Mat3.mul(Mat3.rotX(0.3), Mat3.rotY(-0.7)), Mat3.rotZ(1.1))

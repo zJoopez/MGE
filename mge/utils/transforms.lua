@@ -7,7 +7,6 @@
 local Transforms = {}
 MGE.Transforms = Transforms
 
-local RotatingOld = dofile(MGE.scriptPath .. "utils/rotating.lua")
 local ModData = MGE.ModData
 local History = MGE.History
 local Joints = MGE.Joints
@@ -107,10 +106,17 @@ end
 local function getSelected() return ModData.getEditSelection() end
 
 ---@param obj FileParserEnvObj
+---@return number[] the rot line in degrees, 0 0 0 without one
+local function rotDegrees(obj)
+    local x, y, z = (obj.props.rot or ""):match("(%S+)%s+(%S+)%s+(%S+)")
+    return { tonumber(x) or 0, tonumber(y) or 0, tonumber(z) or 0 }
+end
+
+---@param obj FileParserEnvObj
 ---@return number[] the rot line in radians, 0 0 0 without one
 local function rotLine(obj)
-    local x, y, z = (obj.props.rot or ""):match("(%S+)%s+(%S+)%s+(%S+)")
-    return { math.rad(tonumber(x) or 0), math.rad(tonumber(y) or 0), math.rad(tonumber(z) or 0) }
+    local d = rotDegrees(obj)
+    return { math.rad(d[1]), math.rad(d[2]), math.rad(d[3]) }
 end
 
 ---Puts the object's live rotation back to its rot line (after the game tumbled it)
@@ -125,17 +131,14 @@ end
 ---@type table<string, number[][]>
 local orientationByRot, orientationCount = {}, 0
 
----Orientation from the rot line (degrees; none is 0 0 0), columns are the local axes in world space.
----The game reads rot x y z as Rx(-x) Ry(-y) Rz(-z) (matches get_obj_rot and rotating.lua)
+---Orientation from the rot line (Mat3.fromRotLine; none is 0 0 0), columns are the local axes in world space
 ---@param obj FileParserEnvObj
 ---@return number[][]
 local function orientationOf(obj)
     local line = obj.props.rot or ""
     local m = orientationByRot[line]
     if m then return m end
-    local r = rotLine(obj)
-    local x, y, z = r[1], r[2], r[3]
-    m = Mat3.mul(Mat3.rotX(-x), Mat3.mul(Mat3.rotY(-y), Mat3.rotZ(-z)))
+    m = Mat3.fromRotLine(rotDegrees(obj))
     if orientationCount >= 4096 then orientationByRot, orientationCount = {}, 0 end
     orientationByRot[line], orientationCount = m, orientationCount + 1
     return m
@@ -264,36 +267,27 @@ function Transforms.shownPosition(selectedObjects)
     return pivot
 end
 
----Rotates the objects around their pivot by offsets (radians, applied z, then y, then x)
+---Turns the objects around their pivot by a world rotation: new orientation W * O (Mat3.toRotLine)
 ---@param selectedObjects FileParserEnvObj[]
----@param offsets number[] x y z
+---@param W number[][]
 ---@param pivot number[]? when the caller has it (gizmo)
-local function rotBy(selectedObjects, offsets, pivot)
+local function rotBy(selectedObjects, W, pivot)
     pivot = pivot or { getSelectionPivot(selectedObjects) }
-
-    -- SetRotPos as a matrix, built once from the unit axes; new rot lines once per distinct old line
-    local turn = {}
-    for k = 1, 3 do
-        local e = { 0, 0, 0 }
-        e[k] = 1
-        turn[k] = RotatingOld.SetRotPos(e[1], e[2], e[3], 0, 0, 0, offsets[1], offsets[2], offsets[3])
-    end
-    local rotByLine = {}
+    local rotByLine = {} -- new rot lines once per distinct old line
 
     local inPlace = Transforms.inPlace
     for _, v in ipairs(selectedObjects) do
         local pos = positionOf(v)
         local dx, dy, dz = pos[1] - pivot[1], pos[2] - pivot[2], pos[3] - pivot[3]
         local outPos = inPlace and { pos[1], pos[2], pos[3] } or {
-            pivot[1] + turn[1][1] * dx + turn[2][1] * dy + turn[3][1] * dz,
-            pivot[2] + turn[1][2] * dx + turn[2][2] * dy + turn[3][2] * dz,
-            pivot[3] + turn[1][3] * dx + turn[2][3] * dy + turn[3][3] * dz,
+            pivot[1] + W[1][1] * dx + W[1][2] * dy + W[1][3] * dz,
+            pivot[2] + W[2][1] * dx + W[2][2] * dy + W[2][3] * dz,
+            pivot[3] + W[3][1] * dx + W[3][2] * dy + W[3][3] * dz,
         }
         local line = v.props.rot or ""
         local outRot = rotByLine[line]
         if not outRot then
-            local rot = rotLine(v)
-            outRot = RotatingOld.SetRotOffset(rot[1], rot[2], rot[3], offsets[1], offsets[2], offsets[3])
+            outRot = Mat3.toRotLine(Mat3.mul(W, orientationOf(v)))
             rotByLine[line] = outRot
         end
         if inWorld(v) then
@@ -306,10 +300,10 @@ local function rotBy(selectedObjects, offsets, pivot)
     end
     -- anchors turn around the pivot (not in place), axes turn without translation
     finishTransform(selectedObjects, not inPlace and function(x, y, z)
-        local p = RotatingOld.SetRotPos(x, y, z, pivot[1], pivot[2], pivot[3], offsets[1], offsets[2], offsets[3])
-        return p[1], p[2], p[3]
+        local p = Mat3.apply(W, { x - pivot[1], y - pivot[2], z - pivot[3] })
+        return pivot[1] + p[1], pivot[2] + p[2], pivot[3] + p[3]
     end or nil, function(x, y, z)
-        local a = RotatingOld.SetRotPos(x, y, z, 0, 0, 0, offsets[1], offsets[2], offsets[3])
+        local a = Mat3.apply(W, { x, y, z })
         return a[1], a[2], a[3]
     end)
     Transforms.onChanged()
@@ -476,7 +470,7 @@ end
 ---@return number[]
 local function rotationTo(frame, target)
     local wanted = Mat3.mul(Mat3.rotX(target[1]), Mat3.mul(Mat3.rotY(target[2]), Mat3.rotZ(target[3])))
-    return { Mat3.toEulerXYZ(Mat3.mul(wanted, Mat3.transpose(frame))) }
+    return Mat3.mul(wanted, Mat3.transpose(frame))
 end
 
 ---Plans a scale along the group's axes without changing anything (scaleBy applies it)
@@ -721,9 +715,8 @@ function Transforms.previewRotate(selectedObjects, rotation, pivot)
             local rel = Mat3.apply(rotation, { p[1] - pivot[1], p[2] - pivot[2], p[3] - pivot[3] })
             set_obj_pos(v.id - 1, pivot[1] + rel[1], pivot[2] + rel[2], pivot[3] + rel[3])
         end
-        -- orientation is Rx(-x) Ry(-y) Rz(-z), see orientationOf
-        local x, y, z = Mat3.toEulerXYZ(Mat3.mul(rotation, orientationOf(v)))
-        set_obj_rot(v.id - 1, -x, -y, -z)
+        local r = Mat3.toRotLine(Mat3.mul(rotation, orientationOf(v))) -- as rotBy writes it
+        set_obj_rot(v.id - 1, math.rad(r[1]), math.rad(r[2]), math.rad(r[3]))
     end
 end
 
@@ -732,7 +725,7 @@ end
 ---@param rotation number[][]
 ---@param pivot number[]? when the caller has it (gizmo)
 function Transforms.rotateByMatrix(selectedObjects, rotation, pivot)
-    rotBy(selectedObjects, { Mat3.toEulerXYZ(rotation) }, pivot) -- rotBy's offsets: rotX(x) rotY(y) rotZ(z)
+    rotBy(selectedObjects, rotation, pivot)
 end
 
 ---Live-only preview of a scale (gizmo drag), planned from baseSides (sizes at the grab). Restore

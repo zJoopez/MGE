@@ -1,7 +1,6 @@
 local ShapeGen = {}
 MGE.ShapeGen = ShapeGen
 
-local RotatingOld = dofile(MGE.scriptPath .. "utils/rotating.lua")
 local Mat3 = MGE.Mat3
 
 -- Shape generator (Generate tab): a chain of boxes along X bending up toward Z by Angle in total
@@ -102,10 +101,9 @@ local function planGenerate(amount, gap, angle, sides, center, options)
                 end
             end
         end
-        local offsets = { Mat3.toEulerXYZ(turn) }
         table.insert(pieces, {
             pos = pos,
-            rot = RotatingOld.SetRotOffset(0, 0, 0, offsets[1], offsets[2], offsets[3]),
+            rot = Mat3.toRotLine(turn),
             frame = turn,
             sides = s,
         })

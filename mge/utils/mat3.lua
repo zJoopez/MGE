@@ -68,8 +68,7 @@ function Mat3.fromEulerDegrees(x, y, z)
     return Mat3.mul(Mat3.rotX(math.rad(x)), Mat3.mul(Mat3.rotY(math.rad(y)), Mat3.rotZ(math.rad(z))))
 end
 
----Angles x, y, z (radians) with m = rotX(x) * rotY(y) * rotZ(z), the order MGE's rotate tool
----applies rotations in (RotatingOld.SetRotPos: z, then y, then x)
+---Angles x, y, z (radians) with m = rotX(x) * rotY(y) * rotZ(z): the Rot rows' order (z, then y, then x)
 ---@param m number[][]
 ---@return number x, number y, number z
 function Mat3.toEulerXYZ(m)
@@ -81,6 +80,23 @@ function Mat3.toEulerXYZ(m)
     end
     -- y = +-90 degrees: x and z turn around the same axis, put it all in x
     return atan2(m[3][2], m[2][2]), y, 0
+end
+
+---Orientation from a rot line (degrees; missing ones 0) as the game reads it: rotX(-x) rotY(-y) rotZ(-z).
+---Columns are the local axes in world space (Atmo Play keeps its own copy: Colliders.frameOf)
+---@param r (number?)[]
+---@return number[][]
+function Mat3.fromRotLine(r)
+    local x, y, z = math.rad(r[1] or 0), math.rad(r[2] or 0), math.rad(r[3] or 0)
+    return Mat3.mul(Mat3.rotX(-x), Mat3.mul(Mat3.rotY(-y), Mat3.rotZ(-z)))
+end
+
+---The rot line (degrees) of an orientation, fromRotLine's inverse. At y = +-90 the turn goes into x
+---@param m number[][]
+---@return number[]
+function Mat3.toRotLine(m)
+    local x, y, z = Mat3.toEulerXYZ(m)
+    return { -math.deg(x) + 0, -math.deg(y) + 0, -math.deg(z) + 0 } -- + 0: no -0
 end
 
 ---Rotation by t radians around the unit vector u (Rodrigues)
