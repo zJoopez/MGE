@@ -415,18 +415,14 @@ function BodyParts.vector(section, kind, name, key)
     return type(d) == "table" and { d[1], d[2], d[3] } or nil
 end
 
-local SHAPE_WORDS = { box = "box", cube = "box", sphere = "sphere", cylinder = "cylinder", capsule = "cylinder" }
-
 ---A body's shape as MGE writes it: "box", "sphere" or "cylinder" (the game also reads cube and capsule)
 ---@param section BodySection
 ---@param name string
 ---@return string?
 function BodyParts.shape(section, name)
     local part = BodyParts.part(section, "body", name)
-    local word = part and BodyParts.getProp(part, "shape")
-    word = word and word:match("^(%a+)")
     local d = BodyParts.DEFAULTS.body[name:lower()]
-    return SHAPE_WORDS[(word or ""):lower()] or (d and d.shape) or nil
+    return MGE.Shape.word(part and BodyParts.getProp(part, "shape")) or (d and d.shape) or nil
 end
 
 ---Whether a body's shape may change: a head that isn't a sphere crashes the game

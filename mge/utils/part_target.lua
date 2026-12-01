@@ -44,12 +44,12 @@ function PartTarget.scaleSides(shape, s, f)
     return MGE.Transforms.applySideFactors(s, f, shape == "sphere", shape == "cylinder")
 end
 
----A part's size along its own axes (Transforms.shapeExtents)
+---A part's size along its own axes (Shape.extents)
 ---@param shape string
 ---@param s number[]
 ---@return number[]
 function PartTarget.extents(shape, s)
-    return MGE.Transforms.shapeExtents(s, shape == "sphere", shape == "cylinder")
+    return MGE.Shape.extents(s, shape)
 end
 
 ---Sides that give the typed size along the part's own axes, solved like objects' Scale row

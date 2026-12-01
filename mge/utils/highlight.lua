@@ -117,7 +117,7 @@ local GROW = 0.01
 
 ---Selection highlight: a slightly larger translucent fill, then a bigger inverted shell as outline
 ---(2 draws). fillOnly: the fill alone, when full ones don't fit the frame's draws
----@param shape "box"|"sphere"|"pill"
+---@param shape "box"|"sphere"|"cylinder"
 ---@param x number
 ---@param y number
 ---@param z number
@@ -140,7 +140,7 @@ local function drawShapeHighlight(shape, x, y, z, sx, sy, sz, rot, color, fillOn
         if fillOnly then return end
         set_color(c[1], c[2], c[3], 1.0)
         draw_box_m(x, y, z, -(sx + 0.04), -(sy + 0.04), -(sz + 0.02), rot)
-    else -- pill
+    else -- cylinder (pill)
         draw_capsule_m(x, y, z, sy + 0.01, sx + 0.01, rot)
         if fillOnly then return end
         set_color(c[1], c[2], c[3], 1.0)
@@ -532,8 +532,7 @@ local function drawObjectHighlight(id, color, fillOnly)
     if x == nil then return end
     local sx, sy, sz = get_obj_sides(id)
     local shape = get_obj_shape(id)
-    local name = shape == SHAPE.SPHERE and "sphere" or shape == SHAPE.CAPSULE and "pill" or "box" -- as elsewhere
-    drawShapeHighlight(name, x, y, z, sx, sy, sz, getObjRotTB(id), color or Highlight.color, fillOnly)
+    drawShapeHighlight(MGE.Shape.nameOf(shape), x, y, z, sx, sy, sz, getObjRotTB(id), color or Highlight.color, fillOnly)
 end
 
 ---Full highlights (2 draws) when all fit in room, else fills alone (1 draw) on as many as fit
@@ -546,9 +545,6 @@ local function highlightPlan(count, room)
     if count * 2 <= room then return false, count end
     return true, math.min(count, room)
 end
-
--- BodyInfo.shape: sphere x radius, box sides, cylinder (pill) x radius y length; 1 is a box
-local BODY_SPHERE, BODY_CYLINDER = 0, 2
 
 ---One body part's highlight: a translucent fill and an outline, scaled by f around where `at` puts it
 ---@param player integer 0-based
@@ -564,11 +560,11 @@ local function drawBodyHighlight(player, id, c, f, at, sides)
     local s = sides and { x = sides[1], y = sides[2], z = sides[3] }
         or { x = b.sides.x * f, y = b.sides.y * f, z = b.sides.z * f }
     set_color(c[1], c[2], c[3], Highlight.fillAlpha)
-    if b.shape == BODY_SPHERE then
+    if b.shape == SHAPE.SPHERE then
         draw_sphere_m(p.x, p.y, p.z, s.x + 0.01, rot)
         set_color(c[1], c[2], c[3], 1.0)
         draw_sphere_m(p.x, p.y, p.z, -(s.x + 0.02), rot)
-    elseif b.shape == BODY_CYLINDER then
+    elseif b.shape == SHAPE.CAPSULE then
         draw_capsule_m(p.x, p.y, p.z, s.y + 0.01, s.x + 0.01, rot)
         set_color(c[1], c[2], c[3], 1.0)
         draw_capsule_m(p.x, p.y, p.z, -(s.y + 0.02), -(s.x + 0.02), rot)
@@ -718,11 +714,10 @@ add_hook("draw3d", MGE.hookname, function()
             local Players, PartTarget = MGE.Players, MGE.PartTarget
             local scale = PartTarget and PartTarget.scalePreview
             if scale then -- a scale drag: the parts (and twins) at their new size
-                local SHAPES = { [BODY_SPHERE] = "sphere", [BODY_CYLINDER] = "cylinder" }
                 for _, e in ipairs(scale.entries) do
                     if e.kind == "body" then
                         local b = get_body_info(e.player, e.id)
-                        local sides = PartTarget.scaleSides(SHAPES[b.shape] or "box",
+                        local sides = PartTarget.scaleSides(MGE.Shape.nameOf(b.shape),
                             { b.sides.x, b.sides.y, b.sides.z }, scale.factors)
                         drawBodyHighlight(e.player, e.id, Highlight.previewColor, 1, nil, sides)
                     end

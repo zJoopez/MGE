@@ -240,7 +240,7 @@ end)
 -- Atmo objects through the same transforms as objects (utils/transforms.lua: the rows and the gizmo): the
 -- same lines, and the game never touched for them, also with an object of the same id in the world.
 -- transforms.lua is loaded here with the world stubbed: one object in the world (its id 1), everything
--- else isn't. AtmoLayer.moveBy / rotateBy / scaleBy (what a gizmo drag's preview draws) write the same lines
+-- else isn't. A drag's preview is AtmoLayer.liveGhost, checked against these commits below
 if not MGE.Transforms then
     MGE.Joints = MGE.Joints or { idSet = function() return {} end, getLinked = function() return {} end }
     MGE.Camera = MGE.Camera or { followMoves = false }
@@ -268,11 +268,6 @@ local function atmoTwin(obj)
     return twin
 end
 
----A second copy for the preview path (AtmoLayer.*By)
-local function copyOf(twin)
-    return { kind = "atmo", id = twin.id, lines = {}, props = ModData.copy(twin.props) }
-end
-
 T.test("atmo objects are told apart from objects with the same id", function()
     local obj = object(1)
     local twin = atmoTwin(obj)
@@ -290,20 +285,16 @@ T.test("atmo move, rotate and scale write what the objects' own would, without t
         -- move
         local obj = object(1, { pos = props.pos, rot = props.rot, sides = props.sides })
         local twin = atmoTwin(obj)
-        local preview = copyOf(twin)
         world(1, { 2, 1, 0.5 })
         Transforms.moveBy({ obj }, { 1, -2, 0.25 })
         worldCalls = 0
         Transforms.moveBy({ twin }, { 1, -2, 0.25 })
         T.eq(worldCalls, 0, "move " .. i .. ": the game untouched")
-        AtmoLayer.moveBy({ preview }, { 1, -2, 0.25 })
         T.eq(twin.props.pos, obj.props.pos, "move " .. i)
-        T.eq(preview.props.pos, obj.props.pos, "move " .. i .. ": the preview")
 
         -- rotate around the pivot: rotBy's offsets from the matrix, like the gizmo's rotateByMatrix
         obj = object(1, { pos = props.pos, rot = props.rot, sides = props.sides })
         twin = atmoTwin(obj)
-        preview = copyOf(twin)
         local rotation = Mat3.mul(Mat3.mul(Mat3.rotX(0.3), Mat3.rotY(-0.7)), Mat3.rotZ(1.1))
         local pivot = { Transforms.getSelectionPivot({ obj }) }
         T.nearList({ Transforms.getSelectionPivot({ twin }) }, pivot, 1e-12, "rotate " .. i .. ": the same pivot")
@@ -311,30 +302,23 @@ T.test("atmo move, rotate and scale write what the objects' own would, without t
         worldCalls = 0
         Transforms.rotateByMatrix({ twin }, rotation)
         T.eq(worldCalls, 0, "rotate " .. i .. ": the game untouched")
-        AtmoLayer.rotateBy({ preview }, rotation, pivot)
         T.eq(twin.props.rot, obj.props.rot, "rotate " .. i .. ": rot line")
         T.eq(twin.props.pos, obj.props.pos, "rotate " .. i .. ": pos line")
-        T.eq(preview.props.rot, obj.props.rot, "rotate " .. i .. ": the preview")
 
         -- scale along the group frame (an object alone: its own axes)
         local s = {}
         for n in props.sides:gmatch("%S+") do s[#s + 1] = tonumber(n) end
         obj = object(1, { pos = props.pos, rot = props.rot, sides = props.sides })
         twin = atmoTwin(obj)
-        preview = copyOf(twin)
         world(1, s)
-        local frame = Transforms.groupFrame({ obj })
-        pivot = { Transforms.getSelectionPivot({ obj }) }
         T.nearList(Transforms.groupExtents({ twin }), Transforms.groupExtents({ obj }), 1e-9,
             "scale " .. i .. ": the Scale row's size from the sides line")
         Transforms.scaleBy({ obj }, { 2, 0.5, 1.5 })
         worldCalls = 0
         Transforms.scaleBy({ twin }, { 2, 0.5, 1.5 })
         T.eq(worldCalls, 0, "scale " .. i .. ": the game untouched")
-        AtmoLayer.scaleBy({ preview }, { 2, 0.5, 1.5 }, pivot, frame)
         T.eq(twin.props.sides, obj.props.sides, "scale " .. i .. ": sides line")
         T.eq(twin.props.pos, obj.props.pos, "scale " .. i .. ": pos line")
-        T.eq(preview.props.sides, obj.props.sides, "scale " .. i .. ": the preview")
     end
 end)
 
@@ -352,15 +336,10 @@ T.test("in place: Rotate and Scale keep every position, rot and sides as the gro
         Transforms.rotateByMatrix(group, rotation)
         Transforms.inPlace = true
         local list = pair()
-        local pivot = { Transforms.getSelectionPivot(list) }
-        local preview = { copyOf(list[1]), copyOf(list[2]) }
         Transforms.rotateByMatrix(list, rotation)
-        AtmoLayer.rotateBy(preview, rotation, pivot)
         for i = 1, 2 do
             T.eq(list[i].props.pos, pair()[i].props.pos, "rotate " .. i .. ": the position stays")
             T.eq(list[i].props.rot, group[i].props.rot, "rotate " .. i .. ": turned as in the group")
-            T.eq(preview[i].props.pos, list[i].props.pos, "rotate " .. i .. ": the preview's position too")
-            T.eq(preview[i].props.rot, list[i].props.rot, "rotate " .. i .. ": the preview's rot")
         end
 
         Transforms.inPlace = false
@@ -368,15 +347,10 @@ T.test("in place: Rotate and Scale keep every position, rot and sides as the gro
         Transforms.scaleBy(group, { 2, 0.5, 1.5 })
         Transforms.inPlace = true
         list = pair()
-        pivot = { Transforms.getSelectionPivot(list) }
-        local frame = Transforms.groupFrame(list)
-        preview = { copyOf(list[1]), copyOf(list[2]) }
         Transforms.scaleBy(list, { 2, 0.5, 1.5 })
-        AtmoLayer.scaleBy(preview, { 2, 0.5, 1.5 }, pivot, frame)
         for i = 1, 2 do
             T.eq(list[i].props.pos, pair()[i].props.pos, "scale " .. i .. ": the position stays")
             T.eq(list[i].props.sides, group[i].props.sides, "scale " .. i .. ": sized as in the group")
-            T.eq(preview[i].props.pos, list[i].props.pos, "scale " .. i .. ": the preview's position too")
         end
 
         -- a drag's ghost (AtmoLayer.liveGhost) stays where it is too
@@ -404,24 +378,8 @@ T.test("atmo spheres and pills scale like the objects' shapes", function()
     end
 end)
 
-T.test("a drag's preview leaves the atmo objects as they are", function()
-    local a = object(1, { pos = "1 1 1", rot = "0 0 0", sides = "1 1 1" })
-    a.kind = "atmo"
-    local b = object(2, { pos = "5 5 5" })
-    ModData.parsed = { env_obj = {}, env_obj_joint = {}, atmo = { a, b }, ignores = {}, trailer = {} }
-    a.selected = true
-    AtmoLayer.live = { move = { 0, 0, 2 } }
-    local copies = AtmoLayer.liveCopies()
-    T.eq(copies[a].props.pos, "1 1 3", "the copy moved")
-    T.eq(a.props.pos, "1 1 1", "the object didn't")
-    T.eq(copies[b], nil, "unselected ones aren't copied")
-    AtmoLayer.live = nil
-    T.eq(AtmoLayer.liveCopies(), nil, "no drag, no copies")
-    T.nearList(AtmoLayer.center({ a, b }), { 3, 3, 3 }, 1e-9, "center of the pos lines")
-end)
-
 -- the drag preview works on the ghost (AtmoLayer.liveGhost) instead of copying and rewriting every selected
--- object's lines (moveBy / rotateBy / scaleBy, what the final edit writes): it must end where they do
+-- object's lines (Transforms moveBy / rotateByMatrix / scaleBy, what the final edit writes): it must end where they do
 T.test("a drag's preview ghost matches the edit's lines", function()
     local function frameNear(a, b, eps, message)
         local fa, fb = {}, {}
@@ -445,19 +403,19 @@ T.test("a drag's preview ghost matches the edit's lines", function()
 
         local moved = AtmoLayer.liveGhost(g, { move = { 1, -2, 0.25 } })
         local copy = { kind = "atmo", id = i, lines = {}, props = ModData.copy(obj.props) }
-        AtmoLayer.moveBy({ copy }, { 1, -2, 0.25 })
+        Transforms.moveBy({ copy }, { 1, -2, 0.25 })
         T.nearList(moved.pos, AtmoLayer.ghost(copy).pos, 1e-4, case.shape .. " " .. i .. ": move pos")
 
         local turned = AtmoLayer.liveGhost(g, { rotation = rotation, pivot = pivot })
         copy = { kind = "atmo", id = i, lines = {}, props = ModData.copy(obj.props) }
-        AtmoLayer.rotateBy({ copy }, rotation, pivot)
+        Transforms.rotateByMatrix({ copy }, rotation, pivot)
         local want = AtmoLayer.ghost(copy)
         T.nearList(turned.pos, want.pos, 1e-3, case.shape .. " " .. i .. ": rotate pos")
         frameNear(turned.frame, want.frame, 1e-3, case.shape .. " " .. i .. ": rotate frame")
 
         local scaled = AtmoLayer.liveGhost(g, { scale = factors, pivot = pivot, frame = groupFrame })
         copy = { kind = "atmo", id = i, lines = {}, props = ModData.copy(obj.props) }
-        AtmoLayer.scaleBy({ copy }, factors, pivot, groupFrame)
+        Transforms.scaleBy({ copy }, factors, pivot, groupFrame)
         want = AtmoLayer.ghost(copy)
         T.nearList(scaled.pos, want.pos, 1e-3, case.shape .. " " .. i .. ": scale pos")
         T.nearList(scaled.sides, want.sides, 1e-3, case.shape .. " " .. i .. ": scale sides")

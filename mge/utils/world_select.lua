@@ -8,7 +8,6 @@
 require("toriui.uielement3d") -- Utils3D.MatrixToMatrixTB
 
 local ModData = MGE.ModData
-local SHAPE = MGE.SHAPE
 local HOOK_SET = MGE.hookname .. "_worldselect" -- MGE's own draw3d slot is highlight's
 
 ---@class WorldSelect
@@ -228,7 +227,7 @@ end
 WorldSelect.hitSphere, WorldSelect.hitBox, WorldSelect.hitCapsule = hitSphere, hitBox, hitCapsule
 
 ---@class WorldSelectShape a world object read once for many ray tests (box select)
----@field kind "sphere"|"pill"|"box"
+---@field kind "sphere"|"cylinder"|"box"
 ---@field center number[]
 ---@field axes number[][]? local axes in world space
 ---@field sx number see rayShape
@@ -239,30 +238,30 @@ WorldSelect.hitSphere, WorldSelect.hitBox, WorldSelect.hitCapsule = hitSphere, h
 ---@field obj FileParserEnvObj?
 ---@field part SelectedPart? (pickPartsBox)
 
----A ray-test shape (kind, axes and sides kept for the box select's touch test). Sphere: sx radius; pill: sx radius,
----sy straight length along axes[3]; box: full sides
----@param kind "sphere"|"pill"|"box"
+---A ray-test shape (kind, axes and sides kept for the box select's touch test). Sphere: sx radius; cylinder (pill):
+---sx radius, sy straight length along axes[3]; box: full sides
+---@param kind "sphere"|"cylinder"|"box"
 ---@param center number[]
 ---@param axes number[][]? local axes in world space (not needed for spheres)
 ---@param radius number? bounding sphere, default from the sides
 ---@return WorldSelectShape
 local function rayShape(kind, center, axes, sx, sy, sz, radius)
     local shape = { kind = kind, center = center, axes = axes, sx = sx, sy = sy, sz = sz }
+    shape.radius = radius or MGE.Shape.radius(sx, sy, sz, kind)
     if kind == "sphere" then
-        shape.radius, shape.hit = radius or sx, function(o, d) return hitSphere(o, d, center, sx) end
-    elseif kind == "pill" then
+        shape.hit = function(o, d) return hitSphere(o, d, center, sx) end
+    elseif kind == "cylinder" then
         local halfAxis = scale(axes[3], sy / 2)
         local a, b = sub(center, halfAxis), add(center, halfAxis)
-        shape.radius, shape.hit = radius or sy / 2 + sx, function(o, d) return hitCapsule(o, d, a, b, sx) end
+        shape.hit = function(o, d) return hitCapsule(o, d, a, b, sx) end
     else
         local half = { sx / 2, sy / 2, sz / 2 }
-        shape.radius, shape.hit = radius or length(half), function(o, d) return hitBox(o, d, center, axes, half) end
+        shape.hit = function(o, d) return hitBox(o, d, center, axes, half) end
     end
     return shape
 end
 
-local SHAPE_KIND = { [SHAPE.SPHERE] = "sphere", [SHAPE.CAPSULE] = "pill" }
-local GHOST_KIND = { sphere = "sphere", cylinder = "pill" }
+local nameOf = MGE.Shape.nameOf
 
 ---@param id integer 0-based object id
 ---@return WorldSelectShape?
@@ -270,7 +269,7 @@ local function objectShape(id)
     local x, y, z = get_obj_pos(id)
     if x == nil then return nil end
     local sx, sy, sz = get_obj_sides(id)
-    local kind = SHAPE_KIND[get_obj_shape(id)] or "box"
+    local kind = nameOf(get_obj_shape(id))
     return rayShape(kind, { x, y, z }, kind ~= "sphere" and getLocalAxes(id) or nil, sx, sy, sz)
 end
 
@@ -282,7 +281,7 @@ local function ghostShape(obj)
     if not g then return nil end
     local f, s = g.frame, g.sides
     local axes = MGE.Mat3.transpose(f)
-    local shape = rayShape(GHOST_KIND[g.shape] or "box", { g.pos[1], g.pos[2], g.pos[3] }, axes, s[1], s[2], s[3],
+    local shape = rayShape(g.shape, { g.pos[1], g.pos[2], g.pos[3] }, axes, s[1], s[2], s[3],
         g.radius)
     shape.obj = obj
     return shape
@@ -386,9 +385,6 @@ function WorldSelect.pickJoint(x, y, visibleOnly)
     return best
 end
 
--- BodyInfo.shape: sphere x radius, box full sides, cylinder (pill) x radius y length along z
-local BODY_SPHERE, BODY_CYLINDER = 0, 2
-
 ---A player's body part as a ray-test shape, where it stands now
 ---@param player integer 0-based
 ---@param id integer body part
@@ -396,7 +392,7 @@ local BODY_SPHERE, BODY_CYLINDER = 0, 2
 local function bodyShape(player, id)
     local b = get_body_info(player, id)
     local s, r = b.sides, b.rot
-    local kind = b.shape == BODY_SPHERE and "sphere" or b.shape == BODY_CYLINDER and "pill" or "box"
+    local kind = nameOf(b.shape) -- body shape ids are the objects'
     local axes = { { r.r0, r.r4, r.r8 }, { r.r1, r.r5, r.r9 }, { r.r2, r.r6, r.r10 } } -- columns: local axes
     return rayShape(kind, { b.pos.x, b.pos.y, b.pos.z }, axes, s.x, s.y, s.z)
 end
@@ -661,7 +657,7 @@ local function boxBounds(p, c, axes, hx, hy, hz)
 end
 
 ---Whether a shape's box (a sphere's or pill's around it) shows anywhere inside a screen box
----@param kind "sphere"|"pill"|"box"
+---@param kind "sphere"|"cylinder"|"box"
 ---@param axes number[][]? unit axes (not needed for spheres)
 ---@param sx number box x side; sphere and pill radius
 ---@param sy number box y side; pill straight length (along axes[3])
@@ -671,7 +667,7 @@ local function touchesBox(p, box, kind, center, axes, sx, sy, sz)
     local l, t, r, b
     if kind == "sphere" then
         l, t, r, b = boxBounds(p, center, WORLD_AXES, sx, sx, sx)
-    elseif kind == "pill" then
+    elseif kind == "cylinder" then
         l, t, r, b = boxBounds(p, center, axes, sx, sx, sy / 2 + sx)
     else
         l, t, r, b = boxBounds(p, center, axes, sx / 2, sy / 2, sz / 2)
@@ -692,7 +688,7 @@ function WorldSelect.pickBoxThrough(x1, y1, x2, y2)
         local x, y, z = get_obj_pos(id)
         if x then
             local sx, sy, sz = get_obj_sides(id)
-            local kind = SHAPE_KIND[get_obj_shape(id)] or "box"
+            local kind = nameOf(get_obj_shape(id))
             if touchesBox(p, box, kind, { x, y, z }, kind ~= "sphere" and getLocalAxes(id) or nil, sx, sy, sz) then
                 list[#list + 1] = obj
             end
@@ -703,7 +699,7 @@ function WorldSelect.pickBoxThrough(x1, y1, x2, y2)
         for _, obj in ipairs(ModData.parsed.atmo or {}) do
             local g = AtmoLayer.ghost(obj)
             local s = g and g.sides
-            if g and touchesBox(p, box, GHOST_KIND[g.shape] or "box", g.pos, transpose(g.frame), s[1], s[2], s[3]) then
+            if g and touchesBox(p, box, g.shape, g.pos, transpose(g.frame), s[1], s[2], s[3]) then
                 list[#list + 1] = obj
             end
         end

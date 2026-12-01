@@ -54,6 +54,7 @@
 ---@field ScrollList ScrollList ui/scroll_list.lua
 ---@field FLAGS table
 ---@field SHAPE table get_obj_shape values
+---@field Shape Shape shape names and size math, utils/shape.lua
 ---@field MAX_ENV_OBJECTS integer
 ---@field MAX_NONSTATIC_OBJECTS integer
 ---@field MAX_ENV_JOINTS integer env_obj_joint ids 1-24
@@ -139,6 +140,7 @@ MGE.Config.load()
 loadModule("utils/mat3.lua")
 loadModule("utils/file_handler.lua")
 loadModule("utils/mod_export.lua")
+loadModule("utils/shape.lua") -- after mod_export (MGE.SHAPE)
 loadModule("utils/history.lua")
 loadModule("utils/selection_history.lua")
 loadModule("utils/atmo_layer.lua") -- after history

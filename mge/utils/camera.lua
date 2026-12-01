@@ -3,7 +3,6 @@
 -- So while MGE controls the camera it owns it: places it every frame and does orbit (left drag) and zoom
 -- (wheel) itself. Control goes back when the window hides, the camera mode changes or MGE quits
 
-local SHAPE = MGE.SHAPE
 local HOOK_SET = MGE.hookname .. "_camera"
 local atan2 = math.atan2 or math.atan -- 5.1 has atan2
 
@@ -45,10 +44,7 @@ end
 ---@return number
 local function objectRadius(id)
     local sx, sy, sz = get_obj_sides(id)
-    local shape = get_obj_shape(id)
-    if shape == SHAPE.SPHERE then return sx end                 -- x radius
-    if shape == SHAPE.CAPSULE then return sy / 2 + sx end       -- half length + radius
-    return math.sqrt(sx * sx + sy * sy + sz * sz) / 2           -- box: half diagonal
+    return MGE.Shape.radius(sx, sy, sz, MGE.Shape.nameOf(get_obj_shape(id)))
 end
 
 ---Bounding sphere of the objects (each at most maxObjectRadius), centered on the selection pivot so

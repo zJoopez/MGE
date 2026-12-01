@@ -307,75 +307,8 @@ local function posOf(obj)
 end
 AtmoLayer.posOf = posOf
 
----Average of the pos lines (the gizmo's spot for atmo alone)
----@param list FileParserEnvObj[]
----@return number[]
-function AtmoLayer.center(list)
-    local c = { 0, 0, 0 }
-    for _, obj in ipairs(list) do
-        local p = posOf(obj)
-        for k = 1, 3 do c[k] = c[k] + p[k] / #list end
-    end
-    return c
-end
-
----Moves atmo objects' pos lines. The caller commits
----@param list FileParserEnvObj[]
----@param offset number[]
----@param props table<FileParserEnvObj, table>? write into these copies instead (preview)
-function AtmoLayer.moveBy(list, offset, props)
-    for _, obj in ipairs(list) do
-        local target = props and props[obj] or obj
-        local p = numbers(target.props.pos)
-        MGE.Transforms.writeVector(target, "pos", { (p[1] or 0) + offset[1], (p[2] or 0) + offset[2], (p[3] or 0) + offset[3] })
-    end
-end
-
-local RotatingOld = dofile(MGE.scriptPath .. "utils/rotating.lua")
-
----Rotates atmo objects around pivot with the objects' rotate math (Transforms.rotBy), so they match.
----The caller commits
----@param list FileParserEnvObj[]
----@param rotation number[][]
----@param pivot number[]
----@param props table<FileParserEnvObj, table>? see moveBy
-function AtmoLayer.rotateBy(list, rotation, pivot, props)
-    local ox, oy, oz = Mat3.toEulerXYZ(rotation) -- rotBy's offsets: rotX(x) rotY(y) rotZ(z)
-    for _, obj in ipairs(list) do
-        local target = props and props[obj] or obj
-        local pos, rot = numbers(target.props.pos), numbers(target.props.rot)
-        local r = math.rad
-        local outRot = RotatingOld.SetRotOffset(r(rot[1] or 0), r(rot[2] or 0), r(rot[3] or 0), ox, oy, oz)
-        MGE.Transforms.writeVector(target, "rot", outRot)
-        if not MGE.Transforms.inPlace then
-            local outPos = RotatingOld.SetRotPos(pos[1] or 0, pos[2] or 0, pos[3] or 0, pivot[1], pivot[2], pivot[3], ox, oy, oz)
-            MGE.Transforms.writeVector(target, "pos", outPos)
-        end
-    end
-end
-
----Scales atmo objects along frame's axes around pivot, like the objects' gizmo Scale. The caller commits
----@param list FileParserEnvObj[]
----@param factors number[]
----@param pivot number[]
----@param frame number[][] group frame, columns are its axes
----@param props table<FileParserEnvObj, table>? see moveBy
-function AtmoLayer.scaleBy(list, factors, pivot, frame, props)
-    local T = MGE.Transforms
-    local map = Mat3.mul(Mat3.mul(frame, { { factors[1], 0, 0 }, { 0, factors[2], 0 }, { 0, 0, factors[3] } }), Mat3.transpose(frame))
-    for _, obj in ipairs(list) do
-        local target = props and props[obj] or obj
-        local p = numbers(target.props.pos)
-        local rel = Mat3.apply(map, { (p[1] or 0) - pivot[1], (p[2] or 0) - pivot[2], (p[3] or 0) - pivot[3] })
-        local s = numbers(target.props.sides)
-        local sides = T.scaleSidesFor(target, { s[1] or 1, s[2] or 1, s[3] or 1 }, frame, factors, shapeOf(target))
-        if not T.inPlace then T.writeVector(target, "pos", { pivot[1] + rel[1], pivot[2] + rel[2], pivot[3] + rel[3] }) end
-        T.writeVector(target, "sides", sides)
-    end
-end
-
----A selected ghost as the drag in progress (AtmoLayer.live) leaves it: the moveBy / rotateBy / scaleBy
----math done on the cached ghost, not on copied lines (which stuttered with thousands selected)
+---A selected ghost as the drag in progress (AtmoLayer.live) leaves it: the commit's math (Transforms moveBy /
+---rotateByMatrix / scaleBy) done on the cached ghost, not on copied lines (which stuttered with thousands selected)
 ---@param g AtmoGhost
 ---@param live table AtmoLayer.live (moves: an offset per object, instead of move)
 ---@param obj FileParserEnvObj? for live.moves
@@ -429,25 +362,6 @@ function AtmoLayer.liveGhost(g, live, obj)
         radius = ghostRadius(g.shape, sides)
     end
     return { shape = g.shape, pos = { x, y, z }, frame = frame, sides = sides, radius = radius }
-end
-
----The selected atmo objects as the drag in progress would leave them (copies), nil without a drag
----@return table<FileParserEnvObj, FileParserEnvObj>? copies by object
-function AtmoLayer.liveCopies()
-    local live = AtmoLayer.live
-    if not live then return nil end
-    local list, copies = {}, {}
-    for _, obj in ipairs(ModData.getSelectedAtmo()) do
-        list[#list + 1] = obj
-        copies[obj] = { kind = obj.kind, id = obj.id, props = ModData.copy(obj.props), selected = true }
-    end
-    if live.move then AtmoLayer.moveBy(list, live.move, copies) end
-    for obj, offset in pairs(live.moves or {}) do
-        if copies[obj] then AtmoLayer.moveBy({ obj }, offset, copies) end
-    end
-    if live.rotation then AtmoLayer.rotateBy(list, live.rotation, live.pivot, copies) end
-    if live.scale then AtmoLayer.scaleBy(list, live.scale, live.pivot, live.frame, copies) end
-    return copies
 end
 
 ---@type table<integer, number[]>? colors before see-through, by 0-based game id

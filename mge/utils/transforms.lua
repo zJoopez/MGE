@@ -14,6 +14,7 @@ local Joints = MGE.Joints
 local Mat3 = MGE.Mat3
 local FileHandler = MGE.FileHandler
 local SHAPE = MGE.SHAPE
+local Shape = MGE.Shape
 local POS_ORIGIN = MGE.POS_ORIGIN
 
 -- defined further down, used by functions above them
@@ -85,8 +86,7 @@ end
 ---@return integer
 local function shapeIdOf(obj)
     if obj.kind == "atmo" then
-        local name = MGE.AtmoLayer.shapeOf(obj)
-        return name == "sphere" and SHAPE.SPHERE or name == "cylinder" and SHAPE.CAPSULE or SHAPE.BOX
+        return Shape.ID[MGE.AtmoLayer.shapeOf(obj)] or SHAPE.BOX
     end
     return get_obj_shape(obj.id - 1)
 end
@@ -408,14 +408,8 @@ Transforms.applySideFactors = applySideFactors
 ---@return number[]
 scaleSidesAlong = function(axes, sides, frame, scale, shapeName, obj)
     local f = sideFactors(axes, frame, scale)
-    local sphere, capsule
-    if shapeName then
-        sphere, capsule = shapeName == "sphere", shapeName == "cylinder"
-    else
-        local shape = obj and shapeIdOf(obj)
-        sphere, capsule = shape == SHAPE.SPHERE, shape == SHAPE.CAPSULE
-    end
-    return applySideFactors(sides, f, sphere, capsule)
+    local name = shapeName or obj and Shape.nameOf(shapeIdOf(obj))
+    return applySideFactors(sides, f, name == "sphere", name == "cylinder")
 end
 
 ---@param a number[][]
@@ -577,11 +571,10 @@ local function groupBounds(selectedObjects, axes, scale)
             sx, sy, sz = p.sides[1], p.sides[2], p.sides[3]
         end
         if x then
-            local shape = shapeIdOf(v)
+            local name = Shape.nameOf(shapeIdOf(v))
             local localAxes = getLocalAxes(v)
-            local sphere, capsule = shape == SHAPE.SPHERE, shape == SHAPE.CAPSULE
             for i, a in ipairs(axes) do
-                local half = Transforms.halfAlong(sx, sy, sz, sphere, capsule, localAxes, a)
+                local half = Shape.halfAlong(sx, sy, sz, name, localAxes, a)
                 local c = x * a[1] + y * a[2] + z * a[3]
                 min[i] = math.min(min[i], c - half)
                 max[i] = math.max(max[i], c + half)
@@ -600,40 +593,6 @@ local function groupExtents(selectedObjects, scale)
     local extents = {}
     for i = 1, 3 do extents[i] = max[i] > min[i] and max[i] - min[i] or 0 end
     return extents
-end
-
----Half a turned shape's size along a unit direction (sphere x radius, pill x radius y length along local
----z, box full sides)
----@param sx number
----@param sy number
----@param sz number
----@param sphere boolean
----@param capsule boolean
----@param localAxes number[][] local x, y, z in world space
----@param dir number[]
----@return number
-function Transforms.halfAlong(sx, sy, sz, sphere, capsule, localAxes, dir)
-    local d1, d2, d3 = dir[1], dir[2], dir[3]
-    local l3 = localAxes[3]
-    local along3 = math.abs(l3[1] * d1 + l3[2] * d2 + l3[3] * d3)
-    if sphere then return math.abs(sx) end
-    if capsule then return math.abs(sx) + along3 * math.abs(sy) / 2 end
-    local l1, l2 = localAxes[1], localAxes[2]
-    local along1 = math.abs(l1[1] * d1 + l1[2] * d2 + l1[3] * d3)
-    local along2 = math.abs(l2[1] * d1 + l2[2] * d2 + l2[3] * d3)
-    return (along1 * math.abs(sx) + along2 * math.abs(sy) + along3 * math.abs(sz)) / 2
-end
-
----A shape's size along its own axes: box sides, sphere 2r, pill 2r 2r and length + 2r (along local z)
----@param sides number[]
----@param sphere boolean
----@param capsule boolean
----@return number[]
-function Transforms.shapeExtents(sides, sphere, capsule)
-    local x, y, z = math.abs(sides[1]), math.abs(sides[2]), math.abs(sides[3])
-    if sphere then return { 2 * x, 2 * x, 2 * x } end
-    if capsule then return { 2 * x, 2 * x, y + 2 * x } end
-    return { x, y, z }
 end
 
 ---Scale factors that bring a size to the typed values. Size doesn't follow the factor 1:1 (pill caps,
@@ -838,9 +797,7 @@ end
 function Transforms.surfaceDistance(obj, d)
     local axes, l = getLocalAxes(obj), {}
     for i = 1, 3 do l[i] = axes[i][1] * d[1] + axes[i][2] * d[2] + axes[i][3] * d[3] end
-    local shape = shapeIdOf(obj)
-    local name = shape == SHAPE.SPHERE and "sphere" or shape == SHAPE.CAPSULE and "cylinder" or "box"
-    return MGE.Contact.exitDistance(name, { sidesOf(obj) }, l)
+    return MGE.Contact.exitDistance(Shape.nameOf(shapeIdOf(obj)), { sidesOf(obj) }, l)
 end
 
 ---A snap box around the objects, with the real shape when it is one object

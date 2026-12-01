@@ -692,15 +692,15 @@ end
 ---@return { min: number[], max: number[] }
 function Players.bounds(player)
     local lo, hi = { math.huge, math.huge, math.huge }, { -math.huge, -math.huge, -math.huge }
-    local halfAlong, SHAPE = MGE.Transforms.halfAlong, MGE.SHAPE -- body shape ids are the objects'
+    local Shape = MGE.Shape
     for _, part in ipairs(Players.parts(player, "body")) do
         local b = get_body_info(player, part.id)
         local s = b.sides
         local axes = Mat3.transpose(bodyRot(b)) -- rows: local axes in the world
-        local sphere, capsule = b.shape == SHAPE.SPHERE, b.shape == SHAPE.CAPSULE
+        local name = Shape.nameOf(b.shape)
         local p = { b.pos.x, b.pos.y, b.pos.z }
         for k = 1, 3 do
-            local half = halfAlong(s.x, s.y, s.z, sphere, capsule, axes, Mat3.IDENTITY[k])
+            local half = Shape.halfAlong(s.x, s.y, s.z, name, axes, Mat3.IDENTITY[k])
             lo[k], hi[k] = math.min(lo[k], p[k] - half), math.max(hi[k], p[k] + half)
         end
     end

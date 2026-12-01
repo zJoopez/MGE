@@ -22,6 +22,7 @@ local FILES = {
     "test_mat3.lua",
     "test_align.lua",
     "test_camera.lua",
+    "test_shape.lua",
     "test_scroll_list.lua",
     "test_mapconv.lua",
     "test_bsp.lua",
@@ -113,7 +114,7 @@ dofile(testDir .. "../tools/atmoplay/builder.lua")
 ATMOPLAY_LOADING = nil
 MGE.AtmoPlay = ATMOPLAY
 
-local modules = { "utils/mat3.lua", "utils/file_handler.lua", "utils/mod_export.lua",
+local modules = { "utils/mat3.lua", "utils/file_handler.lua", "utils/mod_export.lua", "utils/shape.lua",
     "utils/contact.lua", "utils/history.lua", "utils/atmo_layer.lua", "utils/atmo.lua", "utils/playable.lua", "utils/video.lua", "utils/body_parts.lua" }
 for _, module in ipairs(dofile(MGE.scriptPath .. "mapconv/modules.lua")) do modules[#modules + 1] = module end
 for _, module in ipairs({ "ui/scroll_list.lua", "utils/shape_gen.lua", "utils/config.lua" }) do modules[#modules + 1] = module end

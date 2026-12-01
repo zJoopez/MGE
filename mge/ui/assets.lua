@@ -6,7 +6,6 @@ local History = MGE.History
 local Joints = MGE.Joints
 local ScrollList = MGE.ScrollList
 local FileHandler = MGE.FileHandler
-local SHAPE = MGE.SHAPE
 
 local selectedAssetName = nil -- last picked asset's name, the next export's default
 ---@type table<string, string> last imported path per kind (relative to its folder), selected when Import opens
@@ -63,16 +62,8 @@ local function getObjHalfHeight(obj)
     local sx, sy, sz = get_obj_sides(id)
     local shape = get_obj_shape(id)
     if sx == nil or shape == nil then return nil end
-    -- third row: the local axes' world z
-    local rot = MGE.Transforms.orientationOf(obj)
-    local zx, zy, zz = math.abs(rot[3][1]), math.abs(rot[3][2]), math.abs(rot[3][3])
-
-    if shape == SHAPE.SPHERE then
-        return sx -- x is radius
-    elseif shape == SHAPE.CAPSULE then
-        return zz * sy / 2 + sx -- x radius, y straight length along local z
-    end
-    return (zx * sx + zy * sy + zz * sz) / 2 -- box: projected half extents
+    local axes = MGE.Mat3.transpose(MGE.Transforms.orientationOf(obj)) -- rows: local axes in the world
+    return MGE.Shape.halfAlong(sx, sy, sz, MGE.Shape.nameOf(shape), axes, { 0, 0, 1 })
 end
 
 local function saveSelectedToAsset()
@@ -160,17 +151,10 @@ local function propsBounds(objects)
         if pos then
             any = true
             local s = readVector(obj.props.sides) or { 0.5, 0.5, 0.5 }
-            local shape = (obj.props.shape or "box"):lower()
-            local rot = MGE.Transforms.orientationOf(obj) -- rot[k][j]: world k of local axis j
+            local shape = MGE.Shape.word(obj.props.shape) or "box"
+            local axes = MGE.Mat3.transpose(MGE.Transforms.orientationOf(obj)) -- rows: local axes in the world
             for k = 1, 3 do
-                local extent
-                if shape == "sphere" then
-                    extent = s[1]
-                elseif shape == "cylinder" then -- x radius, y length along local z
-                    extent = math.abs(rot[k][3]) * s[2] / 2 + s[1]
-                else
-                    extent = (math.abs(rot[k][1]) * s[1] + math.abs(rot[k][2]) * s[2] + math.abs(rot[k][3]) * s[3]) / 2
-                end
+                local extent = MGE.Shape.halfAlong(s[1], s[2], s[3], shape, axes, MGE.Mat3.IDENTITY[k])
                 min[k] = math.min(min[k], pos[k] - extent)
                 max[k] = math.max(max[k], pos[k] + extent)
             end
