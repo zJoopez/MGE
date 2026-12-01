@@ -71,10 +71,7 @@ end
 ---Rotation of a body part, rows like the game's matrix (r0 r1 r2 is the first row)
 ---@param b BodyInfo
 ---@return number[][]
-local function bodyRot(b)
-    local r = b.rot
-    return { { r.r0, r.r1, r.r2 }, { r.r4, r.r5, r.r6 }, { r.r8, r.r9, r.r10 } }
-end
+local function bodyRot(b) return Mat3.fromTB(b.rot) end
 
 ---@class PlayerPart
 ---@field id integer the game's body / joint index

@@ -361,12 +361,9 @@ local function clear(s)
     for _, prop in ipairs(s.props) do
         prop.pos, prop.rot, prop.entry = prop.home.pos, prop.home.rot, nil
         prop.flight, prop.flying = nil, nil
-        prop.dormant = nil -- a waiting thrust prop is dormant until reached
-        if prop.active then
+        if prop.active then -- else it waits (not flying) until reached
             prop.flight, prop.flying = Flight.start(nil, 0), true
             s.flying[#s.flying + 1] = prop
-        elseif prop.thrust then
-            prop.dormant = true
         end
         gridPlace(s, prop)
     end
@@ -546,7 +543,6 @@ local function fly(s, frame)
             wake = function(prop, at)
                 prop.pos = { prop.pos[1], prop.pos[2], prop.pos[3] } -- its own table: steps move it in place
                 prop.flight = Flight.start(nil, at)
-                prop.dormant = nil
                 prop.flying = true
                 local stepping = s.stepping
                 stepping[#stepping + 1] = prop
@@ -679,7 +675,7 @@ function Dynamics.rebuild(s, frame)
             local prop, e = ev.prop, ev.entry
             prop.pos, prop.rot = ev.pos, ev.rot
             if ev.kind == "take" then
-                e.prop, prop.entry, prop.dormant = prop, e, nil
+                e.prop, prop.entry = prop, e
                 e.seen = { pos = ev.pos, rot = ev.rot }
                 prop.flight = nil
             else
@@ -830,7 +826,6 @@ local function take(s, e, prop, frame)
     local vel, ang = fl and copy3(fl.vel) or nil, fl and copy3(fl.ang) or nil
     placeAt(e, prop.pos, prop.rot, vel, ang)
     prop.flight = nil
-    prop.dormant = nil
     e.prop, prop.entry = prop, e
     e.speed, e.spin, e.vel, e.angVel = vel and length(vel[1], vel[2], vel[3]) or 0,
         ang and length(ang[1], ang[2], ang[3]) or 0, vel, ang
@@ -1058,7 +1053,7 @@ function Dynamics.step(s, frame, tag)
     -- carried thrust props pushed as the game's thrust pushes, with the pushes of frames not drawn since (e.pushedTo)
     for _, e in ipairs(s.entries) do
         local prop = e.prop
-        if prop and prop.thrust and not prop.dormant then
+        if prop and prop.thrust then
             local every = prop.thrust.every
             local from = e.pushedTo or (frame - 1)
             local count = math.floor(frame / every) - math.floor(from / every)
@@ -1172,7 +1167,7 @@ function Dynamics.observe(s, frame)
                 or "no free prop of its group within " .. Dynamics.MATCH_FAR))
         end
         if best then
-            e.prop, best.entry, best.dormant = best, e, nil
+            e.prop, best.entry = best, e
             best.pos, best.rot = pos, copyTB(get_obj_rot(id))
             best.flight = nil
             seeMoving(e, best, id, frame)

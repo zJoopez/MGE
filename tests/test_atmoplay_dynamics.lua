@@ -1747,17 +1747,17 @@ env_obj rocket
     for f = 1, 10 do Dynamics.draw(s, { replay_mode = 0, match_frame = f }) end
     T.eq(rocket.flight, nil, "not flying")
     T.eq(rocket.pos, rocket.home.pos, "still where the atmo has it")
-    T.ok(rocket.dormant, "waiting")
+    T.ok(rocket.entry == nil, "waiting: not carried either")
     -- a player walks up to it: taken, active from now; the players leave: let go, it flies on with its thrust
     world.players = { { 6, 0, 1 }, { 120, 120, 1 } }
     Dynamics.draw(s, { replay_mode = 0, match_frame = 11 })
-    T.ok(rocket.entry ~= nil and not rocket.dormant, "taken: active")
+    T.ok(rocket.entry ~= nil, "taken: active")
     world.players = { { 100, 100, 1 }, { 120, 120, 1 } }
     for f = 12, 20 do Dynamics.draw(s, { replay_mode = 0, match_frame = f }) end
     T.ok(rocket.entry == nil and rocket.flight ~= nil, "let go: flying (thrust props never rest)")
     -- a rewind to before the take: waiting again; on past it: active again (the take event)
     Dynamics.rebuild(s, 5)
-    T.ok(rocket.dormant and rocket.flight == nil, "rewound before the take: waiting")
+    T.ok(rocket.entry == nil and rocket.flight == nil, "rewound before the take: waiting")
 end)
 
 ---Two thrust props far apart, the players at one; the far one may pause (`active`: it's marked Active too)

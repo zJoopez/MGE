@@ -541,10 +541,7 @@ function BodyParts.rotLine(m)
     return { -math.deg(x), -math.deg(y), -math.deg(z) }
 end
 
-local function sub(a, b) return { a[1] - b[1], a[2] - b[2], a[3] - b[3] } end
-local function dot(a, b) return a[1] * b[1] + a[2] * b[2] + a[3] * b[3] end
-local function cross(a, b) return { a[2] * b[3] - a[3] * b[2], a[3] * b[1] - a[1] * b[3], a[1] * b[2] - a[2] * b[1] } end
-local function length(a) return math.sqrt(dot(a, a)) end
+local sub, cross, length = Mat3.vec.sub, Mat3.vec.cross, Mat3.vec.length
 
 ---Orthonormal axes (as rows) from three points; nil when they're (nearly) on a line
 local function axesOf(a, b, c)

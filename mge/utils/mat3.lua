@@ -98,6 +98,13 @@ function Mat3.rotationAbout(u, t)
     }
 end
 
+---Rows from a MatrixTB (get_body_info's rot)
+---@param r table r0..r10
+---@return number[][]
+function Mat3.fromTB(r)
+    return { { r.r0, r.r1, r.r2 }, { r.r4, r.r5, r.r6 }, { r.r8, r.r9, r.r10 } }
+end
+
 -- 3-vector helpers (number[3], new tables)
 local V = {}
 function V.sub(a, b) return { a[1] - b[1], a[2] - b[2], a[3] - b[3] } end

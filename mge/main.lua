@@ -415,22 +415,18 @@ end
 ---Writes the mod to path, which becomes the source, then applies. No video goes in (versions stay small; World >
 ---Export > Video mod writes the copy with it)
 ---@param path string
----@param videoPlan MGEVideoSavePlan? MGE.Video.prepareSave's for path
-local function writeMod(path, videoPlan)
+local function writeMod(path)
     local text, plan = modText()
-    local function finish()
-        MGE.setSource(path)
-        MGE.saveName = nil
-        MGE.savedPlayable = plan ~= nil
-        MGE.say("saved")
-        Atmo.markSaved()
-        MGE.apply()
-    end
     if not writeText(path, text) then
         MGE.say("couldn't save " .. path)
         return
     end
-    finish()
+    MGE.setSource(path)
+    MGE.saveName = nil
+    MGE.savedPlayable = plan ~= nil
+    MGE.say("saved")
+    Atmo.markSaved()
+    MGE.apply()
 end
 
 ---World > Export > Video mod: the mod with its screens' videos packed in, one file to share (written fresh: only the
@@ -561,7 +557,7 @@ function MGE.save()
     -- what Save leaves out of the video (it writes none): asked first
     local videoPlan = MGE.Video.prepareSave(target)
     local video = MGE.Video.saveWarning(videoPlan)
-    local function write() writeMod(target, videoPlan) end
+    local function write() writeMod(target) end
     if wouldReplace(target) then
         local _, name = splitModPath(target)
         local _, sourceName = splitModPath(MGE.sourcePath)
