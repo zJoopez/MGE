@@ -2,6 +2,11 @@
 -- rot lines and mirror twins, and the edit rule (joints move only between moved bodies)
 local T = ...
 local BodyParts, Mat3, FileHandler = MGE.BodyParts, MGE.Mat3, MGE.FileHandler
+if not MGE.Transforms then -- PartTarget scales with it, loaded with the world stubbed as in test_align
+    MGE.Joints = MGE.Joints or { idSet = function() return {} end, getLinked = function() return {} end }
+    MGE.Camera = MGE.Camera or { followMoves = false }
+    dofile(MGE.scriptPath .. "utils/transforms.lua")
+end
 
 local function vec(section, kind, name, key) return BodyParts.vector(section, kind, name, key) end
 
@@ -280,8 +285,28 @@ T.test("parts gizmo: previews mirror the twins, releases write each player's fra
         section = BodyParts.parseSection({})
         target.scaleBy({ 2, 1, 1 })
         T.nearList(vec(section, "body", "r_hand", "sides"), { 0.44, 0.22, 0.22 }, 1e-9, "box x doubled")
-        T.nearList(MGE.PartTarget.scaleSides("cylinder", { 0.1, 0.3, 0 }, { 1, 1, 2 }), { 0.1, 0.6, 0 }, 1e-9,
-            "pill length along z")
+        -- same rule as objects: sphere by the geometric mean, pill radius by x / y's
+        local scaleSides, min = MGE.PartTarget.scaleSides, MGE.MIN_SIDE
+        T.nearList(scaleSides("cylinder", { 0.1, 0.3, 0 }, { 1, 1, 2 }), { 0.1, 0.6, min }, 1e-9, "pill length along z")
+        T.nearList(scaleSides("cylinder", { 0.1, 0.3, 0 }, { 4, 1, 1 }), { 0.2, 0.3, min }, 1e-9, "pill radius")
+        T.nearList(scaleSides("sphere", { 0.2, 0, 0 }, { 8, 1, 1 }), { 0.4, 0.4, 0.4 }, 1e-9, "sphere: one axis")
+        T.nearList(scaleSides("sphere", { 0.2, 0, 0 }, { 2, 2, 2 }), { 0.4, 0.4, 0.4 }, 1e-9, "sphere: uniform")
+        T.nearList(scaleSides("box", { 0.2, 0.2, 0.2 }, { 2, 1, 0.5 }), { 0.4, 0.2, 0.1 }, 1e-9, "box per axis")
+
+        -- Scale row: typed sizes along the part's own axes, any axis of a sphere
+        local PT = MGE.PartTarget
+        T.nearList(PT.extents("cylinder", { 0.1, 0.3, 0 }), { 0.2, 0.2, 0.5 }, 1e-9, "pill size: caps on z")
+        for i = 1, 3 do
+            local typed = {}
+            typed[i] = 0.6
+            T.nearList(PT.sizeSides("sphere", { 0.2, 0, 0 }, typed), { 0.3, 0.3, 0.3 }, 1e-6, "sphere by axis " .. i)
+        end
+        T.nearList(PT.sizeSides("cylinder", { 0.1, 0.3, 0 }, { nil, nil, 0.8 }), { 0.1, 0.6, min }, 1e-6,
+            "pill z: length (caps kept)")
+        T.nearList(PT.sizeSides("cylinder", { 0.1, 0.3, 0 }, { nil, 0.4 }), { 0.2, 0.3, min }, 1e-6, "pill y: radius")
+        T.nearList(PT.sizeSides("box", { 0.2, 0.2, 0.2 }, { nil, 0.5 }), { 0.2, 0.5, 0.2 }, 1e-6, "box y")
+        local out, axis = PT.sizeSides("cylinder", { 0.1, 0.3, 0 }, { nil, nil, 0.1 })
+        T.ok(out == nil and axis == 3, "pill shorter than its caps: unreachable")
     end)
     for _, k in ipairs(G) do _G[k] = savedG[k] end -- nil ones too
     for _, k in ipairs({ "PartList", "Players", "Highlight", "PartTarget", "reloadPending" }) do MGE[k] = savedM[k] end

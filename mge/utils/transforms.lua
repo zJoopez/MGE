@@ -614,28 +614,42 @@ local function groupExtents(selectedObjects, scale)
     return extents
 end
 
----Scale row: scales the selection so its size along the group axes becomes the typed values. Size
----doesn't follow the factor 1:1 (pill caps, round spheres, tilted objects), so factors are found
----iteratively: each step corrects in log space by how fast the size responded last step
+---A shape's size along its own axes: box sides, sphere 2r, pill 2r 2r and length + 2r (along local z)
+---@param sides number[]
+---@param sphere boolean
+---@param capsule boolean
+---@return number[]
+function Transforms.shapeExtents(sides, sphere, capsule)
+    local x, y, z = math.abs(sides[1]), math.abs(sides[2]), math.abs(sides[3])
+    if sphere then return { 2 * x, 2 * x, 2 * x } end
+    if capsule then return { 2 * x, 2 * x, y + 2 * x } end
+    return { x, y, z }
+end
+
+---Scale factors that bring a size to the typed values. Size doesn't follow the factor 1:1 (pill caps,
+---round spheres, tilted objects), so factors are found iteratively: each step corrects in log space by
+---how fast the size responded last step
+---@param extentsAt fun(scale: number[]?): number[] size after scaling, nil for the current size
 ---@param typed (number?)[] x y z sizes, nil (or 0 and below) axes don't change
-function Transforms.sizeTo(typed)
-    local selectedObjects = getSelected()
-    if #selectedObjects == 0 then return end
-    local current = groupExtents(selectedObjects)
+---@return number[]? scale nil when no typed axis applies
+---@return integer? axis one it can't reach (then don't scale)
+---@return number? reached that axis' size
+function Transforms.solveScale(extentsAt, typed)
+    local current = extentsAt(nil)
     local targets, changed = {}, false
     for i = 1, 3 do
         if typed[i] and typed[i] > 0 and current[i] > 1e-9 then
             targets[i], changed = typed[i], true
         end
     end
-    if not changed then return end
+    if not changed then return nil end
 
     ---@type number[]
     local scale = { 1, 1, 1 }
     ---@type table<integer, { scale: number, size: number }> per axis: log factor and log size of the step before
     local previous = {}
     for _ = 1, 50 do
-        local extents = groupExtents(selectedObjects, scale)
+        local extents = extentsAt(scale)
         local done = true
         for i = 1, 3 do
             if targets[i] and extents[i] > 1e-9 then
@@ -656,16 +670,26 @@ function Transforms.sizeTo(typed)
         end
         if done then break end
     end
-    -- unreachable (e.g. In place keeps the spacing): change nothing
-    local reached = groupExtents(selectedObjects, scale)
+    local reached = extentsAt(scale)
     for i = 1, 3 do
         if targets[i] and math.abs(reached[i] - targets[i]) > math.max(targets[i] * 0.01, 1e-4) then
-            MGE.say(string.format("can't scale the group to %g on %s: it gets to %.3g%s", targets[i],
-                ({ "x", "y", "z" })[i], reached[i], Transforms.inPlace and
-                " (In place keeps the spacing)"
-                or ""))
-            return
+            return scale, i, reached[i]
         end
+    end
+    return scale
+end
+
+---Scale row: scales the selection so its size along the group axes becomes the typed values
+---@param typed (number?)[] x y z sizes, nil (or 0 and below) axes don't change
+function Transforms.sizeTo(typed)
+    local selectedObjects = getSelected()
+    if #selectedObjects == 0 then return end
+    local scale, axis, reached = Transforms.solveScale(function(s) return groupExtents(selectedObjects, s) end, typed)
+    if not scale then return end
+    if axis then -- unreachable (e.g. In place keeps the spacing): change nothing
+        MGE.say(string.format("can't scale the group to %g on %s: it gets to %.3g%s", typed[axis],
+            ({ "x", "y", "z" })[axis], reached, Transforms.inPlace and " (In place keeps the spacing)" or ""))
+        return
     end
     scaleBy(selectedObjects, scale)
 end

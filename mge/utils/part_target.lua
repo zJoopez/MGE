@@ -35,25 +35,36 @@ local function reflector(frame, cx)
     }
 end
 
----The factor of a, b, c (and d) furthest from 1: one handle's pull for a shape with one size there
-local function dominant(...)
-    local best = 1
-    for _, f in ipairs({ ... }) do
-        if math.abs(f - 1) > math.abs(best - 1) then best = f end
-    end
-    return best
-end
-
----Sides scaled along the part's axes: box per axis, sphere by its strongest factor, pill radius by x / y and
----length by z
+---Sides scaled along the part's own axes, like objects (Transforms.applySideFactors)
 ---@param shape string
 ---@param s number[]
 ---@param f number[]
 ---@return number[]
 function PartTarget.scaleSides(shape, s, f)
-    if shape == "sphere" then return { s[1] * dominant(f[1], f[2], f[3]), s[2], s[3] } end
-    if shape == "cylinder" then return { s[1] * dominant(f[1], f[2]), s[2] * f[3], s[3] } end
-    return { s[1] * f[1], s[2] * f[2], s[3] * f[3] }
+    return MGE.Transforms.applySideFactors(s, f, shape == "sphere", shape == "cylinder")
+end
+
+---A part's size along its own axes (Transforms.shapeExtents)
+---@param shape string
+---@param s number[]
+---@return number[]
+function PartTarget.extents(shape, s)
+    return MGE.Transforms.shapeExtents(s, shape == "sphere", shape == "cylinder")
+end
+
+---Sides that give the typed size along the part's own axes, solved like objects' Scale row
+---@param shape string
+---@param s number[]
+---@param typed (number?)[] x y z sizes, nil axes don't change
+---@return number[]? sides nil when nothing changes
+---@return integer? axis one it can't reach (sides nil then)
+---@return number? reached that axis' size
+function PartTarget.sizeSides(shape, s, typed)
+    local scale, axis, reached = MGE.Transforms.solveScale(function(f)
+        return PartTarget.extents(shape, f and PartTarget.scaleSides(shape, s, f) or s)
+    end, typed)
+    if not scale or axis then return nil, axis, reached end
+    return PartTarget.scaleSides(shape, s, scale)
 end
 
 local warnedKey = nil

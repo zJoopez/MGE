@@ -96,7 +96,7 @@ for `rot` lines, the miss of each Euler reading against the groin's turn. `/bpro
   No "all players" toggle: players can have separate models. Editing several players means selecting their
   parts (map: Shift on another player's parts). A mod with shared blocks: an edit writes the player's own
   section (the others keep the shared ones).
-- **Core:** Pos, Rot (player frame, like the file), Sides (Scale), Shape (box / sphere / cylinder, written as
+- **Core:** Pos, Rot (player frame, like the file), Scale (size along each part's own axes, solved like objects' Scale), Shape (box / sphere / cylinder, written as
   `cylinder`; not offered for the head: a non-sphere head crashes the game). **Advanced:** Density, Friction,
   Bounce, Hardness, Flag, the rest of probe 3's working keys. Empty rows show the default as placeholder.
   Reuse `EditorRows` inputs and the wheel steps.

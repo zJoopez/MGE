@@ -23,7 +23,7 @@ local function hint(v)
     return { text = s, value = v }
 end
 
--- Gizmo rows (Pos, Rot, Sides) as the Player tab's: 2 decimals (plain numbers: the rows' own format), Rot in
+-- Gizmo rows (Pos, Rot, Scale) as the Player tab's: 2 decimals (plain numbers: the rows' own format), Rot in
 -- whole degrees. The exact values stay for wheel steps
 
 ---@param values number[]
@@ -130,7 +130,7 @@ end
 
 ---------------------------------------------------------------------------------------------------- bodies
 
--- Pos / Rot / Sides and the joints' Pos names, lit for the active gizmo tool
+-- Pos / Rot / Scale and the joints' Pos names, lit for the active gizmo tool
 local partLabels, highlightPartLabels = Rows.gizmoLabels()
 local jointLabels, highlightJointLabels = Rows.gizmoLabels()
 
@@ -193,10 +193,10 @@ local function gripRow(holder, parts)
             end
         end)
     end, Rows.sharedHints(hands, 3, function(it) return BodyParts.vector(it.section, "body", it.name, "alt_sides") end,
-        hint), "A hand's size while it grips (alt_sides),\nas Sides; classic 0.3 0.1 0.15. Hands only.")
+        hint), "A hand's size while it grips (alt_sides),\nbox sides; classic 0.3 0.1 0.15. Hands only.")
 end
 
----Pos, Rot, Sides, Grip size, Shape
+---Pos, Rot, Scale, Grip size, Shape
 ---@param holder UIElement
 ---@param parts PartItem[]
 local function bodyTransform(holder, parts)
@@ -222,32 +222,45 @@ local function bodyTransform(holder, parts)
     end, any and gizmoHints(center) or NOT_SET,
         "Center of the selected parts in the player's\nlayout (as the mod file). Joints between two\nselected parts move too.")
 
-    -- Rot / Sides: the shared value per axis ("mixed"); a typed axis is set on all of them
-    ---@return UIElement? label the row's name
-    local function setAxisRow(label, key, help, opts)
-        local name = key == "rot" and "partRot" or "partSides"
-        local shown = Rows.sharedHints(parts, 3, function(p)
-                return BodyParts.vector(p.section, "body", p.name, key) or (key == "rot" and { 0, 0, 0 } or nil)
-            end,
-            key == "rot" and degreeHint or function(v) return { text = gizmoText(v), value = v } end,
-            key == "rot" and { "0", "0", "0" } or NOT_SET)
-        local inputs, _, labelButton = createInputRow(label, holder, function(_, i)
-            local typed = readInputs(inwuts[name], i)[i]
-            if not typed or not any or (key == "sides" and typed <= 0) then return end
-            editSelected(function(section, player, names, mirrorX)
-                BodyParts.transform(section, player, names, { [key] = function(v)
-                    local q = { v[1], v[2], v[3] }
-                    q[i] = typed
-                    return q
-                end }, mirrorX)
-            end)
-        end, shown, help, nil, opts)
-        inwuts[name] = inputs
-        return labelButton
-    end
-    partLabels.rotate = setAxisRow("Rot", "rot", "Rotation in degrees, set on all selected.", { angle = true })
-    partLabels.scale = setAxisRow("Sides", "sides",
-        "Size, set on all: box X Y Z, sphere X radius,\npill X radius Y length.")
+    -- Rot: the shared value per axis ("mixed"); a typed axis is set on all of them
+    inwuts.partRot, _, partLabels.rotate = createInputRow("Rot", holder, function(_, i)
+        local typed = readInputs(inwuts.partRot, i)[i]
+        if not typed or not any then return end
+        editSelected(function(section, player, names, mirrorX)
+            BodyParts.transform(section, player, names, { rot = function(v)
+                local q = { v[1], v[2], v[3] }
+                q[i] = typed
+                return q
+            end }, mirrorX)
+        end)
+    end, Rows.sharedHints(parts, 3, function(p)
+        return BodyParts.vector(p.section, "body", p.name, "rot") or { 0, 0, 0 }
+    end, degreeHint, { "0", "0", "0" }), "Rotation in degrees, set on all selected.", nil, { angle = true })
+
+    -- Scale: each part's size along its own axes, solved like objects' Scale row (PartTarget.sizeSides)
+    local PartTarget = MGE.PartTarget
+    inwuts.partSides, _, partLabels.scale = createInputRow("Scale", holder, function(_, i)
+        local typed = readInputs(inwuts.partSides, i)[i]
+        if not typed or typed <= 0 or not any then return end
+        local sizes = { nil, nil, nil }
+        sizes[i] = typed
+        local failed = nil
+        editSelected(function(section, player, names, mirrorX)
+            BodyParts.transform(section, player, names, { sides = function(v, name)
+                local out, axis, reached = PartTarget.sizeSides(BodyParts.shape(section, name) or "box", v, sizes)
+                if axis and not failed then
+                    failed = string.format("can't size %s to %g on %s: it gets to %.3g", name, typed,
+                        ({ "x", "y", "z" })[axis], reached)
+                end
+                return out or v
+            end }, mirrorX)
+        end)
+        if failed then MGE.say(failed) end
+    end, Rows.sharedHints(parts, 3, function(p)
+        local s = BodyParts.vector(p.section, "body", p.name, "sides")
+        return s and PartTarget.extents(BodyParts.shape(p.section, p.name) or "box", s)
+    end, function(v) return { text = gizmoText(v), value = v } end, NOT_SET),
+        "Each part's size along its own axes, set on all\n(as objects' Scale: a sphere takes any axis).")
     highlightPartLabels()
     gripRow(holder, parts)
 
@@ -473,7 +486,7 @@ end
 -- at most PANEL_ROWS rows: every header and the open group's (5 at most)
 ---@type RowGroup[]
 local BODY_GROUPS = {
-    { id = "transform", label = "Transform", contents = "Pos, Rot, Sides, Grip size, Shape", build = bodyTransform },
+    { id = "transform", label = "Transform", contents = "Pos, Rot, Scale, Grip size, Shape", build = bodyTransform },
     { id = "physics", label = "Physics", contents = "Density, Friction, Bounce, Hardness, Flags",
         build = function(holder, parts)
             numberRows(holder, parts, BODY_PHYSICS, bodyNumber, writeBodyNumber)
