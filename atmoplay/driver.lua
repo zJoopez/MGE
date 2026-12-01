@@ -14,6 +14,8 @@ local Colliders = NS.Colliders
 ---@field wasReplay boolean the last draw was in a replay
 ---@field onDrive (fun(changes: AtmoPlayPoolChange[], ws: table))? before a step's moves (the dev debug log)
 ---@field moreCenters (fun(): number[][])? more points to cover (carried props)
+---@field centersAt (fun(frame: integer): number[][]?)? the players' centers when the props read them for this frame
+---(each reads 21 body parts a player)
 ---@field follow integer[]? 0-based ids of the mod's own dynamic objects: covered too
 ---@field fromFrame integer
 
@@ -128,7 +130,14 @@ function Driver.drive(d, ws)
     if frame < (d.fromFrame or 0) then return end
     if d.lastFrame ~= nil and frame < d.lastFrame then Driver.reset(d) end -- the frame went back
     d.lastFrame = frame
-    local centers = playerCenters(ws.num_players)
+    local known = d.centersAt and d.centersAt(frame)
+    local centers
+    if known then
+        centers = {}
+        for i, c in ipairs(known) do centers[i] = c end
+    else
+        centers = playerCenters(ws.num_players)
+    end
     for _, id in ipairs(d.follow or {}) do
         local x, y, z = get_obj_pos(id)
         if x then centers[#centers + 1] = { x, y, z } end

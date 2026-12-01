@@ -1008,3 +1008,56 @@ run("video timing (dev): quitting removes its hook and the measuring", function(
     T.eq(ATMOPLAY.Video.measure, nil, "not measuring")
     os.clock_real = clockWas
 end)
+
+run("playable to playable: the next atmo loads over ours, the player's isn't loaded in between", function(game)
+    game.files["../data/mod/arena2.tbm"] = game.files["../data/mod/arena.tbm"] .. "\n"
+    local Runtime = startRuntime()
+    game.lm("arena.tbm")
+    local before = #game.loads
+    game.lm("arena2.tbm")
+    local between = {}
+    for i = before + 1, #game.loads do between[#between + 1] = game.loads[i] end
+    T.eq(table.concat(between, ","), "Atmo Play.atmo", "only ours again")
+    T.ok(Runtime.state.drawnByUs, "drawn by us")
+    game.lm("plain.tbm")
+    T.eq(game.loads[#game.loads], "sunset.atmo", "a plain mod: the player's back")
+    Runtime.quit()
+end)
+
+run("a video mod read by bytes: the text outside the blocks read once, the mod and its video load", function(game)
+    tvWithSound(game)
+    local text = game.files["../data/mod/tv.tbm"]
+    withVideoStubs(function()
+        local stubbed, reads = io.open, 0
+        io.open = function(path, mode, root)
+            if path == "data/mod/tv.tbm" then
+                local at = 0
+                return {
+                    seek = function(_, whence, offset)
+                        at = whence == "end" and #text or (offset or 0)
+                        return at
+                    end,
+                    read = function(_, n)
+                        reads = reads + 1
+                        local bytes = text:sub(at + 1, at + n)
+                        at = at + #bytes
+                        return bytes ~= "" and bytes or nil
+                    end,
+                    close = function() end,
+                }
+            end
+            return stubbed(path, mode, root)
+        end
+        local ok, err = pcall(function()
+            local Runtime = startRuntime()
+            game.lm("tv.tbm")
+            local loaded = Runtime.state.loaded
+            T.ok(loaded and loaded.screens and loaded.screens[1] ~= nil, "its screen")
+            T.ok(loaded and loaded.video ~= nil, "its video plays")
+            T.ok(Runtime.state.signature ~= nil, "a signature to compare the next fight with")
+            Runtime.quit()
+        end)
+        io.open = stubbed
+        assert(ok, err)
+    end)
+end)

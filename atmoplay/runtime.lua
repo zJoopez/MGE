@@ -321,6 +321,7 @@ local function loadPlayable(path, raw, videos)
         dynamics = Dynamics.new(dynamicObjects, props, { dradius = file.header.dradius, follow = driver.follow,
             statics = colliders, level = Runtime.settings.flight, pauseFar = Runtime.settings.pauseFar })
         driver.moreCenters = function() return Dynamics.centers(dynamics) end
+        driver.centersAt = function(frame) return Dynamics.playerCentersAt(dynamics, frame) end
     end
     local drawn, screens = drawModAtmo(file.atmo, dynamics)
     if missing > 0 then
@@ -358,12 +359,15 @@ local function restoreReplayCache()
     Runtime.saveSettings()
 end
 
-local function leavePlayable()
+---@param switching boolean? another mod loads next: the player's atmo and replay cache wait (switchMod gives them
+---back if it doesn't take their place)
+local function leavePlayable(switching)
     if state.loaded and state.loaded.video then pcall(state.loaded.video.close, state.loaded.video) end
-    state.loaded, state.drawer = nil, nil
+    state.loaded, state.drawer, state.occluders = nil, nil, nil
     Drawer.release()
     Dynamics.release()
     if Runtime.measure then Runtime.measure.stop() end
+    if switching then return end
     restoreReplayCache()
     restorePlayerAtmo()
 end
@@ -381,8 +385,9 @@ end
 local function signatureOf(read, size, videos, file)
     local parts = {}
     for _, gap in ipairs(Format.videoGaps(size, videos)) do parts[#parts + 1] = { gap.from, read(gap.from, gap.length) } end
+    local gaps = #parts -- the text outside the blocks: parts 1..gaps
     for _, video in ipairs(videos) do parts[#parts + 1] = { video.from, read(video.from, #video.header) } end
-    return { path = file, size = size, parts = parts }
+    return { path = file, size = size, parts = parts, gaps = gaps }
 end
 
 local function unchanged(signature)
@@ -418,8 +423,12 @@ local function readMod(name)
         for _, video in ipairs(videos) do
             if video.name and video.index then mods[video.name] = { read = read, index = video.index } end
         end
-        return { path = path, raw = whole, rest = Format.withoutVideos(read, size, videos), videos = mods,
-            signature = not whole and signatureOf(read, size, videos, file) or nil }
+        if whole then return { path = path, raw = whole, rest = Format.withoutVideos(read, size, videos), videos = mods } end
+        -- the signature reads the text outside the blocks anyway: the rest is made from it (was read twice)
+        local signature = signatureOf(read, size, videos, file)
+        local rest = {}
+        for i = 1, signature.gaps do rest[i] = signature.parts[i][2] end
+        return { path = path, rest = table.concat(rest), videos = mods, signature = signature }
     end)
 end
 
@@ -431,11 +440,25 @@ local function switchMod(name, mod)
     mod = mod or readMod(name)
     state.modRaw, state.signature = mod.raw, mod.signature
     state.drawError, state.ghostError = nil, nil -- each mod reports its own once
-    if state.loaded then leavePlayable() end
+    -- playable to playable: the next atmo loads over ours (the player's built only to be dropped was slow)
+    local wasDrawn, hadCacheOff = false, false
+    if state.loaded then
+        wasDrawn, hadCacheOff = state.drawnByUs, state.cacheBefore ~= nil
+        leavePlayable(true)
+        state.drawnByUs = false -- set again if the next one draws (ours stays loaded till then)
+    end
     local path = mod.path or resolveModPath(name)
     if path then state.loaded = loadPlayable(path, mod.rest, mod.videos) end
+    if wasDrawn and not state.drawnByUs then -- ours is still loaded: the player's back
+        state.drawnByUs = true
+        restorePlayerAtmo()
+    end
     if NS.UI and NS.UI.shown and NS.UI.shown() then NS.UI.refresh() end
-    if state.loaded and state.loaded.dynamics and #state.loaded.dynamics.entries > 0 then replayCacheOff() end
+    if state.loaded and state.loaded.dynamics and #state.loaded.dynamics.entries > 0 then
+        replayCacheOff() -- off already: kept as it is
+    elseif hadCacheOff then
+        restoreReplayCache()
+    end
 end
 
 ---------------------------------------------------------------------------------------------------- hooks
@@ -454,7 +477,7 @@ local function runDynamics(fn, ws)
     local ok, err = pcall(fn, loaded.dynamics, ws)
     if not ok then
         say("props stopped: " .. tostring(err))
-        loaded.driver.moreCenters = nil
+        loaded.driver.moreCenters, loaded.driver.centersAt = nil, nil
         loaded.dynamics = nil
     end
 end

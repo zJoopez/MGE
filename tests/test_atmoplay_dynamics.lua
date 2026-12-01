@@ -517,6 +517,42 @@ env_obj floorFar
     T.eq(pool.entries[1].target and pool.entries[1].target.name, "floorFar", "the floor under the object")
 end)
 
+T.test("a fight frame with props reads the players' body parts once: the static pool takes the props' centers", function()
+    stubEngine()
+    local Driver, Pool = ATMOPLAY.Driver, ATMOPLAY.Pool
+    world.players = { { 30, 0, 1 }, { 60, 60, 1 } }
+    local reads = 0
+    local read = get_body_info
+    get_body_info = function(player, part) reads = reads + 1 return read(player, part) end
+    get_body_linear_vel = function() return 0, 0, 0 end
+    local colliders = Colliders.build(T.lines([[
+env_obj floor
+   shape box
+   pos 30 0 0
+   sides 4 4 1]]))
+    local _, _, props = Colliders.build(T.lines([[
+env_obj crate
+   shape box
+   pos -40 0 0.2
+   sides 0.4 0.4 0.4
+   flag 0]]))
+    local pool = Pool.new({ { id = 4, shape = "box" } }, colliders, { radius = 4 })
+    get_obj_bounce, set_obj_flag = function() return nil end, function() end
+    local s = Dynamics.new({}, props, { dradius = 2, fromFrame = 0 })
+    local d = Driver.new(pool)
+    d.centersAt = function(frame) return Dynamics.playerCentersAt(s, frame) end
+    Dynamics.matchBegin(s, { replay_mode = 0, match_frame = 0 })
+    reads = 0
+    local ws = { replay_mode = 0, match_frame = 1, num_players = 2 }
+    Dynamics.draw(s, ws)
+    local afterProps = reads
+    Driver.drive(d, ws)
+    T.ok(afterProps > 0, "the props read them")
+    T.eq(reads, afterProps, "the driver didn't read them again")
+    T.eq(pool.entries[1].target and pool.entries[1].target.name, "floor", "the floor under player 1 covered")
+    T.eq(Dynamics.playerCentersAt(s, 2), nil, "another frame: the driver reads its own")
+end)
+
 ---------------------------------------------------------------------------------------------------- the grid
 
 ---A field of crates (some scattered, two groups), players walking through it; carried crates drift while

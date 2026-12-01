@@ -904,6 +904,12 @@ function Dynamics.step(s, frame, tag)
     end
     fly(s, frame) -- after the objects were read (as a replay's observe does)
     local sources, parts = sourcePoints(s)
+    -- the players' centers for the static pool's driver (Dynamics.playerCentersAt): read once a frame
+    local centers = {}
+    for _, src in ipairs(sources) do
+        if src.player then centers[#centers + 1] = src.pos end
+    end
+    s.playerCenters, s.playerFrame = centers, frame
     -- the candidates: around the sources and the movers (a flying prop may close in: MAX_LEAD farther), and the
     -- carried ones. Lists kept between frames
     local candidates, seen = s.stepCandidates or {}, s.stepSeen or {}
@@ -1264,6 +1270,14 @@ function Dynamics.draw(s, ws)
     end
     s.lastFrame = frame
     s.lastSimMs = (clock() - t0) * 1000
+end
+
+---The players' centers this fight frame's step read, nil when it didn't (another frame, a replay)
+---@param frame integer
+---@return number[][]?
+function Dynamics.playerCentersAt(s, frame)
+    if s.playerFrame == frame and not s.wasReplay then return s.playerCenters end
+    return nil
 end
 
 ---The carried props' centers: the static pool covers them too
