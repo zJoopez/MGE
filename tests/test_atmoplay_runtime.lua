@@ -625,12 +625,12 @@ run("far props: Move by default, Pause saved and read back, silently", function(
     T.eq(#game.said, said, "nothing said")
 end)
 
-run("max draws: 1000 by default, a limit saved, read back and passed to the drawer", function(game)
+run("max draws: 512 by default, a limit saved, read back and passed to the drawer", function(game)
     local Runtime = startRuntime()
-    T.eq(Runtime.settings.maxDraws, 1000, "1000 by default")
+    T.eq(Runtime.settings.maxDraws, 512, "512 by default")
     Runtime.setMaxDraws(500)
     T.ok((game.files[Runtime.settingsPath()] or ""):find("maxdraws 500", 1, true) ~= nil, "kept in atmoplay.cfg")
-    Runtime.settings.maxDraws = 1000
+    Runtime.settings.maxDraws = 512
     Runtime.start()
     T.eq(Runtime.settings.maxDraws, 500, "read back")
     local Drawer, seen = ATMOPLAY.Drawer, nil
@@ -876,7 +876,8 @@ run("video timing (dev): starts, reports after 5 s of playing, stops", function(
         Runtime.command("atmoplay video")
         T.ok(Video.measure ~= nil, "measuring")
         Runtime.state.loaded = { name = "tv", video = { state = function() return "playing" end,
-            players = { { source = { fps = 15, per = 1 } } } } }
+            players = { { name = "tv", source = { fps = 15, per = 1, height = 720 }, pixels = 400,
+                pickDiv = function(_, pixels, coarser) return pixels == 400 and coarser == 0 and 2 or 1 end } } } }
         local hook = game.hooks["draw2d/atmoplay_video_time"]
         for _ = 1, 70 do
             Video.measure(1, 2, 3, 1)
@@ -886,6 +887,7 @@ run("video timing (dev): starts, reports after 5 s of playing, stops", function(
         local said = table.concat(game.said, "\n")
         T.ok(said:find("from mod", 1, true) ~= nil and said:find("load 3.00", 1, true) ~= nil, said)
         T.ok(said:find("loaded full ", 1, true) ~= nil, "the sizes loaded: " .. said)
+        T.ok(said:find("screen rule tv 1/2 (400 of 720 px)", 1, true) ~= nil, "what the screen rule asks: " .. said)
         Runtime.state.loaded = nil
         Runtime.command("atmoplay video")
         T.eq(Video.measure, nil)

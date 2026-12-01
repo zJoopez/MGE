@@ -187,7 +187,7 @@ nearest on screen, predicted `PREDICT_MS` 2 a drawn frame, a new prediction swap
 last, shrunk `GHOST_SHRINK` so the prop shows through.
 
 **Drawing:** both drawers (Atmo Play's and MGE's `drawAtmo`) cull to the screen and draw the nearest **Max
-draws** (default 1000; 512 safe on every graphics setting (user); past ~5k fps drops) by 256 distance buckets,
+draws** (default 512 since 2026-12-01, was 1000; 512 safe on every graphics setting (user); past ~5k fps drops) by 256 distance buckets,
 early stop by cells, colors set only on change. Solid shapes near to far (the nearest fill the depth first, so
 what they cover isn't shaded: less work for the graphics card), then see-through ones far to near (they write
 depth: drawn first they hid what's behind); max draws, not the order, keeps under the game's limit. MGE's faint

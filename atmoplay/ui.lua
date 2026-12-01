@@ -162,7 +162,7 @@ local function build()
     y = y + UI.ROW_H + UI.GAP
     -- the nearest this many atmo shapes a frame: steadier fps on big maps
     local draws = {}
-    for i, n in ipairs({ 5000, 1000, 512 }) do draws[i] = { tostring(n), n } end
+    for i, n in ipairs({ 5000, 2000, 1000, 512 }) do draws[i] = { tostring(n), n } end
     choiceRow(content, y, "Max draws", Runtime.setMaxDraws, function() return settings.maxDraws end, draws, c, true)
     y = y + UI.ROW_H + UI.GAP
     -- distance shading: same-colored faces at different depths tell apart

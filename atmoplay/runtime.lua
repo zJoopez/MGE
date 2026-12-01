@@ -78,7 +78,7 @@ end
 -- farprops move|pause, maxdraws N, shade on|off, video on|off, ui on|off (window open at start), uipos X Y,
 -- replaycache N (the player's value while Atmo Play has it off: given back on the next start if the game closed
 -- first)
-Runtime.settings = { flight = Dynamics.DEFAULT_LEVEL, ghosts = true, pauseFar = false, maxDraws = 1000, ui = true,
+Runtime.settings = { flight = Dynamics.DEFAULT_LEVEL, ghosts = true, pauseFar = false, maxDraws = 512, ui = true,
     video = true, shade = false,
     uiPos = nil, cacheBefore = nil }
 
@@ -636,7 +636,7 @@ end
 
 ---At most this many atmo shapes drawn a frame, the nearest; from the next frame
 function Runtime.setMaxDraws(n)
-    Runtime.settings.maxDraws = math.max(1, math.floor(tonumber(n) or 1000))
+    Runtime.settings.maxDraws = math.max(1, math.floor(tonumber(n) or 512))
     Runtime.saveSettings()
 end
 
