@@ -488,7 +488,7 @@ function Main.setTab(id)
     Main.applyTab()
     if list ~= Main.listTab or before == id then return end
     if list == "players" then
-        Main.updateWindow() -- the list's buttons and info follow its tab
+        Main.updateList() -- the list's buttons and info follow its tab (applyTab rebuilt the panel already)
     elseif before == "objJoints" or id == "objJoints" then
         MGE.Joints.linkPick = nil
         Main.updateWindow()
@@ -705,9 +705,11 @@ end
 function Main.setListTab(id) Main.show(id) end
 
 ---Why dynamic objects won't fully work yet, nil when they do
+---@param dynamic integer? ModData.countDynamic(), when the caller has it
 ---@return string?
-function Main.dynamicWarning()
-    local dynamic, misplaced = ModData.countDynamic(), ModData.countMisplaced()
+function Main.dynamicWarning(dynamic)
+    dynamic = dynamic or ModData.countDynamic()
+    local misplaced = ModData.countMisplaced()
     if dynamic > MGE.MAX_NONSTATIC_OBJECTS then
         return (dynamic - MGE.MAX_NONSTATIC_OBJECTS) .. " too many dynamic, make some static"
     elseif misplaced > 0 then
@@ -717,12 +719,13 @@ function Main.dynamicWarning()
 end
 
 local function setDynamicStrings()
-    local warning = Main.dynamicWarning()
+    local dynamic = ModData.countDynamic() -- a pass over every object: once
+    local warning = Main.dynamicWarning(dynamic)
     limitsRow.uiColor = warning and WARNING_COLOR or FOOTER_COLOR
     local atmoCount = #ModData.parsed.atmo
     Widgets.infoText(limitsRow, "Objects " .. #ModData.parsed.env_obj .. "/" .. MGE.MAX_ENV_OBJECTS ..
         (atmoCount > 0 and (" +" .. atmoCount .. " atmo") or "") ..
-        "    Dynamic " .. ModData.countDynamic() .. "/" .. MGE.MAX_NONSTATIC_OBJECTS ..
+        "    Dynamic " .. dynamic .. "/" .. MGE.MAX_NONSTATIC_OBJECTS ..
         (warning and " (" .. warning .. ")" or "") ..
         "    Joints " .. #ModData.parsed.env_obj_joint .. "/" .. MGE.MAX_ENV_JOINTS, LEFTMID)
 end
@@ -757,11 +760,17 @@ function Main.onSelectionChanged()
     editor.onSelectionChanged()
 end
 
-function Main.updateWindow()
+---The list and the counters again, not the editor panel
+function Main.updateList()
     if not Main.window.displayed then return end
     Widgets.clearChildren(obj_selector_container)
     setDynamicStrings()
     createObjSelector()
+end
+
+function Main.updateWindow()
+    if not Main.window.displayed then return end
+    Main.updateList()
     Main.onSelectionChanged()
 end
 

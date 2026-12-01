@@ -202,3 +202,26 @@ T.test("align: an object's surface distance follows its shape and turn", functio
         T.near(Transforms.surfaceDistance(o[4], { 0, 0, 1 }), 1.5, 1e-9, "pill end: half the length and the cap")
     end)
 end)
+
+T.test("drag previews: from the file's pos and rot every frame (parsed once), new lines read again", function()
+    withObjects({ { pos = "1 2 3", rot = "0 0 90", sides = { 1, 1, 1 } } }, function(o)
+        local savedPos, savedRot = set_obj_pos, set_obj_rot
+        local at, rot = nil, nil
+        set_obj_pos = function(_, x, y, z) at = { x, y, z } end
+        set_obj_rot = function(_, x, y, z) rot = { x, y, z } end
+        local ok, err = pcall(function()
+            Transforms.previewMove(o, { 1, 0, 0 })
+            T.eq(table.concat(at, " "), "2 2 3")
+            T.near(rot[3], math.rad(90), 1e-9, "the file's rotation")
+            Transforms.previewMove(o, { 0, 0, 2 }) -- the next frame: from the file again, not the last preview
+            T.eq(table.concat(at, " "), "1 2 5")
+            o[1].props.pos = "0 0 0" -- committed: a new line
+            Transforms.previewMove(o, { 1, 1, 1 })
+            T.eq(table.concat(at, " "), "1 1 1", "the new line")
+            Transforms.previewRotate(o, MGE.Mat3.rotZ(math.pi / 2), { 0, 0, 0 })
+            T.near(at[1], 0, 1e-9) -- 0 0 0 turned about the pivot stays
+        end)
+        set_obj_pos, set_obj_rot = savedPos, savedRot
+        if not ok then error(err, 0) end
+    end)
+end)

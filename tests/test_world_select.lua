@@ -89,6 +89,46 @@ T.test("world select: Ctrl + Shift box on players takes the body parts and joint
     assert(ok, err)
 end)
 
+T.test("world select: a click picks what testing every object's exact shape picks (bounding spheres first)", function()
+    math.randomseed(3)
+    local objects, list = {}, {}
+    local shapes = { MGE.SHAPE.BOX, MGE.SHAPE.SPHERE, MGE.SHAPE.CAPSULE }
+    for i = 0, 59 do
+        local shape = shapes[i % 3 + 1]
+        local sides = { 0.2 + math.random() * 3, 0.2 + math.random() * 3, 0.2 + math.random() * 0.5 }
+        if i % 5 == 0 then sides = { 0.3, 0.3, 6 } end -- long and thin
+        objects[i] = { { math.random() * 16 - 8, math.random() * 20, math.random() * 10 - 5 }, sides, shape }
+        list[#list + 1] = { kind = "env_obj", id = i + 1, props = {} }
+    end
+    get_obj_pos = function(id) local o = objects[id] if o then return o[1][1], o[1][2], o[1][3] end end
+    get_obj_sides = function(id) local s = objects[id][2] return s[1], s[2], s[3] end
+    get_obj_shape = function(id) return objects[id][3] end
+    get_obj_rot = function() return nil end
+    ModData.parsed = { env_obj = list, atmo = {}, env_obj_joint = {}, ignores = {}, trailer = {} }
+    local measure = WorldSelect.measureProjection
+    WorldSelect.measureProjection = function() return view end
+    local ok, err = pcall(function()
+        local hits = 0
+        for y = 0, 1000, 25 do
+            for x = 0, 1000, 25 do
+                local picked = WorldSelect.pick(x, y)
+                local origin, dir = WorldSelect.cameraRay(x, y)
+                local best, bestT = nil, math.huge
+                for _, obj in ipairs(list) do
+                    local t = WorldSelect.hitObject(origin, dir, obj.id - 1)
+                    if t and t < bestT then best, bestT = obj, t end
+                end
+                if picked ~= best then error(string.format("at %d %d: %s, every shape: %s", x, y,
+                    tostring(picked and picked.id), tostring(best and best.id))) end
+                if best then hits = hits + 1 end
+            end
+        end
+        T.ok(hits > 100, "many clicks hit something: " .. hits)
+    end)
+    WorldSelect.measureProjection = measure
+    assert(ok, err)
+end)
+
 MGE.WorldSelect, MGE.Main, ModData.parsed, Utils3D = saved.WorldSelect, saved.Main, saved.parsed, saved.Utils3D
 package.loaded["toriui.uielement3d"] = saved.uielement3d
 get_obj_pos, get_obj_sides, get_obj_shape, get_obj_rot = saved.get_obj_pos, saved.get_obj_sides, saved.get_obj_shape,

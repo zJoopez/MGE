@@ -346,9 +346,23 @@ function WorldSelect.pick(x, y)
     local origin, dir = WorldSelect.cameraRay(x, y)
     if not origin or not dir then return nil end
     local best, bestT = nil, math.huge
+    local ox, oy, oz, dx, dy, dz = origin[1], origin[2], origin[3], dir[1], dir[2], dir[3]
     for _, obj in ipairs(ModData.parsed.env_obj) do
-        local t = WorldSelect.hitObject(origin, dir, obj.id - 1)
-        if t and t < bestT then best, bestT = obj, t end
+        -- a bounding sphere first (sides' sum covers boxes, spheres and pills): the exact shape (rotation, axes,
+        -- tables) only for the few the ray can reach; every object's took a frame on big maps
+        local id = obj.id - 1
+        local x, y, z = get_obj_pos(id)
+        if x then
+            local sx, sy, sz = get_obj_sides(id)
+            local r = math.abs(sx or 0) + math.abs(sy or 0) + math.abs(sz or 0)
+            local px, py, pz = ox - x, oy - y, oz - z
+            local c = px * px + py * py + pz * pz - r * r
+            local b = px * dx + py * dy + pz * dz
+            if c <= 0 or (b < 0 and b * b >= c) then
+                local t = WorldSelect.hitObject(origin, dir, id)
+                if t and t < bestT then best, bestT = obj, t end
+            end
+        end
     end
     return best, best and bestT
 end

@@ -178,7 +178,8 @@ local function gizmoTarget()
         if t ~= nil then return t or nil end
     end
     -- Selected objects in the world (atmo: with a pos line). Cache key: undo state (every edit commits),
-    -- data tables and a hash of the selection
+    -- data tables and a hash of the selection; the world is asked (get_obj_pos) only when the key changes, not for
+    -- every selected object every frame
     local atmo = Main.listTab == "atmo"
     local source = atmo and (ModData.parsed.atmo or {}) or ModData.parsed.env_obj
     local function eligible(obj)
@@ -188,7 +189,7 @@ local function gizmoTarget()
     end
     local count, hash, first, last = 0, 0, nil, nil
     for i, obj in ipairs(source) do
-        if eligible(obj) then
+        if obj.selected and (not atmo or obj.props.pos ~= nil) then
             count = count + 1
             hash = (hash * 31 + i) % 2147483629
             first = first or obj
@@ -204,7 +205,7 @@ local function gizmoTarget()
     for _, obj in ipairs(source) do
         if eligible(obj) then objects[#objects + 1] = obj end
     end
-    cachedTarget, cachedKey = objectTarget(objects), key
+    cachedTarget, cachedKey = objects[1] and objectTarget(objects) or nil, key -- none in the world: nil, kept too
     return cachedTarget
 end
 

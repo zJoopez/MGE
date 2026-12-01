@@ -197,15 +197,27 @@ local function moveBy(selectedObjects, offsets)
     Transforms.onChanged()
 end
 
+---The pos and rot lines parsed, once per line: drag previews ask every frame, and the lines only change on commit
+---@param obj FileParserEnvObj in the world
+---@return { pos: string?, rot: string?, at: number[], r: number[] }
+local function fileState(obj)
+    local c, p = obj.fileState, obj.props
+    if c and c.pos == p.pos and c.rot == p.rot then return c end
+    c = { pos = p.pos, rot = p.rot, at = positionOf(obj), r = rotLine(obj) }
+    obj.fileState = c
+    return c
+end
+
 ---Live-only preview of a move from the file positions (gizmo drag). moveBy commits, restoreLive reverts
 ---@param selectedObjects FileParserEnvObj[]
 ---@param offset number[]
 function Transforms.previewMove(selectedObjects, offset)
     for _, v in ipairs(selectedObjects) do
         if inWorld(v) then
-            local p = positionOf(v)
-            set_obj_pos(v.id - 1, p[1] + offset[1], p[2] + offset[2], p[3] + offset[3])
-            applyFileRotation(v)
+            local c = fileState(v)
+            local p, r, id = c.at, c.r, v.id - 1
+            set_obj_pos(id, p[1] + offset[1], p[2] + offset[2], p[3] + offset[3])
+            set_obj_rot(id, r[1], r[2], r[3]) -- the whole object back to the file's rotation
         end
     end
 end
@@ -710,17 +722,15 @@ function Transforms.previewRotate(selectedObjects, rotation, pivot)
     local world = inWorldOnly(selectedObjects)
     if #world == 0 then return end
     pivot = pivot or { getSelectionPivot(selectedObjects) }
-    for _, v in ipairs(world) do
-        if inWorld(v) then
-            if not Transforms.inPlace then
-                local p = positionOf(v)
-                local rel = Mat3.apply(rotation, { p[1] - pivot[1], p[2] - pivot[2], p[3] - pivot[3] })
-                set_obj_pos(v.id - 1, pivot[1] + rel[1], pivot[2] + rel[2], pivot[3] + rel[3])
-            end
-            -- orientation is Rx(-x) Ry(-y) Rz(-z), see orientationOf
-            local x, y, z = Mat3.toEulerXYZ(Mat3.mul(rotation, orientationOf(v)))
-            set_obj_rot(v.id - 1, -x, -y, -z)
+    for _, v in ipairs(world) do -- in the world, inWorldOnly asked
+        if not Transforms.inPlace then
+            local p = fileState(v).at
+            local rel = Mat3.apply(rotation, { p[1] - pivot[1], p[2] - pivot[2], p[3] - pivot[3] })
+            set_obj_pos(v.id - 1, pivot[1] + rel[1], pivot[2] + rel[2], pivot[3] + rel[3])
         end
+        -- orientation is Rx(-x) Ry(-y) Rz(-z), see orientationOf
+        local x, y, z = Mat3.toEulerXYZ(Mat3.mul(rotation, orientationOf(v)))
+        set_obj_rot(v.id - 1, -x, -y, -z)
     end
 end
 
