@@ -1217,7 +1217,7 @@ function Flight.newPrediction(w, bodies, frame, opts, ring)
     for k, v in pairs(w) do pw[k] = v end
     pw.near, pw.sweepOrders = {}, {}
     local pr = { world = pw, frame = frame, steps = 0, base = 0, done = false, shadows = {}, list = {}, poses = {},
-        props = {}, ring = ring or 128 }
+        props = {}, ring = ring or 128, rested = {} }
     for _, prop in ipairs(bodies) do
         if prop.flight then
             local sh = shadowOf(pr, prop)
@@ -1230,20 +1230,33 @@ function Flight.newPrediction(w, bodies, frame, opts, ring)
     local neighbors = opts.neighbors
     if opts.collide and neighbors then
         pr.opts.neighbors = function(A, reach)
-            local out = {}
+            local out, seen = {}, {}
             for _, S in ipairs(neighbors(A, reach)) do
                 if S ~= A.of then
                     local sh = shadowOf(pr, S)
-                    if not sh.flight then out[#out + 1] = sh end
+                    if not sh.flight then out[#out + 1], seen[sh] = sh, true end
+                end
+            end
+            -- props flying now that came to rest in the prediction: the real still list doesn't hold them
+            local a = A.pos
+            for _, sh in ipairs(pr.rested) do
+                if sh ~= A and not sh.flight and not seen[sh] then
+                    local p, r = sh.pos, reach + (sh.radius or 1) + (A.radius or 1)
+                    local dx, dy, dz = p[1] - a[1], p[2] - a[2], p[3] - a[3]
+                    if dx * dx + dy * dy + dz * dz <= r * r then out[#out + 1] = sh end
                 end
             end
             return out
         end
         pr.opts.wake = function(S, at)
-            -- still until now: its pose for the frames the ring holds
-            local from = math.max(0, pr.steps - pr.ring + 1)
-            local p = posesFor(pr, S, from)
-            for k = from, pr.steps do writePose(pr, p, k, S.pos, S.rot) end
+            local p = pr.poses[S.of]
+            if p then -- woke before in this prediction: still since its last pose
+                for k = p.last + 1, pr.steps do writePose(pr, p, k, S.pos, S.rot) end
+            else -- still until now: its pose for the frames the ring holds
+                local from = math.max(0, pr.steps - pr.ring + 1)
+                p = posesFor(pr, S, from)
+                for k = from, pr.steps do writePose(pr, p, k, S.pos, S.rot) end
+            end
             S.pos = { S.pos[1], S.pos[2], S.pos[3] }
             S.flight = Flight.start(nil, at)
             pr.list[#pr.list + 1] = S
@@ -1268,6 +1281,9 @@ function Flight.predictStep(pr, count)
                 kept[#kept + 1] = sh
                 if (sh.index or 0) < last then sorted = false end
                 last = sh.index or 0
+            elseif not sh.restedOnce then -- a wake candidate from now on (pr.opts.neighbors)
+                sh.restedOnce = true
+                pr.rested[#pr.rested + 1] = sh
             end
         end
         if not sorted then table.sort(kept, byAtmoIndex) end

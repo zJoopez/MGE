@@ -367,3 +367,81 @@ T.test("shapes: a pill's inertia is ODE's capsule's (cylinder + two half spheres
     T.near(1 / b.invI[1], across, 1e-12, "across")
     T.near(1 / b.invI[1], 0.00455, 2e-5, "~0.00455 (the box around it: 0.00677)")
 end)
+
+-- predictions (ghosts) of props waking each other: review 2026-12-01
+local function unitBox(pos, index)
+    return { shape = "box", sides = { 1, 1, 1 }, pos = pos, rot = Flight.IDENTITY, frame = Colliders.frameOf({ 0, 0, 0 }),
+        radius = math.sqrt(3) / 2, index = index }
+end
+
+T.test("prediction: a prop woken, resting and woken again is listed once, its poses kept", function()
+    local A, B, C = unitBox({ 0, 0, 3 }, 1), unitBox({ 0, 0, 0.5 }, 2), unitBox({ 0.9, 0, 15 }, 3)
+    A.flight, C.flight = Flight.start(nil, 0), Flight.start(nil, 0)
+    local all = { A, B, C }
+    local opts = { collide = true, neighbors = function(p)
+        local out = {}
+        for _, o in ipairs(all) do if o ~= p and not o.flight then out[#out + 1] = o end end
+        return out
+    end }
+    local pr = Flight.newPrediction(Flight.newWorld({}, { 0, 0, -9.82 }), { A, C }, 0, opts, 500)
+    local wakes, was, at120 = 0, false, nil
+    for _ = 1, 400 do
+        Flight.predictStep(pr, 1)
+        local sh = pr.shadows[B]
+        local now = sh ~= nil and sh.flight ~= nil
+        if now and not was then wakes = wakes + 1 end
+        was = now
+        if pr.steps == 120 then at120 = { sh.pos[1], sh.pos[2], sh.pos[3] } end
+    end
+    T.ok(wakes >= 2, "woken more than once")
+    local n = 0
+    for _, p in ipairs(pr.props) do if p == B then n = n + 1 end end
+    T.eq(n, 1, "listed once (a ghost each)")
+    local x, y, z = Flight.predictedPose(pr, B, 120)
+    T.near(x, at120[1], 1e-9)
+    T.near(z, at120[3], 1e-9, "its pose at 120 as stepped, not the later rest pose")
+end)
+
+T.test("prediction: a prop flying now that comes to rest still gets hit (it wakes)", function()
+    local function setup()
+        local A, C = unitBox({ 0, 0, 0.5 }, 1), unitBox({ 0.3, 0, 6 }, 2)
+        A.flight, C.flight = Flight.start(nil, 0), Flight.start(nil, 0)
+        return A, C
+    end
+    -- real: A rests on the ground, C falls on it later and wakes it (as dynamics.lua does)
+    local A, C = setup()
+    local all, stepping = { A, C }, nil
+    local opts = { collide = true,
+        neighbors = function(p)
+            local o = {}
+            for _, q in ipairs(all) do if q ~= p and not q.flight then o[#o + 1] = q end end
+            return o
+        end,
+        wake = function(p, at)
+            p.pos = { p.pos[1], p.pos[2], p.pos[3] }
+            p.flight = Flight.start(nil, at)
+            stepping[#stepping + 1] = p
+        end }
+    local w, list = Flight.newWorld({}, { 0, 0, -9.82 }), { A, C }
+    for f = 0, 299 do
+        stepping = list
+        Flight.step(w, list, f, opts)
+        local kept = {}
+        for _, p in ipairs(list) do if p.flight then kept[#kept + 1] = p end end
+        table.sort(kept, function(a, b) return a.index < b.index end)
+        list = kept
+    end
+    -- the prediction from the same start: the real still list never holds A (it flies now)
+    local A2, C2 = setup()
+    local all2 = { A2, C2 }
+    local pr = Flight.newPrediction(Flight.newWorld({}, { 0, 0, -9.82 }), { A2, C2 }, 0, { collide = true,
+        neighbors = function(p)
+            local o = {}
+            for _, q in ipairs(all2) do if q ~= p and not q.flight then o[#o + 1] = q end end
+            return o
+        end }, 400)
+    Flight.predictStep(pr, 300)
+    local x, _, z = Flight.predictedPose(pr, C2, 300)
+    T.near(x, C.pos[1], 1e-6, "C knocked aside as in the real run")
+    T.near(z, C.pos[3], 1e-6)
+end)
