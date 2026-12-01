@@ -524,3 +524,24 @@ T.test("vmf reader", function()
     local hidden = 'world\n{\n"classname" "worldspawn"\nhidden\n{\n' .. solid(9, { 0, 0, 0 }, { 8, 8, 8 }) .. "\n}\n}"
     T.eq(#MapConv.Vmf.parse(hidden).brushes, 1, "hidden solid kept")
 end)
+
+T.test("simplify: beams join end to end, not side by side", function()
+    local I = MGE.Mat3.IDENTITY
+    local function box(center, sides)
+        return { center = center, frame = I, sides = sides, role = "solid", kind = "box", fitError = 0, material = "x",
+            brushId = "1" }
+    end
+    local out = MapConv.Merge.flat({ box({ 0, 0, 0 }, { 200, 4, 4 }), box({ 0, 10, 0 }, { 200, 4, 4 }) }, {})
+    T.eq(#out, 2, "two rails 6 apart stay two")
+    local posts = {}
+    for i = 0, 9 do posts[#posts + 1] = box({ i * 8, 0, 18 }, { 2, 2, 36 }) end
+    out = MapConv.Merge.flat(posts, {})
+    T.eq(#out, 10, "balusters 6 apart stay apart")
+    out = MapConv.Merge.flat({ box({ 0, 0, 0 }, { 100, 4, 4 }), box({ 104, 0, 0 }, { 100, 4, 4 }) }, {})
+    T.eq(#out, 1, "a rail in two pieces joins")
+    T.near(out[1].sides[1], 204, 1e-6)
+    out = MapConv.Merge.flat({ box({ 0, 0, 0 }, { 100, 4, 4 }), box({ 104, 2, 0 }, { 100, 4, 4 }) }, {})
+    T.eq(#out, 1, "end to end, slightly offset: joins (tolerance)")
+    out = MapConv.Merge.flat({ box({ 0, 0, 0 }, { 200, 4, 4 }), box({ 20, 0, 0 }, { 100, 4, 4 }) }, {})
+    T.eq(#out, 1, "one inside the other joins")
+end)

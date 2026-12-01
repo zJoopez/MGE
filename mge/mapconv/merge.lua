@@ -248,6 +248,10 @@ local function slabJoined(a, b, options)
     return boxFrom(a.box, axes, min, max, { s.a, s.b, s.thin }), math.min(covered, area)
 end
 
+-- Beams lying side by side (overlapping along their length past gap) join only when one's cross-section is within the
+-- other's, by this much: rails and balusters a few units apart stay apart (they became one solid box)
+local SIDE_BY_SIDE_SLACK = 1
+
 ---Joins two beams running the same way (within ~14 degrees) end to end, within tolerance and fill
 ---@return MapBox? box, number? length covered
 local function beamJoined(a, b, options)
@@ -265,9 +269,11 @@ local function beamJoined(a, b, options)
     local columns = { s.long, s.cross[1], s.cross[2] }
     local length = max[1] - min[1]
 
+    local overlap = math.min(amax[1], bmax[1]) - math.max(amin[1], bmin[1])
+    local slack = overlap > options.gap and SIDE_BY_SIDE_SLACK or options.tolerance
     local endToEnd = true
     for k = 2, 3 do
-        if max[k] - min[k] > math.max(amax[k] - amin[k], bmax[k] - bmin[k]) + options.tolerance then endToEnd = false end
+        if max[k] - min[k] > math.max(amax[k] - amin[k], bmax[k] - bmin[k]) + slack then endToEnd = false end
     end
     if not endToEnd then return nil end
     local covered = a.length + b.length
