@@ -21,6 +21,7 @@ local FILES = {
     "test_video.lua",
     "test_mat3.lua",
     "test_align.lua",
+    "test_camera.lua",
     "test_scroll_list.lua",
     "test_mapconv.lua",
     "test_bsp.lua",

@@ -29,7 +29,7 @@ local Camera = {
     followMoves = true,  -- selecting and moving point the camera at the selection (top bar toggle)
     ---@type number[]? look-at point
     target = nil,
-    yaw = 0,             -- direction from the target to the camera
+    yaw = 0.0,           -- direction from the target to the camera
     pitch = 0.0,         -- radians, kept above the floor (Camera.minPitch)
 }
 
@@ -182,10 +182,38 @@ function Camera.minPitch(target, distance)
     return math.min(math.max(math.asin(s), -Camera.maxPitch), Camera.maxPitch)
 end
 
+-- NaN fails both comparisons, so this catches NaN and inf. A NaN camera stays stuck: math.min / max
+-- keep a NaN first argument, and the game's default camera never recovers from one
+local function finite(x)
+    return type(x) == "number" and x > -math.huge and x < math.huge
+end
+
+local function finiteVec(v)
+    return type(v) == "table" and finite(v[1]) and finite(v[2]) and finite(v[3])
+end
+
+-- the view focusOn uses when the game's camera has no direction
+local RESET_YAW = atan2(-1, 1)
+local RESET_PITCH = math.asin(0.6 / math.sqrt(2.36))
+Camera.resetDistance = 12
+
+---@type number[]? last target placed, kept when the target goes bad
+local lastTarget = nil
+
+local function warnBad(what)
+    echo("^04[MGE] camera " .. what .. " NaN, reset")
+end
+
 ---Places the camera from target, yaw, pitch and distance, above the floor. Clamps the pitch itself, so
 ---dragging back up answers at once
 local function place()
+    if not (finite(Camera.yaw) and finite(Camera.pitch) and finite(Camera.distance) and finiteVec(Camera.target)) then
+        warnBad("view")
+        if not finiteVec(Camera.target) then Camera.target = lastTarget or { 0, 0, 1 } end
+        Camera.yaw, Camera.pitch, Camera.distance = RESET_YAW, RESET_PITCH, Camera.resetDistance
+    end
     local t = Camera.target
+    lastTarget = t
     Camera.pitch = math.max(Camera.pitch, Camera.minPitch(t, Camera.distance))
     set_camera_lookat(t[1], t[2], t[3])
     set_camera_pos(orbitPos())
@@ -272,12 +300,17 @@ end
 ---@param radius number
 ---@param fit boolean?
 function Camera.focusOn(center, radius, fit)
+    if not finiteVec(center) or not finite(radius) then
+        warnBad("target") -- e.g. bodies after a physics blow-up
+        return
+    end
     local c = get_camera_info()
     if not Camera.isControlling() then
         -- start from the game's current view direction
         local dx, dy, dz = c.pos.x - c.lookat.x, c.pos.y - c.lookat.y, c.pos.z - c.lookat.z
         local len = math.sqrt(dx * dx + dy * dy + dz * dz)
-        if len < 1e-6 then dx, dy, dz, len = 1, -1, 0.6, math.sqrt(2.36) end
+        if not finite(len) then warnBad("game") end
+        if not (len >= 1e-6 and finite(len)) then dx, dy, dz, len = 1, -1, 0.6, math.sqrt(2.36) end
         Camera.yaw = atan2(dy, dx)
         Camera.pitch = math.min(math.max(math.asin(dz / len), -Camera.maxPitch), Camera.maxPitch)
         Camera.distance = len
