@@ -8,7 +8,9 @@ bodies have their own doc: docs/extra-limbs-plan.md.
 ## What the mod file holds (seen in shipped mods, not measured)
 
 - A `player N` section has `body <name>` and `joint <name>` blocks; shared blocks outside a section apply to
-  every player (`FileHandler.getSharedPlayerLines`, e.g. fatkido.tbm). Missing lines: the game's defaults
+  every player (`FileHandler.getSharedPlayerLines`, e.g. fatkido.tbm). Unindented blocks after `player N` are
+  shared too, the last one wins (in game 2026-12-01, `tools/ladies_probe.lua`: ladies.tbm's player 0 head z 2.65 and
+  player 1's 2.6 both load at 2.59, as P1's). MGE's parser agrees. Missing lines: the game's defaults
   (`data/mod/modmaker.tbm`, player 0; players.lua already keeps density / strength / friction / bounce ones).
 - Body keys used in `data/mod` (count of blocks): pos, density, sides, point_hit, flag, rot, shape, force,
   hardness, alt_sides, dm_threshold, friction, bounce, material, trig_*. Joint keys: pos, radius, strength,

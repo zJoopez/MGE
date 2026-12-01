@@ -47,7 +47,8 @@ video folders (no 1.9 GB cap, small `/lm`).
 
 ffmpeg. Drag a video onto the .cmd: asks name, colors (1 gray, 2-4 = 64 / 128 / 256, 5 full), height, fps; at the
 end "Convert another one? [y/n]" (`choice`, a new PowerShell each time).
-Defaults: 360 high, 24 fps, gray 8 levels (were 192, 15 until 2026-12-01); `-Color` uses 256 colors a texture (no dithering), PNG level 4.
+A phone video's rotation flag (ffprobe `stream_side_data=rotation`, ±90) swaps the probed width and height: ffmpeg
+decodes it upright (squashed before 2026-12-01). Defaults: 360 high, 24 fps, gray 8 levels (were 192, 15 until 2026-12-01); `-Color` uses 256 colors a texture (no dithering), PNG level 4.
 `-Sizes 3` (default): also half and quarter height, each 120+ high (was 36+ until 2026-12-01: a
 90-high quarter of 360 barely loads faster than 180 and adds bytes) (widths in steps of 16 again), all from one
 decode. Writes the folder (`-Mod`, packing a mod copy with the video, was dropped 2026-12-01: Export > Video mod
@@ -77,7 +78,8 @@ full color 640 MB, 256 colors 222, 64 colors 140. Bad Apple (3:39, 256x192 gray,
   `data/script/`). Quietly: every test of a project (Save writes no video) plays from folders.
 - **Playing:** real time from the mod's load, a player a video (`Video.newSet`), all together, one heard
   (`music play`; a block's ogg written to `atmoplay/video/<name>.ogg`). Player setting Video on / off
-  (`video` in atmoplay.cfg): off loads nothing, screens black.
+  (`video` in atmoplay.cfg): off loads nothing, screens black. Another atmo loaded over ours, or MGE running, closes
+  the video and its sound (2026-12-01: they played on); the next mod load starts it again.
 - **Frames:** a texture written to `atmoplay/video/<name>_<k>.png` (3 slots: the shown one, the one before (may
   still be queued), the next one's file) and loaded; unloaded before its name is reused. Files emptied on close
   (scripts can't delete). `video/readme.txt` ships so the folder exists; checked once a player.
