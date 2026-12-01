@@ -2,19 +2,23 @@
 
 Current design and the game facts it rests on. History: git log of this file (condensed 2026-11-30).
 
-**Status:** works in game: Atmo Play's player (from the mod and from `custom/`), several videos a mod, 4 frames
+**Status:** works in game: Atmo Play's player (from the mod and from a converted folder), several videos a mod, 4 frames
 a texture, the raw-bytes block, skipping unseen screens, on / off, MGE's Video tab and preview, sizes and the
 load-time budget (dust3, rr3 + ba3 720p: 92-93 fps of 96, mostly half size at ~9 ms a load; on a Ryzen 9800X3D /
 RTX 5080, an average PC likely 2-3x the load time). The converter in mge.zip was checked from an unzipped zip.
 Write ahead (2026-11-30, dust3 export, both videos, `/atmoplay video`): 61-64 of 63 textures a 5 s written
 ahead, quarter loads 5.4 → 2.6 ms (as from `custom/`: 2.66), 96-97 fps at the 96 cap (was 88-94), worst frame
 13-21 ms (was 21-27). The faster decode and scan ran in that test (not timed apart).
-Built, offline-tested only (no in-game result yet): item lengths (2026-11-30), World > Export > Video mod, the wall and view tests, yield under 60 fps, the edge
-and flicker fixes, the texture reload after a graphics change.
+Built, offline-tested only (no in-game result yet): item lengths (2026-11-30), the wall and view tests, yield under
+60 fps, the edge and flicker fixes, the texture reload after a graphics change; converted videos in MGE's
+`assets/videos` (they were in `custom/`), Save writing no video and Export > Video mod back, the players' video
+folder `atmoplay/videos/` (2026-12-01).
 
 User decisions (2026-11-29): ~5 min videos (Bad Apple) the target, higher resolution a bonus; everything in the
 .tbm; real time first, match frames a second option; sound nice to have; keep streaming (no extraction); several
-videos a mod; per-video on / off instead of Play / Pause / Stop.
+videos a mod; per-video on / off instead of Play / Pause / Stop. 2026-12-01: Save writes no video (versions stay
+small, saves quick); World > Export > Video mod writes the copy to share; a mod can also be shared apart from its
+video folders (no 1.9 GB cap, small `/lm`).
 
 ## Format
 
@@ -29,8 +33,12 @@ videos a mod; per-video on / off instead of Play / Pause / Stop.
   starts: data can hold them. A smaller size counts only with every texture (`frame` / `texture` are the full
   size's). Base64 (`1`) and 1-frame-a-texture videos: convert again; blocks without lengths (`#vf`, `#vf 2`)
   are still read, in chunks; ones without sizes play at full size only.
-- **Folder** `Toribash/custom/<name>/`: `f00001.png`..., the smaller sizes' `f00001_2.png` / `f00001_4.png`,
-  `audio.ogg`, `info.txt` (`fps`, `frames`, `per 4`, `frame`, `texture`, `sizes 1 2 4`, `audio`).
+- **Folder** MGE's `mge/assets/videos/<name>/` (with its other editor assets; the converter, in `tools/`, writes
+  next to itself into `../mge/assets/videos`, in the repo and in the unzipped mge.zip alike): `f00001.png`..., the
+  smaller sizes' `f00001_2.png` / `f00001_4.png`, `audio.ogg`, `info.txt` (`fps`, `frames`, `per 4`, `frame`,
+  `texture`, `sizes 1 2 4`, `bytes` (all its files: Save sizes a video by it; without it, an older conversion,
+  each file is opened: cirno, 4,982 files, 169 ms offline), `audio`). Was `Toribash/custom/` until 2026-12-01: that's the game's, a folder per
+  player's downloaded textures (`tori`, `uke`, player names), cleared on mobile (`remove_customs`).
 - **Texture:** 4 video frames, one a quarter of its height; strips 3 and 4 stored turned 180 (as their faces
   show them). Widths in steps of 16, the texture 5/4 as wide (faces show u 0-0.8), last column smeared right.
   Each frame's top and bottom row black: filtering at a strip's edge mixed in the next frame (a flicker).
@@ -61,8 +69,13 @@ full color 640 MB, 256 colors 222, 64 colors 140. Bad Apple (3:39, 256x192 gray,
   lines are read from the file when due (`Format.fileReader`, opened a read: nothing held between frames). Video
   is never held whole. A new fight compares the size, everything outside the blocks and each block's header
   instead of reading again.
-- **Source:** the mod's block, else `custom/<name>/`. One from `custom/` is named in chat at load: players the
-  mod is shared with see a black screen there (a lighter export once passed for complete).
+- **Source:** the mod's block, else a converted folder (`Video.folders`): the players' `videos/` beside
+  atmoplay.lua (atmoplay.zip ships `atmoplay/videos/readme.txt`: a mod shared apart from its video folders), the
+  release's `atmoplay/videos/`, MGE's `assets/videos` beside Atmo Play's own folder (a dev copy, or Atmo Play from
+  mge.zip), else `mge/mge/assets/videos/` (mge.zip unzipped). MGE's copy: its assets, the repo's `videos/`,
+  `atmoplay/videos/` (`Video.FOLDERS`). Paths under data/script (textures as they are, the ogg with
+  `data/script/`). One from a folder is named in chat at load: players the mod is shared with see a black screen
+  there.
 - **Playing:** real time from the mod's load, a player a video (`Video.newSet`), all together, one heard
   (`music play`; a block's ogg written to `atmoplay/video/<name>.ogg`). Player setting Video on / off
   (`video` in atmoplay.cfg): off loads nothing, screens black.
@@ -106,49 +119,54 @@ full color 640 MB, 256 colors 222, 64 colors 140. Bad Apple (3:39, 256x192 gray,
 ## MGE (`mge/utils/video.lua`, `ui/editor_video.lua`)
 
 - Atmo list > **Video** tab: Add screen (a 6.4-wide box in the video's shape facing the camera, one undo step),
-  Video (pick from `custom/` and the open mod's; trash removes), Playback On / Loop, Sound. Acts on the
+  Video (pick from the video folders and the open mod's; trash removes), Playback On / Loop, Sound. Acts on the
   selected screens' videos, on all their screens.
 - **Preview:** Atmo Play's player; the videos that are on always play (restart when which are on changes or on
   a mod switch; saving keeps them). Drawn on the Atmo list and with F1; the other lists draw no screens and
   load nothing. Same seen test, occluders rebuilt per undo step. The preview box is 0.06 thicker in front of
   MGE's own box and 0.01 narrower a side (`FRONT`, `INSET`: faces in one plane z-fought).
-- **Save keeps the video** (`Video.save`, 2026-11-30). In game 2026-12-01: `modmaker/dust3.tbm` 1,548,954,426
-  bytes after saves: 926 KB of pad (the first save's lines), ba3 + rr3 untouched and playable, the 38,607 lines
-  after them; Ctrl+S ~75-140 ms in MGE's key_down (mostly serializing the mod, by offline estimate) plus ~50 ms
-  reload. Not tried in game: a reconverted video's append. Layout: video blocks
-  first, the mod's own lines last. The usual Save rewrites those lines in place (`r+b`; probe in game: opening a
-  loaded mod `r+b`, rewriting its start, the bytes after untouched, appending at the end all worked; scripts
-  can't rename or delete, and a file can't be copied onto itself). Shorter lines: the rest becomes
-  `#atmovideo pad` comment lines, each at most 202 bytes (a file can't shrink; the game's line limit is unknown);
-  `Format.withoutVideos` drops them and lines of spaces. A video new to the file or reconverted in `custom/`
-  (header or first texture differ): its block is written after the end over frames, the replaced block's header
-  turned `#atmovideo 0` (one byte: unplayable), the old lines padded, the new lines last; a save cut short keeps
-  the old lines. The first save with video writes the lines first, then the blocks (the next save moves the
-  lines). Each video comes from the target's own block, else the open file's (copied), else `custom/` (packed);
-  none: Save asks and says so. Atmo Play's "same mod" check compares everything outside the blocks and each
-  block's header. Dead weight (replaced blocks, pad) stays until an Export writes a clean copy. A `/lm` of the
-  same name doesn't read the file again: the probe reloads under another spelling (`mge_tests//`).
-  Before (2026-11-29): Save wrote no video (a 260 MB mod ran MGE out of memory when Save packed it whole).
-  **World > Export > Video mod** writes `exp_<name>_video.tbm`, a clean copy:
-  blocks copied byte for byte from the open file when they match `custom/` (header and first texture), else
-  packed from it, a piece at a time. A video that doesn't fit: a confirmation names it before writing.
-  Written over frames (`Video.startExport`): a coroutine resumed from draw2d, `EXPORT_SLICE` 25 ms a frame,
-  progress in chat every 3 s, Save waits for it (it may copy from the file Save writes), quitting MGE leaves it
-  incomplete. Estimate (not measured in game): packing 1.2 GB from custom/ is ~21 s of work offline, so ~30 s at
-  ~28 fps; copying from the open file is far lighter. At most 1,900 MB of video (`MAX_PACK`). In game 2026-11-30: dust3
-  with ba3 + rr3 exported to 1,476 MB (a freeze of seconds, then fine), `/lm` worked and played with `custom/`
-  deleted (scan 306 ms offline). 1.7 GB crashed the game when MGE's Save held it whole. Likely hard limit 2 GB: Lua 5.1 on Windows
-  seeks with 32-bit offsets (inferred, not tried); the game is 32-bit (large address aware).
+- **Save writes no video** (user, 2026-12-01): the mod's lines only, so saves stay quick and versions small;
+  screens play from their folders here, and the first save that leaves video out says how to share (once a
+  session). Asked first (`Video.saveWarning`): a file that holds video, saved over (itself too: the user's old
+  video mods were tests), is written without it; a screen's video with no folder and not in the file has nowhere
+  to play from after the save. Atmo Play's "same mod" check compares everything outside the blocks and each
+  block's header. A `/lm` of the same name doesn't read the file again: the probe reloads under another spelling
+  (`mge_tests//`).
+  Tried 2026-11-30 / 12-01 and dropped for this: Save packing new video into the mod (appended over frames, the
+  replaced block turned `#atmovideo 0`, a cap check, an overwrite via a `.mgecopy` beside the mod past the cap),
+  and the lines of a file holding video rewritten in place after its blocks (`r+b`, `#atmovideo pad` lines for
+  freed room: a file can't shrink; probe in game: opening a loaded mod `r+b`, rewriting its start, the bytes
+  after untouched, all worked). It worked in game (dust3.tbm, 1.55 GB: Ctrl+S ~75-140 ms plus ~50 ms reload),
+  but each version held GBs, a reconverted video left GBs unused, `/lm` of the 1.5 GB project froze 2-3.5 s, and
+  one .tbm can't hold more than ~1.9 GB (cirno + lucky: 2.4 GB). Git history has it.
+- **World > Export > Video mod** writes `exp_<name>_video.tbm`, the copy to share, written fresh (only the
+  videos in use): the mod's lines, then each screen's video, copied byte for byte from the open file when it
+  holds the same (header and first texture match the folder), else packed from its folder, a piece at a time. A
+  video that doesn't fit: a confirmation names it before writing. Written over frames (`Video.startExport`): a
+  coroutine resumed from draw2d, `WRITE_SLICE` 25 ms a frame, progress in chat every 3 s, Save waits for it (it
+  may copy from the file Save writes), quitting MGE leaves it incomplete; every write checked (a full disk stops
+  it). In game 2026-12-01 (timing, packing): 61 s and 26 s jobs at 21-25 fps, 28-36 ms a frame in the job (a
+  piece's write runs past the slice). **Cap** `MAX_PACK` 1,900 MB of video (converted files' sizes: blocks run
+  ~5% bigger, still under 2 GB): 1.48 GB worked in game (dust3, ba3 + rr3: `/lm` played with the folders
+  deleted); 1.7 GB crashed the game when a Save held it whole. Likely hard limit 2 GB: Lua 5.1 on Windows seeks
+  with 32-bit offsets (inferred); the game is 32-bit (large address aware). Mod and folders shared apart have no
+  cap. Past `EXPORT_WARN` 500 MB the export asks first (`Video.exportQuestion`, with the videos left out): every
+  load reads the whole mod, and playing it writes each texture (1-3.5 MB/s for dust3's two at quarter / half);
+  big videos are better shared as folders.
+- **Video folders** (`Video.FOLDERS`, first found wins): MGE's `assets/videos` (the converter writes there),
+  the repo's / release's `videos/`, `atmoplay/videos/` (the players'). The picker, the export (sizing, packing,
+  the converted-again check) and the preview all look in these, so a video someone shared plays, is picked
+  and exports like one converted here (2026-12-01). Atmo Play looks in its players' folder first, then MGE's.
 - Opening cuts the blocks out before splitting lines (`FileHandler.readModLines`, with `Atmo.scan`'s scan).
-  `Atmo.scan` keeps each file's scan while its size and both 4 KB ends match, unless read whole; the usual Save
-  signs it again (`Atmo.keepVideos`: the blocks didn't move). Opening, the preview and Save share one scan.
+  `Atmo.scan` keeps each file's scan while its size and both 4 KB ends match, unless read whole. Opening, the
+  preview, Save and the export share one scan.
 
 ## Game facts (5.78, measured in game 2026-11-29 / 30)
 
 - Lua can't decode video: converted offline. Drawing it as pixel boxes (`draw_box` per pixel) was rejected:
   ~64x36 at 2-3 ms.
 - `load_texture`: TGA (raw, RLE, 24 / 32-bit, gray, palette) and PNG (RGB, palette, gray), also from
-  `../../custom/`; non-power-of-two sizes fine. **A TGA whose rows aren't a multiple of 4 bytes crashes the game** (322 wide,
+  `../../custom/` (and any path under data/script); non-power-of-two sizes fine. **A TGA whose rows aren't a multiple of 4 bytes crashes the game** (322 wide,
   24-bit). The same path twice gives the same id; unload is free and frees the slot; 100 held at once fine;
   toriui stops past slot 253 (shared with the UI).
 - Script writes: binary, byte-exact, under data/script and `custom/`; overwrite; empty to 0 bytes. **Scripts

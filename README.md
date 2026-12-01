@@ -166,16 +166,21 @@ each player, in fights, and the game records those moves, so replays need nothin
 A box in the atmo can show a video, with sound, for players running **Atmo Play**.
 
 1. **Convert** (on your PC, needs ffmpeg: `winget install Gyan.FFmpeg`): drag a video file onto
-   `data/script/mge/tools/video_convert.cmd` and answer its questions. It lands in `Toribash/custom/<name>/`.
+   `data/script/mge/tools/video_convert.cmd` and answer its questions. It lands in MGE's assets, in
+   `mge/assets/videos/<name>/`.
    At the end it offers another one: drag the next video into its window.
 2. **Add a screen:** on the Atmo list's **Video** tab, **Add screen** and pick the video: a box in its shape
    appears facing you. Or select a box you have and give it one with **Video**. It plays right away, here and
    in game: **On** (the default) / off, **Loop** repeats it, **Sound** picks the one video heard.
-3. **Save** as usual: the videos go into the mod. The first save with a video (or after converting it again)
-   packs it in a little each frame, with progress in chat; after that, saving only rewrites the mod's own lines
-   and stays quick. Once a video is in the mod, its `custom/<name>/` folder is no longer needed.
-4. **Share** the saved mod: it's the one file others need. **World → Export → Video mod** writes a clean copy
-   (`modmaker/exp_<name>_video.tbm`) without the room old saves left behind.
+3. **Save** as usual: it writes no video, so it stays quick and your versions stay small. The screens play
+   from their folders on your PC. A mod that already holds video (one you exported) is written without it:
+   Save asks first.
+4. **Share:** small videos (up to a few hundred MB): **World → Export → Video mod** writes
+   `modmaker/exp_<name>_video.tbm`, the mod with its videos packed in (a little each frame, progress in chat),
+   the one file others need. Big ones: share the mod and the video folders apart; players put each folder in
+   `data/script/atmoplay/videos/<name>/` (MGE lists those too). That has no size limit, the mod loads fast
+   (the game reads a whole mod on every load: 1.5 GB froze it 2-3.5 s), and playing writes no frame files.
+   Export asks first past 500 MB.
 
 - The picture is on the box's front (its -y side). Keep it thin along y; width and height are x and z, best
   in the video's shape (4:3: 6.4 and 4.8; 16:9: 6.4 and 3.6).
@@ -188,9 +193,9 @@ A box in the atmo can show a video, with sound, for players running **Atmo Play*
   video costs its full price only up close. Colors (one question): 1 gray (default), 2 / 3 / 4 = 64 / 128 / 256
   colors a texture (256: a third of full color's size, loading 2.4x faster; 64 ~20% faster still), 5 full color.
   Fewer frames per second (asked, or `-Fps`) shrink it and lighten playback.
-- A video mod takes up to 1.9 GB of video (1.5 GB tried). The converter tells the size
-  before it starts; Export asks before leaving out what doesn't fit, and Atmo Play names any screen playing from
-  your `custom/` instead of the mod (others would see it black).
+- A video mod holds up to 1.9 GB of video (1.5 GB tried; loading a mod that big freezes the game a few
+  seconds). The converter tells the size before it starts; Export asks before leaving out what doesn't fit, and
+  Atmo Play names any screen playing from a video folder instead of the mod (players without it see it black).
 - In MGE the videos play on the Atmo list and with the window hidden (F1); the other lists show screens as
   ghosts.
 

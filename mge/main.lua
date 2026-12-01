@@ -393,7 +393,7 @@ function MGE.hasUnsavedChanges()
         or (ModData.parsed.playable ~= nil) ~= (MGE.savedPlayable == true)
 end
 
----The mod as Save writes it (no video: Export > Video mod packs it)
+---The mod as Save writes it (no video: World > Export > Video mod writes the copy with it)
 ---@return string text
 ---@return table? plan a playable mod's pool plan
 local function modText()
@@ -403,10 +403,14 @@ local function modText()
     return Atmo.bundledText(FileHandler.modText(parsed)), nil -- the mod with its atmo inside
 end
 
----Writes the mod to path, which becomes the source, then applies. Screens' videos go in too (MGE.Video.save: the
----usual save rewrites the mod's lines in place; a new video's block is written over frames, then this finishes)
+-- said once a session: a save leaves the screens' videos out (they play from their folders here)
+local toldExport = false
+
+---Writes the mod to path, which becomes the source, then applies. No video goes in (versions stay small; World >
+---Export > Video mod writes the copy with it)
 ---@param path string
-local function writeMod(path)
+---@param videoPlan MGEVideoSavePlan? MGE.Video.prepareSave's for path
+local function writeMod(path, videoPlan)
     local text, plan = modText()
     local function finish()
         MGE.setSource(path)
@@ -420,21 +424,51 @@ local function writeMod(path)
             MGE.say("saved " .. path .. (count > 0 and (" (+" .. count .. " atmo objects)") or ""))
         end
         Atmo.markSaved()
+        if videoPlan and videoPlan.outside and not toldExport then
+            toldExport = true
+            MGE.say("the videos play from their folders here: World > Export > Video mod writes a copy with them to share")
+        end
         local warning = MGE.Main and MGE.Main.dynamicWarning()
         if warning then MGE.say("saved with " .. warning) end
         MGE.apply()
     end
-    local how, missing = MGE.Video.save(path, text, MGE.sourcePath, function(ok) if ok then finish() end end)
-    for _, name in ipairs(missing) do MGE.say("video " .. name .. " isn't in the file: no copy of it found") end
-    if how == "plain" then
-        if not writeText(path, text) then
-            MGE.say("couldn't save " .. path)
+    if not writeText(path, text) then
+        MGE.say("couldn't save " .. path)
+        return
+    end
+    finish()
+end
+
+---World > Export > Video mod: the mod with its screens' videos packed in, one file to share (written fresh: only the
+---videos in use)
+function MGE.exportVideoMod()
+    if not MGE.Video.names()[1] then
+        MGE.say("no video screens to pack (Atmo list, Video tab)")
+        return
+    end
+    MGE.askExportName("Export with video (" .. MGE.saveFolder .. MGE.EXPORT_PREFIX .. "<name>_video)", function(name)
+        local path = MGE.saveFolder .. name .. "_video.tbm"
+        local items, notes, complete = MGE.Video.exportPlan(Atmo.videos(MGE.sourcePath))
+        for _, item in ipairs(items) do
+            if item.entry and item.entry.file == path then
+                MGE.say("its video is read from " .. path .. ": export under another name")
+                return
+            end
+        end
+        if not items[1] then
+            for _, note in ipairs(notes) do MGE.say(note) end
             return
         end
-        finish()
-    elseif how == "done" then
-        finish()
-    end -- "started": finish() when the video is written; nil: failed (said)
+        local function write()
+            MGE.Video.startExport(MGE.modFolder .. path, modText(), items, function(ok)
+                if ok then MGE.say("exported " .. path .. (complete and "" or " (not every video is in it)")) end
+            end)
+        end
+        -- a video left out (it plays only where its folder is), a mod big enough to freeze each load: asked, a chat
+        -- line was easy to miss
+        local question = MGE.Video.exportQuestion(items, notes, complete)
+        if question then MGE.confirm(question, write) else write() end
+    end)
 end
 
 ---World > Export's name prompt: write gets the name with EXPORT_PREFIX. Doesn't rename the project
@@ -460,37 +494,6 @@ function MGE.exportCleanMod()
                 MGE.say("couldn't write " .. path)
             end
         end)
-end
-
----World > Export > Video mod: the mod with its videos packed in, one file to share
-function MGE.exportVideoMod()
-    if not MGE.Video.names()[1] then
-        MGE.say("no video screens to pack (Atmo list, Video tab)")
-        return
-    end
-    MGE.askExportName("Export with video (" .. MGE.saveFolder .. MGE.EXPORT_PREFIX .. "<name>_video)", function(name)
-        local path = MGE.saveFolder .. name .. "_video.tbm"
-        local items, notes, complete = MGE.Video.exportPlan(Atmo.videos(MGE.sourcePath))
-        for _, item in ipairs(items) do
-            if item.entry and item.entry.file == path then
-                MGE.say("its video is read from " .. path .. ": export under another name")
-                return
-            end
-        end
-        if not items[1] then
-            for _, note in ipairs(notes) do MGE.say(note) end
-            return
-        end
-        local function write()
-            MGE.Video.startExport(MGE.modFolder .. path, modText(), items, function(ok)
-                if ok then MGE.say("exported " .. path .. (complete and "" or " (not every video is in it)")) end
-            end)
-        end
-        if complete then return write() end
-        -- a video left out plays only where its custom/ folder is: ask, a chat line was easy to miss
-        MGE.confirm("Not every video fits in the mod:\n" .. table.concat(notes, "\n") .. "\nIts screens stay black " ..
-            "for players without the video. Export anyway?", write)
-    end)
 end
 
 ---@param path string
@@ -557,13 +560,15 @@ end
 
 ---Save / Ctrl + S: writes MGE.saveTarget(), asking first when that replaces a file that isn't the source
 function MGE.save()
-    if MGE.Video.exporting() then -- it may be copying video out of the file Save would write
+    if MGE.Video.writing() then -- the export may be copying video out of the file Save would write
         MGE.say("wait for the video export to finish, then save")
         return
     end
     local target = MGE.saveTarget()
-    -- video only in the file overwritten or the file opened (Save writes none): asked either way
-    local video = MGE.Video.saveWarning(MGE.sourcePath, target)
+    -- what Save leaves out of the video (it writes none): asked first
+    local videoPlan = MGE.Video.prepareSave(target)
+    local video = MGE.Video.saveWarning(videoPlan)
+    local function write() writeMod(target, videoPlan) end
     if wouldReplace(target) then
         local _, name = splitModPath(target)
         local _, sourceName = splitModPath(MGE.sourcePath)
@@ -572,11 +577,11 @@ function MGE.save()
         MGE.confirm(name .. ".tbm already exists in " .. MGE.saveFolder .. ". Overwrite it?\n" ..
             (fromExport and ("You loaded the export " .. sourceName .. ".tbm: this replaces the project " ..
                 "with it.\n") or "") .. (video and video .. "\n" or "") ..
-            "(World > Core > Name saves under another name)", function() writeMod(target) end)
+            "(World > Core > Name saves under another name)", write)
     elseif video then
-        MGE.confirm(video .. "\nSave anyway?", function() writeMod(target) end)
+        MGE.confirm(video .. "\nSave anyway?", write)
     else
-        writeMod(target)
+        write()
     end
 end
 

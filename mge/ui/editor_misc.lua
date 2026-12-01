@@ -176,7 +176,7 @@ local function buildExportRow(holder)
         { label = "Atmo", active = false, onClick = function() MGE.AtmoLayer.exportAtmo() end },
         { label = "Mod", active = false, onClick = function() MGE.exportCleanMod() end },
         { label = "Video mod", active = false, onClick = function() MGE.exportVideoMod() end },
-    }, "Copies named exp_<name>. Atmo: an .atmo file.\nMod: without the atmo. Video mod: the videos\npacked in, to share.")
+    }, "Copies named exp_<name>. Atmo: an .atmo file.\nMod: without the atmo. Video mod: the videos\npacked in, to share (Save writes none).")
 end
 
 ---Mod row: Reset all

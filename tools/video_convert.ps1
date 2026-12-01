@@ -1,6 +1,6 @@
 # Converts a video for an Atmo Play screen. Needs ffmpeg and ffprobe (winget install Gyan.FFmpeg).
 # Easiest: drag a video onto video_convert.cmd. From PowerShell:
-#   .\video_convert.ps1 "C:\clip.webm"                                     folder Toribash\custom\clip
+#   .\video_convert.ps1 "C:\clip.webm"                                     folder MGE's assets\videos\clip
 #   .\video_convert.ps1 "C:\clip.webm" -Name tv -Height 360 -Color         in color (256 a texture)
 #   .\video_convert.ps1 "C:\clip.webm" -Color -Colors 0 -Fps 10            full color: 3x bigger, loads 2.4x slower
 #   .\video_convert.ps1 "C:\clip.webm" -Mod my.tbm                         also my-video.tbm, video inside
@@ -18,7 +18,7 @@ param(
     [ValidateRange(0, 256)][int]$Colors = 256, # with -Color: colors a texture (4 frames), 0 = full color
     [ValidateRange(1, 3)][int]$Sizes = 3,     # full, half, quarter height (each 36+ high); 1 = full only
     [string]$Mod,                             # a .tbm to pack a copy of with the video
-    [string]$Out,                             # output folder (default Toribash\custom\<Name>)
+    [string]$Out,                             # output folder (default MGE's assets\videos\<Name>)
     [switch]$Ask                              # ask for what isn't given (video_convert.cmd)
 )
 $ErrorActionPreference = 'Stop'
@@ -70,11 +70,12 @@ if ($Ask) {
 if ($Colors -gt 0 -and $Colors -lt 4) { throw '-Colors: 4 to 256, or 0 for full color' }
 
 if (-not $Out) {
-    # the Toribash folder is above wherever this script was put in data\script
-    $game = $PSScriptRoot
-    while ($game -and -not (Test-Path -LiteralPath (Join-Path $game 'data\script'))) { $game = Split-Path -Parent $game }
-    if (-not $game) { throw "keep this script in Toribash's data\script folder, or give -Out" }
-    $Out = Join-Path $game "custom\$Name"
+    # MGE's editor assets: this script is in MGE's tools\, next to mge\ (the repo and the unzipped mge.zip alike)
+    $assets = Join-Path (Split-Path -Parent $PSScriptRoot) 'mge\assets'
+    if (-not (Test-Path -LiteralPath (Join-Path (Split-Path -Parent $assets) 'main.lua'))) {
+        throw "keep this script in MGE's tools folder (next to mge\), or give -Out"
+    }
+    $Out = Join-Path $assets "videos\$Name"
 }
 $Out = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($Out)
 if ($Mod) { $Mod = (Resolve-Path -LiteralPath $Mod).Path }
@@ -219,13 +220,14 @@ foreach ($s in $sizeList) {
     if (-not $files.Count -or $files.Count -ne $textures) { throw "$($files.Count) textures at 1/$($s.Div) for $total frames" }
     foreach ($file in $files) { $frames += [pscustomobject]@{ File = $file; Div = $s.Div } }
 }
+$bytes = ($frames | ForEach-Object { $_.File.Length } | Measure-Object -Sum).Sum
+if ($hasAudio) { $bytes += (Get-Item -LiteralPath $audio).Length }
+# bytes: every file's together, so MGE's Save needn't open thousands of them to size a video
 $lines = @('atmovideo 1', "fps $Fps", "frames $total", 'per 4', "frame $width $Height", "texture $texWidth $texHeight",
-    "sizes $(($sizeList | ForEach-Object { $_.Div }) -join ' ')")
+    "sizes $(($sizeList | ForEach-Object { $_.Div }) -join ' ')", "bytes $bytes")
 if ($hasAudio) { $lines += 'audio audio.ogg' }
 Set-Content -LiteralPath $info -Value $lines -Encoding Ascii
 
-$bytes = ($frames | ForEach-Object { $_.File.Length } | Measure-Object -Sum).Sum
-if ($hasAudio) { $bytes += (Get-Item -LiteralPath $audio).Length }
 Write-Host ("{0}: {1} frames, {2:N1} MB" -f $Out, $total, ($bytes / 1MB))
 Write-Host "In MGE: Atmo list, Video tab, Add screen, pick $Name; World > Export > Video mod packs it to share."
 

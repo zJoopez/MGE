@@ -17,8 +17,8 @@ end
 local function pickVideo(onPick)
     MGE.FilePicker.open({
         title = "Pick Video",
-        root = "custom",
-        rootLabel = "custom",
+        root = "data/script/" .. Video.FOLDER:gsub("/$", ""),
+        rootLabel = "videos", -- MGE's assets/videos and the players' (Video.FOLDERS)
         extension = "",
         keepExtension = true,
         list = function() return {}, Video.list() end,

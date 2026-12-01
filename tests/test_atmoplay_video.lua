@@ -33,8 +33,9 @@ local function withGame(fn)
     local names = { "load_texture", "unload_texture", "run_cmd", "set_color", "draw_box_m" }
     local saved = {}
     for _, name in ipairs(names) do saved[name] = rawget(_G, name) end
-    local realOpen, realClock, realPath = io.open, os.clock_real, ATMOPLAY.scriptPath
+    local realOpen, realClock, realPath, folders = io.open, os.clock_real, ATMOPLAY.scriptPath, Video.FOLDERS
     ATMOPLAY.scriptPath = "ap/"
+    Video.FOLDERS = nil -- the suite's MGE shares this module and gives it its own: Atmo Play's are tested here
     game.files["ap/video/readme.txt"] = "shipped"
     os.clock_real = function() return game.now end
     io.open = function(path, mode)
@@ -68,7 +69,7 @@ local function withGame(fn)
         game.texture = select(8, ...)
     end
     local ok, err = pcall(fn, game)
-    io.open, os.clock_real, ATMOPLAY.scriptPath = realOpen, realClock, realPath
+    io.open, os.clock_real, ATMOPLAY.scriptPath, Video.FOLDERS = realOpen, realClock, realPath, folders
     for _, name in ipairs(names) do rawset(_G, name, saved[name]) end
     assert(ok, err)
 end
@@ -335,24 +336,24 @@ T.test("video: plays the mod's frames in real time, pauses, ends, cleans up", fu
     end)
 end)
 
-T.test("video: a folder in custom/ when the mod has none; bad names refused", function()
+T.test("video: a folder in MGE's assets/videos when the mod has none; bad names refused", function()
     withGame(function(game)
-        game.files["custom/clip/info.txt"] = "atmovideo 1\r\nfps 40\r\nframes 8\r\nper 4\r\naudio audio.ogg\r\n"
+        game.files["ap/mge/assets/videos/clip/info.txt"] = "atmovideo 1\r\nfps 40\r\nframes 8\r\nper 4\r\naudio audio.ogg\r\n"
         local video = assert(Video.new("clip", nil))
         video:update()
-        T.eq(game.loaded[video.texture], "../../custom/clip/f00001.png")
+        T.eq(game.loaded[video.texture], "ap/mge/assets/videos/clip/f00001.png")
         video:play()
-        T.eq(game.commands[1], "music play custom/clip/audio.ogg")
+        T.eq(game.commands[1], "music play data/script/ap/mge/assets/videos/clip/audio.ogg")
         for _ = 1, 8 do -- the same two textures over and over (four frames each)
             video:show(1)
             video:show(5)
-            T.eq(game.loaded[video.texture], "../../custom/clip/f00002.png", "shown texture freed")
+            T.eq(game.loaded[video.texture], "ap/mge/assets/videos/clip/f00002.png", "shown texture freed")
         end
         video:close()
         T.eq(held(game), 0)
         assert(not Video.new("../x", nil))
         assert(not Video.new("missing", nil))
-        game.files["custom/old/info.txt"] = "atmovideo 1\nfps 10\nframes 2\n"
+        game.files["ap/mge/assets/videos/old/info.txt"] = "atmovideo 1\nfps 10\nframes 2\n"
         local none, err = Video.new("old", nil)
         T.ok(not none and err:find("convert it again", 1, true) ~= nil, tostring(err))
     end)
@@ -764,11 +765,11 @@ T.test("video: each texture loads at the size its largest seen screen needs; uns
         T.eq(shown(), "t3/1")
         set:close()
         -- from a folder: the size's file
-        game.files["custom/clip/info.txt"] = "atmovideo 1\nfps 10\nframes 8\nper 4\nframe 400 400\nsizes 1 2 4\n"
+        game.files["ap/mge/assets/videos/clip/info.txt"] = "atmovideo 1\nfps 10\nframes 8\nper 4\nframe 400 400\nsizes 1 2 4\n"
         set = assert(Video.newSet({ { video = "clip" } }))
         pixels = { 100, 100 }
         set:update(screens, isSeen)
-        T.eq(game.loaded[set.players[1].texture], "../../custom/clip/f00001_4.png")
+        T.eq(game.loaded[set.players[1].texture], "ap/mge/assets/videos/clip/f00001_4.png")
         set:close()
     end)
 end)
@@ -950,7 +951,7 @@ end)
 
 T.test("video: a folder's textures aren't written ahead (nothing to write)", function()
     withGame(function(game)
-        game.files["custom/clip/info.txt"] = "atmovideo 1\r\nfps 40\r\nframes 8\r\nper 4\r\n"
+        game.files["ap/mge/assets/videos/clip/info.txt"] = "atmovideo 1\r\nfps 40\r\nframes 8\r\nper 4\r\n"
         local set = assert(Video.newSet({ { video = "clip" } }, {}))
         set:play()
         set:update()
@@ -959,4 +960,26 @@ T.test("video: a folder's textures aren't written ahead (nothing to write)", fun
         T.eq(set.players[1].ready, nil)
         set:close()
     end)
+end)
+
+T.test("video: video folders: the players' videos/ beside atmoplay.lua, then MGE's assets/videos", function()
+    local path, folders = ATMOPLAY.scriptPath, Video.FOLDERS
+    local ok, err = pcall(function()
+        Video.FOLDERS = nil
+        local function of(scriptPath)
+            ATMOPLAY.scriptPath = scriptPath
+            return table.concat(Video.folders(), " ")
+        end
+        T.eq(of("atmoplay/atmoplay/"), "atmoplay/videos/ atmoplay/mge/assets/videos/ mge/mge/assets/videos/",
+            "atmoplay.zip: its players' folder, then mge.zip's assets")
+        T.eq(of("mgeDev/atmoplay/"), "mgeDev/videos/ atmoplay/videos/ mgeDev/mge/assets/videos/ mge/mge/assets/videos/",
+            "a dev copy: the release's players' folder too")
+        T.eq(of("mge/atmoplay/"), "mge/videos/ atmoplay/videos/ mge/mge/assets/videos/", "from mge.zip")
+        T.eq(of("mgeDev/mge/../atmoplay/"), "mgeDev/videos/ atmoplay/videos/ mgeDev/mge/assets/videos/ " ..
+            "mge/mge/assets/videos/", "without ../")
+        Video.FOLDERS = { "x/" }
+        T.eq(of("mgeDev/atmoplay/"), "x/", "MGE's copy: MGE's own")
+    end)
+    ATMOPLAY.scriptPath, Video.FOLDERS = path, folders
+    assert(ok, err)
 end)

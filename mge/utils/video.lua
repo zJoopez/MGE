@@ -1,7 +1,7 @@
--- Video screens (docs/atmo-video-plan.md): attaching converted videos (Toribash/custom/<name>/, from
+-- Video screens (docs/atmo-video-plan.md): attaching converted videos (MGE's assets/videos/<name>/, from
 -- tools/video_convert.ps1) to atmo boxes, previewing them with Atmo Play's player, and the blocks World > Export >
--- Video mod writes (Save writes none). Screens showing the same video share its playback and loop; one video of
--- the mod has the sound
+-- Video mod writes (Save writes none: versions stay small). Screens showing the same video share its playback and
+-- loop; one video of the mod has the sound
 
 local ModData = MGE.ModData
 local Atmo = MGE.Atmo
@@ -11,37 +11,72 @@ local Driver = MGE.AtmoPlay.Driver
 local Player = MGE.AtmoPlay.Video
 local Drawer = MGE.AtmoPlay.Drawer
 
+---Under data/script, without ../ (the game's io.open refuses it)
+local function normalized(path)
+    local out, n = path, 1
+    while n > 0 do out, n = out:gsub("[^/]+/%.%./", "", 1) end
+    return out
+end
+
 ---@class MGEVideo
 local Video = {
-    FOLDER = "custom/",
+    -- converted videos, with MGE's other editor assets (the converter writes here; custom/ is the game's, per player)
+    FOLDER = normalized(MGE.scriptPath .. "assets/videos/"),
     HOOKS = "mge_video",
     FRONT = 0.06, -- the preview's extra thickness: in front of MGE's own box and its highlight
     -- and this much narrower on each side: faces in the same plane as MGE's box (another color) z-fought
     INSET = 0.01,
     SCREEN_WIDTH = 6.4, -- a new screen's (newScreen)
     SCREEN_DEPTH = 0.2,
-    -- a mod's videos together: a 1.48 GB export and its /lm worked in game (1.7 GB crashed MGE when its Save held
-    -- it whole). Kept under 2 GB: Lua 5.1 seeks with 32-bit offsets on Windows (inferred)
+    -- an exported mod's videos together: 1.48 GB and its /lm worked in game (1.7 GB crashed MGE when a Save held it
+    -- whole). Kept under 2 GB: Lua 5.1 seeks with 32-bit offsets on Windows (inferred)
     MAX_PACK = 1900 * 1024 * 1024,
 }
 MGE.Video = Video
+-- Converted video folders, first found wins: MGE's assets (the converter writes there), then the players' (a mod and
+-- its video folders shared apart: Atmo Play's videos/, beside the repo's or the release's atmoplay.lua). The picker,
+-- the export and the preview (MGE's copy of the player) all look in these
+Video.FOLDERS = { Video.FOLDER }
+for _, dir in ipairs({ normalized(MGE.scriptPath .. "../videos/"), "atmoplay/videos/" }) do
+    if dir ~= Video.FOLDERS[#Video.FOLDERS] then Video.FOLDERS[#Video.FOLDERS + 1] = dir end
+end
+Player.FOLDERS = Video.FOLDERS
 
-local function readRoot(path)
-    local file = io.open(path, "rb", true)
+---@param path string under data/script
+local function readFile(path)
+    local file = io.open(path, "rb")
     if not file then return nil end
     local data = file:read("*a")
     file:close()
     return data
 end
 
----@return table? info a converted folder's info.txt
+---@class MGEVideoFolderInfo a converted folder's info.txt
+---@field dir string the folder, under data/script, "/" at the end
+---@field fps integer
+---@field frames integer
+---@field audio boolean
+---@field divs integer[]
+---@field bytes integer? its files together (converters before 2026-12-01: none)
+---@field frame string "WxH"
+---@field texture string "WxH"
+---@field sizes string "1,2,4"
+
+---@return MGEVideoFolderInfo? info the first folder (Video.FOLDERS) holding the video
 function Video.folderInfo(name)
     if not tostring(name):match("^[%w_-]+$") then return nil end
-    local text = readRoot(Video.FOLDER .. name .. "/info.txt")
+    local dir, text
+    for _, folder in ipairs(Video.FOLDERS) do
+        dir = folder .. name .. "/"
+        text = readFile(dir .. "info.txt")
+        if text then break end
+    end
     if not text or not text:match("^atmovideo %d") then return nil end
     local info = {
+        dir = dir,
         fps = tonumber(text:match("fps (%d+)")), frames = tonumber(text:match("frames (%d+)")),
         audio = text:match("audio audio%.ogg") ~= nil, divs = Player.folderDivs(text),
+        bytes = tonumber(text:match("\nbytes (%d+)")),
     }
     if not text:match("\nper 4") then return nil end -- converted by an older version
     local w, h = text:match("frame (%d+) (%d+)")
@@ -63,7 +98,7 @@ function Video.stale(entry, name)
     local index = entry.index
     if not index then return true end
     local first = entry.read(index.first[1], index.last[1] - index.first[1] + 1)
-    return Player.decode(first) ~= readRoot(Video.FOLDER .. name .. "/f00001.png")
+    return Player.decode(first) ~= readFile(info.dir .. "f00001.png")
 end
 
 -- the escapes Player.decode undoes
@@ -97,25 +132,31 @@ local function videoFiles(info)
     return files
 end
 
----Whether a converted video can be packed: all its files there, at most `limit` bytes (none is read)
+---Whether a converted video can be packed: at most `limit` bytes, by info.txt's total; without one (an older
+---converter), every file there, opened for its size (thousands of files: ~0.2 s)
 ---@param limit integer? default MAX_PACK
 ---@return integer? bytes
 ---@return string? err
 ---@return table? info
 function Video.check(name, limit)
     local info = Video.folderInfo(name)
-    if not info then return nil, "no video " .. tostring(name) .. " in Toribash/" .. Video.FOLDER end
+    if not info then return nil, "no video " .. tostring(name) .. " in a video folder" end
+    local function tooBig()
+        return nil, string.format("%s is too big for a mod (%d MB for all videos): convert it smaller", name,
+            math.floor(Video.MAX_PACK / 1048576))
+    end
+    if info.bytes then
+        if info.bytes > (limit or Video.MAX_PACK) then return tooBig() end
+        return info.bytes, nil, info
+    end
     local total = 0
     for _, each in ipairs(videoFiles(info)) do
-        local handle = io.open(Video.FOLDER .. name .. "/" .. each.file, "rb", true)
+        local handle = io.open(info.dir .. each.file, "rb")
         local size = handle and handle:seek("end") or 0
         if handle then handle:close() end
         if size == 0 then return nil, name .. ": " .. each.file .. " is missing" end
         total = total + size
-        if total > (limit or Video.MAX_PACK) then
-            return nil, string.format("%s is too big for a mod (%d MB for all videos): convert it smaller", name,
-                math.floor(Video.MAX_PACK / 1048576))
-        end
+        if total > (limit or Video.MAX_PACK) then return tooBig() end
     end
     return total, nil, info
 end
@@ -126,7 +167,7 @@ function Video.writeBlock(name, info, write)
     write(string.format("#atmovideo 2 name=%s fps=%d frames=%d per=4 frame=%s texture=%s sizes=%s\r\n", name,
         info.fps, info.frames, info.frame, info.texture, info.sizes))
     for _, each in ipairs(videoFiles(info)) do
-        local data = readRoot(Video.FOLDER .. name .. "/" .. each.file)
+        local data = readFile(info.dir .. each.file)
         if not data then error(name .. ": " .. each.file .. " is missing", 0) end
         Video.encode(write, data, each.marker)
     end
@@ -282,7 +323,7 @@ local function sourceVideo(name)
     return nil
 end
 
----@return string[] names the converted videos, and those in the open mod
+---@return string[] names the converted videos (every video folder), and those in the open mod
 function Video.list()
     local names, seen = {}, {}
     local function add(name)
@@ -291,15 +332,17 @@ function Video.list()
             names[#names + 1] = name
         end
     end
-    for _, name in ipairs(get_folders("custom") or {}) do
-        if Video.folderInfo(name) then add(name) end
+    for _, dir in ipairs(Video.FOLDERS) do
+        for _, name in ipairs(get_folders("data/script/" .. dir:gsub("/$", "")) or {}) do
+            if not seen[name] and Video.folderInfo(name) then add(name) end
+        end
     end
     for _, each in ipairs(Atmo.videos(MGE.sourcePath)) do add(each.name) end
     table.sort(names)
     return names
 end
 
----@return number height over width of a video's picture (custom/, else the open mod's), 3 / 4 when unknown
+---@return number height over width of a video's picture (its folder's, else the open mod's), 3 / 4 when unknown
 function Video.aspect(name)
     local info = Video.folderInfo(name)
     local size = info and info.frame
@@ -331,40 +374,138 @@ function Video.newScreen(name, viewDir)
     } }
 end
 
----Videos only `path` holds (their custom/ folder is gone): saving over it without them would lose them
----@param path string? under data/mod
----@return string[] names
-function Video.onlyIn(path)
-    local names = {}
-    for _, entry in ipairs(Atmo.videos(path)) do
-        if not Video.folderInfo(entry.name) then names[#names + 1] = entry.name end
-    end
-    return names
-end
-
----Save keeps the video (Video.save): it warns only about a screen's video with no copy anywhere (not in the target,
----the open file or custom/). nil: nothing missing
----@param source string? the open file, under data/mod
----@param target string where Save writes
----@return string? warning
-function Video.saveWarning(source, target)
-    local missing = {}
-    for _, item in ipairs((Video.savePlan(source, target))) do
-        if item.how == "missing" then missing[#missing + 1] = item.name end
-    end
-    if not missing[1] then return nil end
-    return "No copy of the video " .. table.concat(missing, ", ") .. " (not in " .. target .. ", the open file or " ..
-        "Toribash/custom/): the saved mod won't have it."
-end
 
 ---@class AtmoVideoItem one block an export writes: a mod's copied, or a converted folder packed
 ---@field entry AtmoModVideo?
 ---@field name string?
 ---@field info table?
----@field bytes integer its size, for the export's progress
+---@field bytes integer? its size, for the progress (a copied one's: its entry's)
+
+Video.COPY = 1024 * 1024 -- bytes a piece when copying
+
+local function sizeOf(item) return item.bytes or (item.entry and item.entry.size) or 0 end
+
+---Writes one item's block a piece at a time: a mod's copied, or a converted folder packed
+---@param out fun(part: string)
+---@param item AtmoVideoItem
+---@param done fun(bytes: integer)? after each piece: the item's bytes done so far
+local function writeItem(out, item, done)
+    local entry = item.entry
+    if entry then
+        local last = ""
+        for at = entry.from, entry.to, Video.COPY do
+            last = entry.read(at, math.min(Video.COPY, entry.to - at + 1))
+            out(last)
+            if done then done(at + #last - entry.from) end
+        end
+        if last:sub(-1) ~= "\n" then out("\r\n") end
+    else
+        local written = 0
+        Video.writeBlock(item.name, item.info, function(part)
+            out(part)
+            written = written + #part
+            if done then done(math.min(written, item.bytes or 0)) end
+        end)
+    end
+end
+
+---The mod's own lines as written: CRLF, ending in a line break
+---@param text string LF
+---@return string
+local function headOf(text) return (text:gsub("\r?\n", "\r\n")) .. "\r\n" end
+
+---A write that fails (a full disk) stops what's writing before anything after it is written
+---@param handle file*
+---@param data string
+local function put(handle, data)
+    local ok, err = handle:write(data)
+    if not ok then error("can't write: " .. tostring(err), 0) end
+end
+
+---------------------------------------------------------------------------------------------------- jobs over frames
+
+-- The export writes over frames: at most WRITE_SLICE of each drawn frame (a 1.5 GB write froze the game for
+-- seconds), a coroutine resumed from draw2d. Lua 5.1 can't yield across pcall: resume catches its errors instead
+Video.WRITE_SLICE = 0.025 -- s a frame
+Video.WRITE_SAY_EVERY = 3 -- s between progress lines
+local JOB_HOOKS = "mge_video_write"
+
+---@class MGEVideoJob
+---@field co thread
+---@field files file*[] opened by it, closed when it ends
+---@field what string "exporting the video"
+---@field path string
+---@field total integer bytes
+---@field done integer
+---@field saidAt number
+---@field sliceStart number
+---@field onDone fun(ok: boolean)?
+
+---@type MGEVideoJob?
+local job = nil
+
+---@return boolean an export is writing video
+function Video.writing() return job ~= nil end
+
+---Inside a job: yields once this frame's slice is used (outside one, never)
+local function jobYield()
+    if job and coroutine.running() == job.co and os.clock_real() - job.sliceStart >= Video.WRITE_SLICE then
+        coroutine.yield()
+    end
+end
+
+---Ends the job: its files closed, the hook gone
+---@param ok boolean written whole
+local function finishJob(ok, err)
+    local ended = job
+    if not ended then return end
+    job = nil
+    remove_hooks(JOB_HOOKS)
+    for _, handle in ipairs(ended.files) do pcall(handle.close, handle) end -- closed ones: an error, caught
+    if not ok then
+        MGE.say("couldn't finish " .. ended.what .. (err and ": " .. tostring(err) or "") .. " (" .. ended.path ..
+            " may be incomplete)")
+    end
+    if ended.onDone then ended.onDone(ok) end
+end
+
+---Runs body over frames
+---@param body fun(j: MGEVideoJob) writes, calling jobYield between pieces and setting j.done; its files in j.files
+---@return boolean started
+local function startJob(what, path, total, body, onDone)
+    if job then
+        MGE.say("video is still being written: wait for it")
+        return false
+    end
+    local j = { what = what, path = path, total = math.max(total, 1), done = 0, saidAt = os.clock_real(),
+        sliceStart = 0, onDone = onDone, files = {} }
+    j.co = coroutine.create(function() body(j) end)
+    job = j
+    add_hook("draw2d", JOB_HOOKS, function()
+        if job ~= j then return end
+        j.sliceStart = os.clock_real()
+        local ok, err = coroutine.resume(j.co)
+        if not ok then return finishJob(false, err) end
+        if coroutine.status(j.co) == "dead" then return finishJob(true) end
+        if j.sliceStart - j.saidAt >= Video.WRITE_SAY_EVERY then
+            j.saidAt = j.sliceStart
+            MGE.say(string.format("%s: %d%%", what, math.floor(j.done / j.total * 100)))
+        end
+    end)
+    MGE.say(string.format("%s %s (%.0f MB) a little each frame: keep MGE open", what, path, total / 1048576))
+    return true
+end
+
+---Stops video being written (MGE quitting)
+function Video.stopWriting() finishJob(false, "stopped") end
+
+---------------------------------------------------------------------------------------------------- export
+
+-- World > Export > Video mod: the copy to share, the mod with its screens' videos. Written fresh, so only the videos
+-- in use; at most MAX_PACK of them
 
 ---What an export writes: a block for each video the screens show, copied from the open mod's file when it holds the
----same, else packed from custom/
+---same, else packed from its folder
 ---@param sources AtmoModVideo[] the open mod's file's
 ---@return AtmoVideoItem[] items
 ---@return string[] messages
@@ -395,36 +536,31 @@ function Video.exportPlan(sources)
     return items, notes, complete
 end
 
-local COPY = 1024 * 1024
+-- An export asks first past this much video: the game reads the whole mod on every load (1.5 GB froze it 2-3.5 s),
+-- and playing it writes each texture to disk; a mod shared apart from its video folders does neither
+Video.EXPORT_WARN = 500 * 1024 * 1024
 
----Writes one item's block a piece at a time: a mod's copied, or a converted folder packed
----@param out fun(part: string)
----@param item AtmoVideoItem
----@param done fun(bytes: integer)? after each piece: the item's bytes done so far
-local function writeItem(out, item, done)
-    local entry = item.entry
-    if entry then
-        local last = ""
-        for at = entry.from, entry.to, COPY do
-            last = entry.read(at, math.min(COPY, entry.to - at + 1))
-            out(last)
-            if done then done(at + #last - entry.from) end
-        end
-        if last:sub(-1) ~= "\n" then out("\r\n") end
-    else
-        local written = 0
-        Video.writeBlock(item.name, item.info, function(part)
-            out(part)
-            written = written + #part
-            if done then done(math.min(written, item.bytes or 0)) end
-        end)
+---What an export asks before writing: videos left out (they don't fit), a mod big enough to freeze each load. nil:
+---nothing to ask
+---@param items AtmoVideoItem[] Video.exportPlan's
+---@param notes string[]
+---@param complete boolean
+---@return string?
+function Video.exportQuestion(items, notes, complete)
+    local lines, total = {}, 0
+    for _, item in ipairs(items) do total = total + sizeOf(item) end
+    if not complete then
+        lines[#lines + 1] = "Not every video fits in the mod:\n" .. table.concat(notes, "\n") ..
+            "\nIts screens stay black for players without the video."
     end
+    if total > Video.EXPORT_WARN then
+        lines[#lines + 1] = string.format("The video mod would hold %.0f MB of video: the game reads all of it on " ..
+            "every load (1.5 GB froze it 2-3.5 s). Sharing the mod and its video folders apart doesn't (players put " ..
+            "them in data/script/atmoplay/videos).", total / 1048576)
+    end
+    if not lines[1] then return nil end
+    return table.concat(lines, "\n") .. "\nExport anyway?"
 end
-
----The mod's own lines as written: CRLF, ending in a line break
----@param text string LF
----@return string
-local function headOf(text) return (text:gsub("\r?\n", "\r\n")) .. "\r\n" end
 
 ---Writes a mod with its videos a piece at a time, nothing joined in memory
 ---@param out fun(part: string) writes; a piece at a time (a copied MB, a packed file's parts)
@@ -436,7 +572,7 @@ local function writeExportTo(out, text, items, done)
     local finished = 0
     for _, item in ipairs(items) do
         writeItem(out, item, done and function(bytes) done(finished + bytes) end)
-        finished = finished + (item.bytes or 0)
+        finished = finished + sizeOf(item)
     end
 end
 
@@ -451,90 +587,13 @@ function Video.writeExport(path, text, items)
         MGE.say("can't write " .. path)
         return false
     end
-    local ok, err = pcall(writeExportTo, function(part) file:write(part) end, text, items)
+    local ok, err = pcall(writeExportTo, function(part) put(file, part) end, text, items)
     file:close()
     if not ok then MGE.say("couldn't write the video: " .. tostring(err)) end
     return ok
 end
 
----------------------------------------------------------------------------------------------------- jobs over frames
-
--- Export and Save write video over frames: at most EXPORT_SLICE of each drawn frame (a 1.5 GB export froze the game
--- for seconds), a coroutine resumed from draw2d. Lua 5.1 can't yield across pcall: resume catches its errors instead
-Video.EXPORT_SLICE = 0.025 -- s a frame
-Video.EXPORT_SAY_EVERY = 3 -- s between progress lines
-local JOB_HOOKS = "mge_video_export"
-
----@class MGEVideoJob
----@field co thread
----@field file file*? closed when it ends
----@field what string "exporting the video", "saving the video"
----@field path string
----@field total integer bytes
----@field done integer
----@field saidAt number
----@field sliceStart number
----@field onDone fun(ok: boolean)?
-
----@type MGEVideoJob?
-local job = nil
-
----@return boolean an export or save is writing video
-function Video.exporting() return job ~= nil end
-
----Inside a job: yields once this frame's slice is used (outside one, never)
-local function jobYield()
-    if job and coroutine.running() == job.co and os.clock_real() - job.sliceStart >= Video.EXPORT_SLICE then
-        coroutine.yield()
-    end
-end
-
----Ends the job: the file closed, the hook gone
----@param ok boolean written whole
-local function finishJob(ok, err)
-    local ended = job
-    if not ended then return end
-    job = nil
-    remove_hooks(JOB_HOOKS)
-    if ended.file then pcall(ended.file.close, ended.file) end
-    if not ok then
-        MGE.say("couldn't finish " .. ended.what .. (err and ": " .. tostring(err) or "") .. " (" .. ended.path ..
-            " may be incomplete)")
-    end
-    if ended.onDone then ended.onDone(ok) end
-end
-
----Runs body over frames
----@param body fun(j: MGEVideoJob) writes, calling jobYield between pieces and setting j.done
----@return boolean started
-local function startJob(what, path, total, body, onDone)
-    if job then
-        MGE.say("video is still being written: wait for it")
-        return false
-    end
-    local j = { what = what, path = path, total = math.max(total, 1), done = 0, saidAt = os.clock_real(),
-        sliceStart = 0, onDone = onDone }
-    j.co = coroutine.create(function() body(j) end)
-    job = j
-    add_hook("draw2d", JOB_HOOKS, function()
-        if job ~= j then return end
-        j.sliceStart = os.clock_real()
-        local ok, err = coroutine.resume(j.co)
-        if not ok then return finishJob(false, err) end
-        if coroutine.status(j.co) == "dead" then return finishJob(true) end
-        if j.sliceStart - j.saidAt >= Video.EXPORT_SAY_EVERY then
-            j.saidAt = j.sliceStart
-            MGE.say(string.format("%s: %d%%", what, math.floor(j.done / j.total * 100)))
-        end
-    end)
-    MGE.say(string.format("%s %s (%.0f MB) a little each frame: keep MGE open", what, path, total / 1048576))
-    return true
-end
-
----Stops video being written (MGE quitting)
-function Video.stopExport() finishJob(false, "stopped") end
-
----Starts writing a mod with its videos, EXPORT_SLICE a frame; onDone(true) once written
+---Starts writing a mod with its videos, WRITE_SLICE a frame; onDone(true) once written
 ---@param path string Files path, not a file the items copy from
 ---@param text string the mod without them (LF)
 ---@param items AtmoVideoItem[]
@@ -551,224 +610,60 @@ function Video.startExport(path, text, items, onDone)
         return false
     end
     local total = #text
-    for _, item in ipairs(items) do total = total + (item.bytes or 0) end
+    for _, item in ipairs(items) do total = total + sizeOf(item) end
     return startJob("exporting the video", path, total, function(j)
-        j.file = file
+        j.files[1] = file
         writeExportTo(function(part)
-            file:write(part)
+            put(file, part)
             jobYield()
         end, text, items, function(bytes) j.done = #text + bytes end)
     end, onDone)
 end
 
----------------------------------------------------------------------------------------------------- save with video
+---------------------------------------------------------------------------------------------------- save
 
--- Save keeps the video (docs/atmo-video-plan.md, Saving): the video blocks first, the mod's own lines last. Save
--- rewrites those lines in place ("r+b"; scripts can't rename or delete, and a file can't be copied onto itself). A
--- new or reconverted video's block goes after the current end, then the lines behind it; a replaced block's header
--- turns "#atmovideo 0" (one byte: unplayable). A file can't shrink: freed room becomes "#atmovideo pad" comment lines
--- (Format.withoutVideos drops them), each short (the game's line length limit is unknown)
-local PAD = "#atmovideo pad"
-local PAD_LINE = 202 -- bytes a pad line at most
+-- Save writes no video: the mod's lines only, so it stays quick and versions small (screens play from their folders
+-- here; the export is the copy to share). A file that holds video is written without it too: asked first
 
----Pad lines filling exactly n bytes
----@param n integer
----@return string
-function Video.pad(n)
-    if n <= 0 then return "" end
-    if n < #PAD + 2 then return string.rep(" ", n - 1) .. "\n" end -- too short for a pad line: a blank one
-    local lines = math.ceil(n / PAD_LINE)
-    local base = math.floor(n / lines)
-    local extra = n - base * lines
-    local out = {}
-    for i = 1, lines do
-        local length = base + (i <= extra and 1 or 0)
-        out[i] = PAD .. string.rep(" ", length - #PAD - 2) .. "\r\n"
-    end
-    return table.concat(out)
-end
+---@class MGEVideoSavePlan what Save leaves out of the video (Video.prepareSave)
+---@field target string under data/mod
+---@field dropped string[] videos the target holds: Save writes it without them
+---@field unsaved string[] screens' videos with no folder, not in the target either: after the save, nowhere to play from
+---@field outside boolean the screens show video (it plays from its folder here)
 
----@class MGEVideoSaveItem
----@field name string
----@field how "keep"|"copy"|"pack"|"missing" in the target already / from the open file / from custom/ / nowhere
----@field entry AtmoModVideo?
----@field info table?
----@field bytes integer?
-
----Where each screen's video comes from when saving to target: the target's own block unless custom/ holds a newer
----conversion, then the open file's, then custom/
----@param source string? the open file, under data/mod
+---What Save leaves out of the video
 ---@param target string under data/mod
----@return MGEVideoSaveItem[] items
----@return AtmoModVideo[] blocks every block the target holds (replaced and unplayable ones too)
-function Video.savePlan(source, target)
-    local inTarget, inSource = {}, {}
-    local blocks = Atmo.videos(target)
-    for _, each in ipairs(blocks) do
-        if each.index then inTarget[each.name] = each end
-    end
-    if source and source ~= target then
-        for _, each in ipairs(Atmo.videos(source)) do
-            if each.index then inSource[each.name] = each end
+---@return MGEVideoSavePlan
+function Video.prepareSave(target)
+    local plan = { target = target, dropped = {}, unsaved = {}, outside = Video.names()[1] ~= nil }
+    local held = {}
+    for _, each in ipairs(Atmo.videos(target)) do
+        if each.index and not held[each.name] then
+            held[each.name] = true
+            plan.dropped[#plan.dropped + 1] = each.name
         end
     end
-    local items = {}
     for _, name in ipairs(Video.names()) do
-        local own, other = inTarget[name], inSource[name]
-        local item
-        if own and not Video.stale(own, name) then
-            item = { name = name, how = "keep", entry = own }
-        elseif other and not Video.stale(other, name) then
-            item = { name = name, how = "copy", entry = other, bytes = other.size }
-        else
-            local bytes, _, info = Video.check(name)
-            if bytes then
-                item = { name = name, how = "pack", info = info, bytes = bytes }
-            elseif own then -- custom/'s newer one can't be packed: the old one stays
-                item = { name = name, how = "keep", entry = own }
-            elseif other then
-                item = { name = name, how = "copy", entry = other, bytes = other.size }
-            else
-                item = { name = name, how = "missing" }
-            end
-        end
-        items[#items + 1] = item
+        if not held[name] and not Video.folderInfo(name) then plan.unsaved[#plan.unsaved + 1] = name end
     end
-    return items, blocks
+    return plan
 end
 
----The parts of a file before and between its blocks, and where the last block ends
----@param blocks AtmoModVideo[]
----@return { from: integer, length: integer }[] gaps
----@return integer lastEnd the last block's last byte
-local function gapsOf(blocks)
-    local sorted = {}
-    for i, b in ipairs(blocks) do sorted[i] = b end
-    table.sort(sorted, function(a, b) return a.from < b.from end)
-    local gaps, pos = {}, 1
-    for _, b in ipairs(sorted) do
-        if b.from > pos then gaps[#gaps + 1] = { from = pos, length = b.from - pos } end
-        pos = math.max(pos, b.to + 1)
+---What Save leaves out, asked before saving: video the file holds, screens' videos with no copy to play from after
+---the save. nil: nothing
+---@param plan MGEVideoSavePlan
+---@return string?
+function Video.saveWarning(plan)
+    local lines = {}
+    if plan.dropped[1] then
+        lines[#lines + 1] = plan.target .. " holds the video " .. table.concat(plan.dropped, ", ") ..
+            ": Save writes the mod without it (World > Export > Video mod first keeps a copy with it)."
     end
-    return gaps, pos - 1
-end
-
----Writes the mod and its screens' videos to path. "plain": no video in it or to add, write the text as before;
----"done": written now (the lines rewritten in place); "started": written over frames, onDone(ok) after
----@param path string under data/mod
----@param text string the mod (LF)
----@param source string? the open file, under data/mod
----@param onDone fun(ok: boolean)? a started save's end (only "started" calls it)
----@return "plain"|"done"|"started"|nil how nil: failed (said)
----@return string[] missing the screens' videos the saved mod lacks (no copy anywhere)
-function Video.save(path, text, source, onDone)
-    local items, blocks = Video.savePlan(source, path)
-    local missing, adds, replaced = {}, {}, {}
-    for _, item in ipairs(items) do
-        if item.how == "missing" then
-            missing[#missing + 1] = item.name
-        elseif item.how ~= "keep" then
-            adds[#adds + 1] = item
-            replaced[item.name] = true
-        end
+    if plan.unsaved[1] then
+        lines[#lines + 1] = "No converted folder for the video " .. table.concat(plan.unsaved, ", ") ..
+            ": after saving it plays from nowhere (World > Export > Video mod from the file holding it keeps it)."
     end
-    if not blocks[1] and not adds[1] then return "plain", missing end
-    local head = headOf(text)
-    local file = ((MGE.modFolder .. path):gsub("^%.%./", ""))
-    local function done(ok)
-        Atmo.forgetVideos(path)
-        if onDone then onDone(ok) end
-    end
-    local total = #head
-    for _, item in ipairs(adds) do total = total + (item.bytes or 0) end
-
-    if not blocks[1] then
-        -- the first video: the lines first (a save cut short still loads), then the blocks; the next save moves the
-        -- lines behind them
-        local handle = io.open(file, "wb", true)
-        if not handle then
-            MGE.say("can't write " .. path)
-            return nil, missing
-        end
-        local started = startJob("saving the video", path, total, function(j)
-            j.file = handle
-            handle:write(head)
-            local finished = #head
-            for _, item in ipairs(adds) do
-                writeItem(function(part)
-                    handle:write(part)
-                    jobYield()
-                end, item, function(bytes) j.done = finished + bytes end)
-                finished = finished + (item.bytes or 0)
-            end
-        end, done)
-        if not started then handle:close() end
-        return started and "started" or nil, missing
-    end
-
-    local reader, size = Atmo.modReader(path)
-    local handle = reader and size and io.open(file, "r+b", true)
-    if not handle then
-        MGE.say("can't write " .. path .. " in place")
-        return nil, missing
-    end
-    local gaps, lastEnd = gapsOf(blocks)
-    ---Gaps that aren't pad yet become pad (the mod's lines from before: they move to the end)
-    local function padGaps(list)
-        for _, gap in ipairs(list) do
-            if reader(gap.from, #PAD) ~= PAD then
-                handle:seek("set", gap.from - 1)
-                handle:write(Video.pad(gap.length))
-            end
-        end
-    end
-
-    if not adds[1] then
-        -- the usual save: the lines rewritten after the last block, pad for what they no longer fill
-        local ok, err = pcall(function()
-            padGaps(gaps)
-            handle:seek("set", lastEnd)
-            handle:write(head)
-            local rest = size - lastEnd - #head
-            if rest > 0 then handle:write(Video.pad(rest)) end
-        end)
-        handle:close()
-        -- the blocks didn't move: the scan stays good. No onDone: the caller finishes a "done" save
-        if ok then Atmo.keepVideos(path) else Atmo.forgetVideos(path) end
-        if not ok then
-            MGE.say("couldn't save " .. path .. ": " .. tostring(err))
-            return nil, missing
-        end
-        return "done", missing
-    end
-
-    -- new blocks after the current end (the old lines still load if this is cut short), then the replaced blocks
-    -- turned off, the old lines padded, the new lines last
-    local started = startJob("saving the video", path, total, function(j)
-        j.file = handle
-        handle:seek("end")
-        local finished = 0
-        for _, item in ipairs(adds) do
-            writeItem(function(part)
-                handle:write(part)
-                jobYield()
-            end, item, function(bytes) j.done = finished + bytes end)
-            finished = finished + (item.bytes or 0)
-        end
-        for _, b in ipairs(blocks) do
-            if replaced[b.name] and reader(b.from, 12) == "#atmovideo 2" then
-                handle:seek("set", b.from - 1 + 11)
-                handle:write("0")
-            end
-        end
-        padGaps(gaps)
-        if size > lastEnd then padGaps({ { from = lastEnd + 1, length = size - lastEnd } }) end
-        handle:seek("end")
-        handle:write(head)
-        j.done = j.total
-    end, done)
-    if not started then handle:close() end
-    return started and "started" or nil, missing
+    return lines[1] and table.concat(lines, "\n") or nil
 end
 
 ---------------------------------------------------------------------------------------------------- preview
@@ -916,7 +811,7 @@ add_hook("resolution_changed", Video.HOOKS, function()
     if set then pcall(set.reloadTextures, set) end
 end)
 table.insert(MGE.onQuit, function()
-    Video.stopExport()
+    Video.stopWriting()
     Video.close()
     remove_hooks(Video.HOOKS)
 end)

@@ -148,6 +148,8 @@ try {
         }
         # the folder video frames are written into (scripts can't create it)
         $atmoPlay += @{ file = "atmoplay/video/readme.txt"; entry = "atmoplay/atmoplay/video/readme.txt" }
+        # the players' video folders (a mod and its video shared apart): data/script/atmoplay/videos/<name>/
+        $atmoPlay += @{ file = "videos/readme.txt"; entry = "atmoplay/videos/readme.txt" }
         $atmoPlay += @{ file = "docs/atmoplay-readme.md"; entry = "atmoplay/README.md" }
         $atmoPlay += @{ file = "LICENSE"; entry = "atmoplay/LICENSE" }
         Write-Zip $atmoPlayOut $atmoPlay

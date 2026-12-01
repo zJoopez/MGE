@@ -305,8 +305,9 @@ local function modReader(path)
 end
 Atmo.modReader = modReader
 
--- The last scan per file: a scan jumps through every block (1.48 GB mod: 62 ms) and opening, the preview and Save
--- each ask. Kept while the file's size and both ends match; not for a text held whole (it would stay in memory)
+-- The last scan per file: a scan jumps through every block (1.48 GB mod: 62 ms) and opening, the preview, Save and
+-- the export each ask. Kept while the file's size and both ends match; not for a text held whole (it would stay in
+-- memory)
 local scans = {}
 local SCAN_SIGN = 4096
 
@@ -352,26 +353,6 @@ end
 function Atmo.videos(path)
     local scan = Atmo.scan(path)
     return scan and scan.videos or {}
-end
-
----Drops a file's kept scan (after MGE wrote it: a block turned off in place keeps size and ends)
----@param path string? under data/mod
-function Atmo.forgetVideos(path)
-    if path then scans[path] = nil end
-end
-
----Keeps a file's scan after MGE rewrote only what's outside its blocks (they didn't move): signed again, so the
----next ask doesn't scan
----@param path string? under data/mod
-function Atmo.keepVideos(path)
-    if not path or not scans[path] then return end
-    local last = scans[path]
-    local read, size = modReader(path)
-    if not read or not size then
-        scans[path] = nil
-        return
-    end
-    last.size, last.sign = size, signOf(read, size)
 end
 
 ---Appends an atmo text's lines as Atmo Play's "#@ " comment lines (the game skips them)

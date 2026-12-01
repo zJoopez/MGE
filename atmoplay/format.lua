@@ -293,7 +293,7 @@ end
 function Format.withoutVideos(read, size, videos)
     local parts = {}
     for _, gap in ipairs(Format.videoGaps(size, videos)) do parts[#parts + 1] = read(gap.from, gap.length) end
-    return Format.dropPads(table.concat(parts))
+    return table.concat(parts)
 end
 
 ---The parts of a file outside its video blocks (a cut block takes all after it)
@@ -308,22 +308,6 @@ function Format.videoGaps(size, videos)
     end
     if at <= size then gaps[#gaps + 1] = { from = at, length = size - at + 1 } end
     return gaps
-end
-
--- MGE's in-place save fills room the mod's lines left with these comment lines (a file can't shrink)
-local PAD = "#atmovideo pad"
-
----A mod's text without MGE's pad: its pad lines, and lines of spaces only (room too short for a pad line)
----@param text string
----@return string
-function Format.dropPads(text)
-    if not (text:find(PAD, 1, true) or text:find("^ +\r?\n") or text:find("\n +\r?\n")) then return text end
-    local out = {}
-    for line in (text .. "\n"):gmatch("([^\n]*)\n") do
-        local bare = line:gsub("\r$", "")
-        if bare:sub(1, #PAD) ~= PAD and not bare:match("^ +$") then out[#out + 1] = line end
-    end
-    return table.concat(out, "\n")
 end
 
 ---Takes the video blocks out of a mod's text

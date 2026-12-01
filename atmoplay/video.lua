@@ -1,7 +1,7 @@
 -- Video on atmo screens (docs/atmo-video-plan.md): an atmo box with "video <name>", thin in y, shows PNG frames
 -- in real time with the game's music player. Frames come from the mod's "#atmovideo" block (tools/video_convert.ps1;
--- written one at a time into video/, which ships with the script: scripts can't create folders) or from
--- Toribash/custom/<name>/
+-- written one at a time into video/, which ships with the script: scripts can't create folders) or from a converted
+-- folder (Video.folders: the players' videos/<name>/, MGE's assets/videos/<name>/)
 
 local NS = ATMOPLAY_LOADING
 
@@ -112,7 +112,7 @@ end
 ---@field height integer? the full size's frame height in pixels (picking a size needs it)
 ---@field frame (fun(i: integer, div: integer): string)? texture i's bytes at a size (the mod's)
 ---@field audio (fun(): string)?
----@field folder string? custom/<name>/ (files instead of frame / audio)
+---@field folder string? its converted folder under data/script, "/" at the end (files instead of frame / audio)
 ---@field hasAudio boolean?
 
 ---@param index AtmoVideoIndex
@@ -168,11 +168,42 @@ function Video.textureFile(i, div)
     return string.format("f%05d_%d.png", i, div)
 end
 
----Toribash/custom/<name>/, by its info.txt
+---Under data/script, without ../ (the game's io.open refuses it)
+local function normalized(path)
+    local out, n = path, 1
+    while n > 0 do out, n = out:gsub("[^/]+/%.%./", "", 1) end
+    return out
+end
+
+-- Converted video folders: the players' (videos/ beside atmoplay.lua: a mod and its video folders shared apart; the
+-- release's data/script/atmoplay/videos), then MGE's assets/videos (beside Atmo Play's own folder: a dev copy, or Atmo
+-- Play from mge.zip; else where mge.zip unzips). MGE gives its copy of this module its own
+---@type string[]?
+Video.FOLDERS = nil
+
+---@return string[] folders under data/script, "/" at the end
+function Video.folders()
+    if Video.FOLDERS then return Video.FOLDERS end
+    local root = (NS.scriptPath:gsub("atmoplay/$", "")) -- the folder atmoplay.lua is in
+    local list, seen = {}, {}
+    local dirs = { root .. "videos/", "atmoplay/videos/", root .. "mge/assets/videos/", "mge/mge/assets/videos/" }
+    for _, dir in ipairs(dirs) do
+        dir = normalized(dir)
+        if not seen[dir] then seen[dir], list[#list + 1] = true, dir end
+    end
+    return list
+end
+
+---A converted folder (Video.folders), by its info.txt
 ---@return AtmoPlayVideoSource? source
 ---@return string? err
 local function fromFolder(name)
-    local file = io.open("custom/" .. name .. "/info.txt", "r", true)
+    local file, folder
+    for _, dir in ipairs(Video.folders()) do
+        folder = dir .. name .. "/"
+        file = io.open(folder .. "info.txt", "r")
+        if file then break end
+    end
     if not file then return nil end
     local text = file:read("*a")
     file:close()
@@ -180,7 +211,7 @@ local function fromFolder(name)
     if not text:match("^atmovideo %d") or not fps or fps < 1 or not frames or frames < 1 then return nil end
     if not text:match("\nper 4") then return nil, name .. " was converted by an older version: convert it again" end
     return {
-        fps = fps, frames = frames, folder = "custom/" .. name .. "/", divs = Video.folderDivs(text),
+        fps = fps, frames = frames, folder = folder, divs = Video.folderDivs(text),
         height = tonumber(text:match("\nframe %d+ (%d+)")), hasAudio = text:match("audio audio%.ogg") ~= nil,
     }
 end
@@ -226,9 +257,9 @@ function Video.new(name, mod)
     if not tostring(name):match("^[%w_-]+$") then return nil, "bad video name " .. tostring(name) end
     local source, err = fromMod(mod, name), nil
     if not source then source, err = fromFolder(name) end
-    if not source then return nil, err or "no video " .. name .. " in the mod or in Toribash/custom/" end
+    if not source then return nil, err or "no video " .. name .. " in the mod or in a video folder" end
     return setmetatable({ name = name, source = source, state = "stopped", slots = {}, paths = {}, slot = 0, written = {},
-        dir = ((NS.scriptPath .. "video/"):gsub("[^/]+/%.%./", "")) }, Player) -- the game's io.open can't do "../"
+        dir = normalized(NS.scriptPath .. "video/") }, Player)
 end
 
 ---Frees slot k's texture: a path still loaded would give the old texture back
@@ -279,7 +310,7 @@ function Player:show(i, div)
     if ready and ready.i == i and ready.div == div and ready.k == k then
         path, readMs, writeMs, ahead = ready.path, ready.readMs, ready.writeMs, true
     elseif source.folder then
-        path = "../../" .. source.folder .. Video.textureFile(i, div)
+        path = source.folder .. Video.textureFile(i, div)
     else
         path, readMs, writeMs = self:write(k, i, div)
     end
@@ -373,7 +404,7 @@ end
 ---@return string? path for the music player
 function Player:musicPath()
     local source = self.source
-    if source.folder then return source.hasAudio and source.folder .. "audio.ogg" or nil end
+    if source.folder then return source.hasAudio and "data/script/" .. source.folder .. "audio.ogg" or nil end
     if not source.audio then return nil end
     local path = self.dir .. self.name .. ".ogg"
     if not self.written[path] then

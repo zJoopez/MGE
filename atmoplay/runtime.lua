@@ -257,14 +257,14 @@ local function openVideo(screens, mods)
     local set, errors = Video.newSet(screens, mods)
     for _, err in ipairs(errors) do say(err) end
     if set then
-        -- not in the mod: it plays here from custom/, but players the mod is shared with see a black screen
+        -- not in the mod: it plays here from a video folder, but players without that folder see a black screen
         local fromFolder = {}
         for _, player in ipairs(set.players) do
             if player.source.folder then fromFolder[#fromFolder + 1] = player.name end
         end
         if fromFolder[1] then
-            say(table.concat(fromFolder, ", ") .. " not in the mod, played from Toribash/custom/: others see a black screen" ..
-                " (MGE: World > Export > Video mod)")
+            say(table.concat(fromFolder, ", ") .. " not in the mod, played from a video folder: players without it " ..
+                "see a black screen (MGE: World > Export > Video mod puts it in)")
         end
         set:play()
         Runtime.musicHint()
@@ -380,9 +380,8 @@ end
 ---@field videos table<string, table>? by name (Video.new)
 ---@field signature table? a video mod's: compared instead of reading it whole again
 
--- A mod with a video isn't read whole (hundreds of MB): its size, everything outside the blocks (MGE rewrites the
--- mod's lines in place, after the blocks, keeping the size) and each block's header line (a replaced one is turned
--- off in place)
+-- A mod with a video isn't read whole (hundreds of MB): its size, everything outside the blocks and each block's
+-- header line
 local function signatureOf(read, size, videos, file)
     local parts = {}
     for _, gap in ipairs(Format.videoGaps(size, videos)) do parts[#parts + 1] = { gap.from, read(gap.from, gap.length) } end

@@ -760,7 +760,7 @@ run("video: on videos play from the load; the player's Video off loads nothing, 
     assert(ok, err)
 end)
 
-run("video: a screen whose video isn't in the mod plays from custom/, and says so", function(game)
+run("video: a screen whose video isn't in the mod plays from MGE's folder, and says so", function(game)
     local Format = ATMOPLAY.Format
     local lines = { "env_obj 1", "    shape box", "    flag 8", "", Format.headerLine({ mode = Format.DRAW_MODE }) }
     for _, line in ipairs({ "env_obj a", "shape box", "pos 0 6 3", "sides 6.4 0.2 4.8", "video clip",
@@ -779,7 +779,7 @@ run("video: a screen whose video isn't in the mod plays from custom/, and says s
     local info = "atmovideo 1\nfps 10\nframes 4\nper 4\nframe 4 4\n"
     io.open = function(path, mode)
         if mode == "wb" then return { write = function() end, close = function() end } end
-        if path == "custom/mine/info.txt" then return { read = function() return info end, close = function() end } end
+        if path == ATMOPLAY.Video.folders()[1] .. "mine/info.txt" then return { read = function() return info end, close = function() end } end
         return path:match("readme%.txt$") and { close = function() end } or nil
     end
     load_texture, unload_texture = function() return 1 end, function() end

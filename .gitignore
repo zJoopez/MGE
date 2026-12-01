@@ -5,3 +5,5 @@ atmoplay.cfg
 atmoplay/video/*.png
 atmoplay/video/*.ogg
 tools/*_probe.lua
+videos/*
+!videos/readme.txt

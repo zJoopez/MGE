@@ -2,6 +2,7 @@
 local T = ...
 local Video, Atmo, ModData = MGE.Video, MGE.Atmo, MGE.ModData
 local Format = MGE.AtmoPlay.Format
+local DIR = Video.FOLDER -- converted videos (MGE's assets/videos), faked
 
 ---A block held as a string, as Atmo.videos describes a file's
 local function entryOf(block)
@@ -10,14 +11,14 @@ local function entryOf(block)
         size = video.to - video.from + 1, file = "m.tbm", read = (Format.reader(block)) }
 end
 
----Runs fn with a fake Toribash/custom/ and an atmo of two boxes and a ball
+---Runs fn with a fake assets/videos/ and an atmo of two boxes and a ball
 local function with(fn)
     local files = {}
     local function convert(name, first)
-        files["custom/" .. name .. "/info.txt"] = "atmovideo 1\r\nfps 15\r\nframes 8\r\nper 4\r\nframe 4 4\r\ntexture 4 16\r\naudio audio.ogg\r\n"
-        files["custom/" .. name .. "/f00001.png"] = first or (name .. " one\0\255")
-        files["custom/" .. name .. "/f00002.png"] = string.rep("two", 200)
-        files["custom/" .. name .. "/audio.ogg"] = "OggS"
+        files[DIR .. name .. "/info.txt"] = "atmovideo 1\r\nfps 15\r\nframes 8\r\nper 4\r\nframe 4 4\r\ntexture 4 16\r\naudio audio.ogg\r\n"
+        files[DIR .. name .. "/f00001.png"] = first or (name .. " one\0\255")
+        files[DIR .. name .. "/f00002.png"] = string.rep("two", 200)
+        files[DIR .. name .. "/audio.ogg"] = "OggS"
     end
     local realOpen, parsed = io.open, ModData.parsed
     io.open = function(path)
@@ -69,10 +70,10 @@ T.test("video: a folder packs into a block that reads back identical", function(
         local index = assert(Player.index(block, 1))
         T.eq(#index.first, 2)
         local function item(first, last) return Player.decode(block:sub(first, last)) end
-        T.eq(item(index.first[1], index.last[1]), files["custom/clip/f00001.png"])
-        T.eq(item(index.first[2], index.last[2]), files["custom/clip/f00002.png"])
-        T.eq(item(index.audio[1], index.audio[2]), files["custom/clip/audio.ogg"])
-        files["custom/clip/f00002.png"] = nil
+        T.eq(item(index.first[1], index.last[1]), files[DIR .. "clip/f00001.png"])
+        T.eq(item(index.first[2], index.last[2]), files[DIR .. "clip/f00002.png"])
+        T.eq(item(index.audio[1], index.audio[2]), files[DIR .. "clip/audio.ogg"])
+        files[DIR .. "clip/f00002.png"] = nil
         T.ok(not Video.pack("clip"))
         T.ok(not Video.pack("../clip"))
     end)
@@ -81,9 +82,9 @@ end)
 T.test("video: a folder's smaller sizes pack after the full ones; a different set of sizes is a new conversion", function()
     with(function(_, convert, files)
         convert("clip")
-        files["custom/clip/info.txt"] = files["custom/clip/info.txt"] .. "sizes 1 2\r\n"
+        files[DIR .. "clip/info.txt"] = files[DIR .. "clip/info.txt"] .. "sizes 1 2\r\n"
         T.ok(not Video.pack("clip"), "a size's files missing")
-        files["custom/clip/f00001_2.png"], files["custom/clip/f00002_2.png"] = "half one", "half two"
+        files[DIR .. "clip/f00001_2.png"], files[DIR .. "clip/f00002_2.png"] = "half one", "half two"
         local block = assert(Video.pack("clip"))
         T.ok(block:find(" sizes=1,2\r\n", 1, true) ~= nil, "in the header")
         local index = assert(MGE.AtmoPlay.Video.index(block, 1))
@@ -91,7 +92,7 @@ T.test("video: a folder's smaller sizes pack after the full ones; a different se
         local Player = MGE.AtmoPlay.Video
         local half = index.sizes[2]
         T.eq(Player.decode(block:sub(half.first[2], half.last[2])), "half two")
-        T.eq(Player.decode(block:sub(index.first[1], index.last[1])), files["custom/clip/f00001.png"])
+        T.eq(Player.decode(block:sub(index.first[1], index.last[1])), files[DIR .. "clip/f00001.png"])
         T.eq(Player.decode(block:sub(index.audio[1], index.audio[2])), "OggS")
         T.ok(not Video.stale(entryOf(block), "clip"), "the same")
         -- every item's length lands on the next marker (a wrong one would only slow the scan down)
@@ -106,10 +107,78 @@ T.test("video: a folder's smaller sizes pack after the full ones; a different se
         end
         T.eq(items, 5, "4 textures, the sound")
         T.eq(landed, items)
-        files["custom/clip/info.txt"] = files["custom/clip/info.txt"]:gsub("sizes 1 2", "sizes 1")
+        files[DIR .. "clip/info.txt"] = files[DIR .. "clip/info.txt"]:gsub("sizes 1 2", "sizes 1")
         T.ok(Video.stale(entryOf(block), "clip"), "converted again with other sizes")
     end)
 end)
+
+---Runs fn(disk, frames, step) with data/mod/ on a fake disk that writes in place as "r+b" does, and the job hook driven
+---by frames() (runs it until the job ends) or step() (one frame; false once there's no job). disk.room: bytes it
+---takes before a write fails (a full disk), nil: no end
+local function withDisk(fn)
+    local disk = {}
+    local realOpen = io.open
+    local previous = io.open
+    io.open = function(path, mode, root)
+        if path:sub(1, 9) ~= "data/mod/" then return previous(path, mode, root) end
+        if mode == "wb" then disk[path] = "" elseif not disk[path] then return nil end
+        local at = 0
+        return {
+            close = function() end,
+            seek = function(_, whence, to)
+                at = whence == "end" and #disk[path] + (to or 0) or whence == "cur" and at + (to or 0) or to or 0
+                return at
+            end,
+            read = function(_, n)
+                local part = disk[path]:sub(at + 1, at + n)
+                at = at + #part
+                return part
+            end,
+            write = function(self, part)
+                if mode == "rb" then error("read only") end
+                if disk.room then
+                    if disk.room < #part then return nil, "No space left on device" end
+                    disk.room = disk.room - #part
+                end
+                local data = disk[path]
+                if #data < at then data = data .. string.rep("\0", at - #data) end
+                disk[path] = data:sub(1, at) .. part .. data:sub(at + #part + 1)
+                at = at + #part
+                return self
+            end,
+        }
+    end
+    local hooks, clock, now = {}, os.clock_real, 0
+    local saved = { add_hook = add_hook, remove_hooks = remove_hooks, folder = MGE.modFolder }
+    add_hook = function(event, set, f) hooks[event .. "/" .. set] = f end
+    remove_hooks = function(set)
+        for key in pairs(hooks) do
+            if key:sub(-#set - 1) == "/" .. set then hooks[key] = nil end
+        end
+    end
+    os.clock_real = function()
+        now = now + 0.001
+        return now
+    end
+    MGE.modFolder = "../data/mod/"
+    local function frames()
+        local n = 0
+        while hooks["draw2d/mge_video_write"] and n < 10000 do
+            hooks["draw2d/mge_video_write"]()
+            n = n + 1
+        end
+        return n
+    end
+    local function step()
+        local hook = hooks["draw2d/mge_video_write"]
+        if hook then hook() end
+        return hook ~= nil
+    end
+    local ok, err = pcall(fn, disk, frames, step)
+    io.open, os.clock_real, MGE.modFolder = realOpen, clock, saved.folder
+    add_hook, remove_hooks = saved.add_hook, saved.remove_hooks
+    assert(ok, err)
+end
 
 ---What an export would write, as entries
 local function exported(sources)
@@ -128,7 +197,7 @@ local function exported(sources)
     return entries, notes, table.concat(parts), complete, items
 end
 
-T.test("video: an export copies the open file's block, else packs custom/, only what screens show", function()
+T.test("video: an export copies the open file's block, else packs its folder, only what screens show", function()
     with(function(objects, convert, files)
         T.eq(#Video.exportPlan({}), 0, "no screen, no video")
         convert("clip")
@@ -144,7 +213,7 @@ T.test("video: an export copies the open file's block, else packs custom/, only 
         convert("clip", "converted again")
         local _, _, newer, _, newItems = exported(packed)
         T.ok(newer ~= text and not newItems[1].entry and newItems[2].entry ~= nil, "only clip's packed again")
-        files["custom/clip/info.txt"], files["custom/two/info.txt"] = nil, nil
+        files[DIR .. "clip/info.txt"], files[DIR .. "two/info.txt"] = nil, nil
         T.eq(select(3, exported(packed)), text, "the folders gone: from the file")
         Video.detach({ objects[2] })
         local one = exported(packed)
@@ -166,7 +235,7 @@ T.test("video: an export writes the mod and videos, copying from the file a piec
             if path:sub(1, 9) ~= "data/mod/" then return realOpen(path, mode, root) end
             if mode == "wb" then
                 disk[path] = ""
-                return { write = function(_, part) disk[path] = disk[path] .. part end, close = function() end }
+                return { write = function(self, part) disk[path] = disk[path] .. part return self end, close = function() end }
             end
             if not disk[path] then return nil end
             local at = 0
@@ -180,7 +249,6 @@ T.test("video: an export writes the mod and videos, copying from the file a piec
         local folder = MGE.modFolder
         MGE.modFolder = "../data/mod/"
         local ok, err = pcall(function()
-            T.eq(table.concat(Video.onlyIn("m.tbm"), " "), "", "custom/ has it")
             local sources = Atmo.videos("m.tbm")
             T.eq(sources[1].read(sources[1].from, sources[1].size), block, "byte for byte")
             local items = Video.exportPlan(sources)
@@ -206,7 +274,7 @@ T.test("video: the export over frames writes what the export at once does, a sli
             if path:sub(1, 9) ~= "data/mod/" then return realOpen(path, mode, root) end
             if mode == "wb" then
                 disk[path] = ""
-                return { write = function(_, part) disk[path] = disk[path] .. part end, close = function() end }
+                return { write = function(self, part) disk[path] = disk[path] .. part return self end, close = function() end }
             end
             if not disk[path] then return nil end
             local at = 0
@@ -218,7 +286,7 @@ T.test("video: the export over frames writes what the export at once does, a sli
                 read = function(_, n) return disk[path]:sub(at + 1, at + n) end }
         end
         local folder, hooks, clock = MGE.modFolder, {}, os.clock_real
-        local saved = { add_hook = add_hook, remove_hooks = remove_hooks, slice = Video.EXPORT_SLICE }
+        local saved = { add_hook = add_hook, remove_hooks = remove_hooks, slice = Video.WRITE_SLICE }
         add_hook = function(event, set, fn) hooks[event .. "/" .. set] = fn end
         remove_hooks = function(set)
             for key in pairs(hooks) do
@@ -235,227 +303,117 @@ T.test("video: the export over frames writes what the export at once does, a sli
             local items = Video.exportPlan(Atmo.videos("m.tbm"))
             T.ok(items[1].entry ~= nil and items[2].name == "two", "one copied, one packed")
             T.ok(Video.writeExport("../data/mod/once.tbm", "env_obj 1", items))
-            Video.EXPORT_SLICE = 0.0015
+            Video.WRITE_SLICE = 0.0015
             local result = nil
             T.ok(Video.startExport("../data/mod/frames.tbm", "env_obj 1", items, function(done) result = done end))
-            T.ok(Video.exporting())
+            T.ok(Video.writing())
             T.ok(not Video.startExport("../data/mod/again.tbm", "env_obj 1", items), "one at a time")
             local frames = 0
-            while hooks["draw2d/mge_video_export"] and frames < 1000 do
-                hooks["draw2d/mge_video_export"]()
+            while hooks["draw2d/mge_video_write"] and frames < 1000 do
+                hooks["draw2d/mge_video_write"]()
                 frames = frames + 1
             end
             T.ok(frames > 2, "over several frames: " .. frames)
             T.eq(result, true)
-            T.ok(not Video.exporting())
+            T.ok(not Video.writing())
             T.eq(disk["data/mod/frames.tbm"], disk["data/mod/once.tbm"], "the same file")
             -- stopped midway (MGE quitting): told, not done
             result = nil
             Video.startExport("../data/mod/cut.tbm", "env_obj 1", items, function(done) result = done end)
-            hooks["draw2d/mge_video_export"]()
-            Video.stopExport()
+            hooks["draw2d/mge_video_write"]()
+            Video.stopWriting()
             T.eq(result, false)
-            T.eq(hooks["draw2d/mge_video_export"], nil, "the hook gone")
+            T.eq(hooks["draw2d/mge_video_write"], nil, "the hook gone")
         end)
         io.open, MGE.modFolder, os.clock_real = realOpen, folder, clock
-        add_hook, remove_hooks, Video.EXPORT_SLICE = saved.add_hook, saved.remove_hooks, saved.slice
+        add_hook, remove_hooks, Video.WRITE_SLICE = saved.add_hook, saved.remove_hooks, saved.slice
         assert(ok, err)
     end)
 end)
 
-T.test("video: a file holding video custom/ lost is known before saving over it", function()
+
+T.test("video: Save writes no video; it asks first when the file holds some, or a video would have nowhere to play", function()
+    with(function(objects, convert, files)
+        withDisk(function(disk)
+            convert("clip")
+            Video.attach({ objects[1] }, "clip")
+            local plan = Video.prepareSave("m.tbm")
+            T.ok(plan.outside and not plan.dropped[1] and not plan.unsaved[1], "plays from its folder: nothing to ask")
+            T.eq(Video.saveWarning(plan), nil)
+            -- a file holding video, saved over (itself or another): written without it, asked first
+            disk["data/mod/m.tbm"] = "env_obj 1\r\n" .. assert(Video.pack("clip"))
+            plan = Video.prepareSave("m.tbm")
+            T.eq(table.concat(plan.dropped, " "), "clip")
+            local warning = Video.saveWarning(plan)
+            T.ok(warning and warning:find("m.tbm holds the video clip", 1, true) ~= nil, tostring(warning))
+            T.ok(not plan.unsaved[1], "named once")
+            -- a screen's video with no folder, not in the file saved over: nowhere to play from after the save
+            files[DIR .. "clip/info.txt"] = nil
+            plan = Video.prepareSave("other.tbm")
+            T.eq(table.concat(plan.unsaved, " "), "clip")
+            T.ok(Video.saveWarning(plan):find("No converted folder for the video clip", 1, true) ~= nil)
+            Video.detach({ objects[1] })
+            T.ok(not Video.prepareSave("other.tbm").outside, "no screens: nothing said")
+        end)
+    end)
+end)
+
+T.test("video: a full disk stops an export before it writes more", function()
+    with(function(objects, convert)
+        withDisk(function(disk, frames)
+            convert("clip")
+            Video.attach({ objects[1] }, "clip")
+            local items = Video.exportPlan({})
+            disk.room = 100 -- the lines fit, the block doesn't
+            local result = nil
+            local said, say = {}, MGE.say
+            MGE.say = function(text) said[#said + 1] = tostring(text) end
+            local ok, err = pcall(function()
+                T.ok(Video.startExport("../data/mod/out.tbm", "env_obj 1", items, function(done) result = done end))
+                frames()
+            end)
+            MGE.say, disk.room = say, nil
+            assert(ok, err)
+            T.eq(result, false)
+            T.ok(said[#said]:find("No space left", 1, true) ~= nil, said[#said])
+            local out = disk["data/mod/out.tbm"]
+            T.ok(#out <= 100 and out:sub(1, 11) == "env_obj 1\r\n", "what fit, then nothing")
+            T.ok(not out:find("#atmovideo end", 1, true), "no block end: a reader sees it cut")
+            T.ok(not Video.writing())
+        end)
+    end)
+end)
+
+T.test("video: a conversion's size comes from its info.txt, without opening its files", function()
     with(function(_, convert, files)
         convert("clip")
-        local block = assert(Video.pack("clip"))
-        local folder = MGE.modFolder
-        MGE.modFolder = ""
-        T.files["held.tbm"] = "env_obj 1\n" .. block:gsub("\r", "")
-        local before = table.concat(Video.onlyIn("held.tbm"), " ")
-        files["custom/clip/info.txt"] = nil
-        local after = table.concat(Video.onlyIn("held.tbm"), " ")
-        MGE.modFolder = folder
-        T.eq(before, "")
-        T.eq(after, "clip")
-    end)
-end)
-
----Runs fn(disk, frames) with data/mod/ on a fake disk that writes in place as "r+b" does, and the job hook driven by
----frames() (runs it until the job ends)
-local function withDisk(fn)
-    local disk = {}
-    local realOpen = io.open
-    local previous = io.open
-    io.open = function(path, mode, root)
-        if path:sub(1, 9) ~= "data/mod/" then return previous(path, mode, root) end
-        if mode == "wb" then disk[path] = "" elseif not disk[path] then return nil end
-        local at = 0
-        return {
-            close = function() end,
-            seek = function(_, whence, to)
-                at = whence == "end" and #disk[path] + (to or 0) or whence == "cur" and at + (to or 0) or to or 0
-                return at
-            end,
-            read = function(_, n)
-                local part = disk[path]:sub(at + 1, at + n)
-                at = at + #part
-                return part
-            end,
-            write = function(_, part)
-                if mode == "rb" then error("read only") end
-                local data = disk[path]
-                if #data < at then data = data .. string.rep("\0", at - #data) end
-                disk[path] = data:sub(1, at) .. part .. data:sub(at + #part + 1)
-                at = at + #part
-            end,
-        }
-    end
-    local hooks, clock, now = {}, os.clock_real, 0
-    local saved = { add_hook = add_hook, remove_hooks = remove_hooks, folder = MGE.modFolder }
-    add_hook = function(event, set, f) hooks[event .. "/" .. set] = f end
-    remove_hooks = function(set)
-        for key in pairs(hooks) do
-            if key:sub(-#set - 1) == "/" .. set then hooks[key] = nil end
+        local opened = 0
+        local open = io.open
+        local bytes = #files[DIR .. "clip/f00001.png"] + #files[DIR .. "clip/f00002.png"] + #files[DIR .. "clip/audio.ogg"]
+        T.eq(Video.check("clip"), bytes, "without bytes: each file opened")
+        files[DIR .. "clip/info.txt"] = files[DIR .. "clip/info.txt"] .. "bytes 12345\r\n"
+        io.open = function(path, ...)
+            if not path:match("info%.txt$") then opened = opened + 1 end
+            return open(path, ...)
         end
-    end
-    os.clock_real = function()
-        now = now + 0.001
-        return now
-    end
-    MGE.modFolder = "../data/mod/"
-    local function frames()
-        local n = 0
-        while hooks["draw2d/mge_video_export"] and n < 10000 do
-            hooks["draw2d/mge_video_export"]()
-            n = n + 1
-        end
-        return n
-    end
-    local ok, err = pcall(fn, disk, frames)
-    io.open, os.clock_real, MGE.modFolder = realOpen, clock, saved.folder
-    add_hook, remove_hooks = saved.add_hook, saved.remove_hooks
-    assert(ok, err)
-end
-
----What the game and MGE read of a saved mod: its lines without video blocks and pad, and its playable videos
-local function readBack(disk, path)
-    local data = disk["data/mod/" .. path]
-    local read, size = Format.reader(data)
-    local videos = Format.scanVideos(read, size)
-    local playable = {}
-    for _, v in ipairs(videos) do
-        if v.index then playable[#playable + 1] = v.name .. ":" .. MGE.AtmoPlay.Video.decode(read(v.index.first[1],
-            v.index.last[1] - v.index.first[1] + 1)) end
-    end
-    return Format.withoutVideos(read, size, videos), table.concat(playable, " "), #data
-end
-
-T.test("video: Save keeps the video: blocks first, the mod's lines rewritten in place after them", function()
-    with(function(objects, convert, files)
-        withDisk(function(disk, frames)
-            convert("clip")
-            Video.attach({ objects[1] }, "clip")
-            local saved, calls = nil, 0
-            local function done(ok) saved, calls = ok, calls + 1 end
-            ---fn's results after the number of scans it made
-            local function counted(fn)
-                local scanVideos, n = Format.scanVideos, 0
-                Format.scanVideos = function(...)
-                    n = n + 1
-                    return scanVideos(...)
-                end
-                local ok, a, b = pcall(fn)
-                Format.scanVideos = scanVideos
-                assert(ok, a)
-                return n, a, b
-            end
-            -- the first save with video: written over frames, the lines first
-            local how = Video.save("m.tbm", "env_obj 1\n    pos 0 0 5", nil, done)
-            T.eq(how, "started")
-            T.ok(frames() >= 1)
-            T.eq(saved, true)
-            T.eq(calls, 1)
-            local rest, playable = readBack(disk, "m.tbm")
-            T.eq(rest, "env_obj 1\r\n    pos 0 0 5\r\n", "the mod's lines")
-            T.eq(playable, "clip:" .. files["custom/clip/f00001.png"], "the video")
-            -- the usual save: in place, now; the old lines become pad, the new ones go after the block
-            files["custom/clip/info.txt"] = nil -- custom/ gone: the file's copy is the only one
-            how = Video.save("m.tbm", "env_obj 1\n    pos 0 0 7\n    color 1 0 0 1", "m.tbm", done)
-            T.eq(how, "done")
-            local size
-            rest, playable, size = readBack(disk, "m.tbm")
-            T.eq(rest, "env_obj 1\r\n    pos 0 0 7\r\n    color 1 0 0 1\r\n")
-            T.eq(playable, "clip:" .. files["custom/clip/f00001.png"], "kept")
-            -- shorter lines: the file keeps its size, pad fills the rest. The last save kept its scan (the blocks didn't
-            -- move): none again
-            local scans
-            scans, how = counted(function() return Video.save("m.tbm", "env_obj 1", "m.tbm", done) end)
-            T.eq(how .. " " .. scans, "done 0")
-            local shorter, _, sameSize = readBack(disk, "m.tbm")
-            T.eq(shorter, "env_obj 1\r\n")
-            T.eq(sameSize, size)
-            T.ok(disk["data/mod/m.tbm"]:find("#atmovideo pad", 1, true) ~= nil)
-            -- longer: grows
-            local long = "env_obj 1\n" .. string.rep("# a long comment line\n", 200)
-            T.eq(Video.save("m.tbm", long, "m.tbm", done), "done")
-            local grown, kept2, bigger = readBack(disk, "m.tbm")
-            T.eq(grown, (long:gsub("\n", "\r\n")) .. "\r\n")
-            T.ok(bigger > size and kept2 == playable)
-            T.eq(calls, 1, "a save done now doesn't call onDone: the caller finishes it")
-            -- the kept scan is right, and opening the file reads its lines through it
-            local fresh = Format.scanVideos(Format.reader(disk["data/mod/m.tbm"]))
-            local entry = Atmo.videos("m.tbm")[1]
-            T.eq(entry.from .. "-" .. entry.to, fresh[1].from .. "-" .. fresh[1].to)
-            local lines
-            scans, lines = counted(function()
-                return MGE.FileHandler.readModLines("../data/mod/m.tbm", Atmo.scan("m.tbm"))
-            end)
-            T.eq(scans .. " " .. lines[1] .. " " .. #lines, "0 env_obj 1 " .. select(2, grown:gsub("\n", "")))
-        end)
-    end)
-end)
-
-T.test("video: Save adds a reconverted or new video after the end, turns the old block off, copies from the open file", function()
-    with(function(objects, convert, files)
-        withDisk(function(disk, frames)
-            convert("clip")
-            Video.attach({ objects[1] }, "clip")
-            Video.save("m.tbm", "env_obj 1", nil)
-            frames()
-            convert("clip", "converted again")
-            T.eq(Video.save("m.tbm", "env_obj 2", "m.tbm"), "started", "a newer conversion: packed again")
-            frames()
-            local rest, playable = readBack(disk, "m.tbm")
-            T.eq(rest, "env_obj 2\r\n")
-            T.eq(playable, "clip:converted again", "only the new one plays")
-            T.ok(disk["data/mod/m.tbm"]:find("#atmovideo 0 name=clip", 1, true) ~= nil, "the old one off")
-            -- the open file (an export) to a new file: copied from it, custom/ gone
-            files["custom/clip/info.txt"] = nil
-            T.eq(Video.saveWarning("m.tbm", "other.tbm"), nil, "the open file has it")
-            T.eq(Video.save("other.tbm", "env_obj 3", "m.tbm"), "started")
-            frames()
-            rest, playable = readBack(disk, "other.tbm")
-            T.eq(rest, "env_obj 3\r\n")
-            T.eq(playable, "clip:converted again")
-            -- nowhere: said, the rest saved
-            Video.attach({ objects[2] }, "gone")
-            local warning = Video.saveWarning("m.tbm", "third.tbm")
-            T.ok(warning and warning:find("gone", 1, true) ~= nil and not warning:find("clip", 1, true), tostring(warning))
-            local how, missing = Video.save("third.tbm", "env_obj 4", "m.tbm")
-            T.eq(how .. " " .. table.concat(missing, ","), "started gone")
-            frames()
-            rest, playable = readBack(disk, "third.tbm")
-            T.eq(playable, "clip:converted again")
-            -- no screens and no blocks: the plain save
-            Video.detach({ objects[1], objects[2] })
-            T.eq((Video.save("plain.tbm", "env_obj 5", nil)), "plain")
-        end)
+        local ok, size = pcall(Video.check, "clip")
+        io.open = open
+        assert(ok, size)
+        T.eq(size, 12345)
+        T.eq(opened, 0, "no file of it opened")
+        local before = Video.MAX_PACK
+        Video.MAX_PACK = 1000
+        local none, why = Video.check("clip")
+        Video.MAX_PACK = before
+        T.eq(none, nil)
+        T.ok(why:find("too big", 1, true) ~= nil, why)
     end)
 end)
 
 T.test("video: a new screen has the video's shape and faces the camera", function()
     with(function(_, convert, files)
         convert("clip")
-        files["custom/clip/info.txt"] = "atmovideo 1\nfps 15\nframes 8\nper 4\nframe 320 180\ntexture 400 720\n"
+        files[DIR .. "clip/info.txt"] = "atmovideo 1\nfps 15\nframes 8\nper 4\nframe 320 180\ntexture 400 720\n"
         T.near(Video.aspect("clip"), 0.5625, 1e-9)
         T.eq(Video.aspect("unknown"), 0.75)
         local Colliders = MGE.AtmoPlay.Colliders
@@ -509,13 +467,13 @@ T.test("video: MGE plays the videos that are on, from the start; off ones black"
             frame() -- one video loads a drawn frame
             local pictures = frame()
             T.eq(pictures, 2, "both play")
-            T.eq(commands[1], "music play custom/clip/audio.ogg", "the first screen's heard")
+            T.eq(commands[1], "music play data/script/" .. DIR .. "clip/audio.ogg", "the first screen's heard")
             Video.setPlaying({ a }, false)
             edited()
             frame()
             local _, black = frame()
             T.eq(commands[#commands - 1], "music stop", "started again without it")
-            T.eq(commands[#commands], "music play custom/two/audio.ogg", "the first on is heard")
+            T.eq(commands[#commands], "music play data/script/" .. DIR .. "two/audio.ogg", "the first on is heard")
             T.ok(black >= 1, "off: black")
             Video.setPlaying({ b }, false)
             edited()
@@ -641,10 +599,54 @@ T.test("video: too big for a mod isn't packed (it crashes the game)", function()
     end)
 end)
 
+T.test("video: an export asks before leaving a video out or writing a mod that freezes each load", function()
+    local warn = Video.EXPORT_WARN
+    local ok, err = pcall(function()
+        T.eq(Video.exportQuestion({ { bytes = 10 } }, {}, true), nil, "small and complete: no question")
+        local q = Video.exportQuestion({ { bytes = 10 } }, { "big is too big" }, false)
+        T.ok(q:find("Not every video fits", 1, true) and q:find("big is too big", 1, true) and
+            q:find("Export anyway?", 1, true), q)
+        Video.EXPORT_WARN = 5
+        q = Video.exportQuestion({ { bytes = 4 }, { entry = { size = 3 } } }, {}, true)
+        T.ok(q and q:find("would hold", 1, true) ~= nil and q:find("atmoplay/videos", 1, true) ~= nil, tostring(q))
+        q = Video.exportQuestion({ { bytes = 9 } }, { "big is too big" }, false)
+        T.ok(q:find("Not every video fits", 1, true) and q:find("would hold", 1, true), "both in one question")
+    end)
+    Video.EXPORT_WARN = warn
+    assert(ok, err)
+end)
+
+T.test("video: a video in the players' folder is picked, sized and packed as one in MGE's assets; MGE's wins a name", function()
+    with(function(_, convert, files)
+        local players = Video.FOLDERS[#Video.FOLDERS]
+        T.eq(players, "atmoplay/videos/", "the release's players' folder, last")
+        T.eq(Video.FOLDERS[1], DIR, "MGE's assets first")
+        convert("shared")
+        local moved = {}
+        for key in pairs(files) do
+            if key:sub(1, #DIR) == DIR then moved[#moved + 1] = key end
+        end
+        for _, key in ipairs(moved) do files[players .. key:sub(#DIR + 1)], files[key] = files[key], nil end
+        local info = Video.folderInfo("shared")
+        T.eq(info and info.dir, players .. "shared/")
+        T.ok(Video.check("shared") ~= nil, "sized")
+        local block = Video.pack("shared")
+        T.ok(block and block:find("#atmovideo 2 name=shared", 1, true) ~= nil, "packed")
+        local saved = rawget(_G, "get_folders")
+        get_folders = function(dir) return dir == "data/script/" .. players:gsub("/$", "") and { "shared" } or {} end
+        local ok, names = pcall(Video.list)
+        get_folders = saved
+        assert(ok, names)
+        T.eq(table.concat(names, " "), "shared", "listed")
+        convert("shared", "mine")
+        T.eq(Video.folderInfo("shared").dir, DIR .. "shared/", "the same name in MGE's assets: that one")
+    end)
+end)
+
 T.test("video: an older unpacked conversion isn't taken", function()
     with(function(_, convert, files)
         convert("clip")
-        files["custom/clip/info.txt"] = "atmovideo 1\nfps 15\nframes 2\nframe 4 4\ntexture 4 16\n"
+        files[DIR .. "clip/info.txt"] = "atmovideo 1\nfps 15\nframes 2\nframe 4 4\ntexture 4 16\n"
         T.eq(Video.folderInfo("clip"), nil)
         T.ok(not Video.pack("clip"))
     end)
