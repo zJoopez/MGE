@@ -307,11 +307,7 @@ MGE.Highlight.preview = function()
         anchorToView()
     end
     -- the Amount row was built for the other list (joints field or not)
-    if amountForAtmo ~= forAtmo() then
-        local joints = (inwuts.generateAmount or {})[JOINTS]
-        if joints and not joints.destroyed then keptJoints = joints.textfieldstr[1] or "" end
-        Rows.refreshBlocks({ "generateAmount" })
-    end
+    if amountForAtmo ~= forAtmo() then Rows.refreshBlocks({ "generateAmount" }) end
     if fieldsKey() ~= previewKey then replan() end
     -- Scale / Rotate drag: replanned each frame
     if (liveFactors or liveRotation) and previewPieces then
@@ -504,6 +500,9 @@ end
 ---@param holder UIElement
 local function buildAmount(holder)
     Rows.begin()
+    -- from the Objects row to the Atmo one (no joints field): keep its joints text (the old fields still hold it)
+    local old = (inwuts.generateAmount or {})[JOINTS]
+    if amountForAtmo == false and forAtmo() and old then keptJoints = old.textfieldstr[1] or "" end
     amountForAtmo = forAtmo()
     local pieces = (amountForAtmo and "Pieces in the shape, at most " .. MGE.AtmoLayer.MAX_GENERATE
         or "Pieces in the shape, as many as there are free ids\n(joined ones: free dynamic ids 1-" .. MGE.MAX_NONSTATIC_OBJECTS .. ")") ..

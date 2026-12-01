@@ -65,13 +65,18 @@ function player_list.deleteSelected()
             MGE.PartList.renumber(map)
             Main.selectedPlayers = {}
             -- the panel keeps its player, else the one now at its number
-            local picked = map[Main.selectedPlayer]
-            Main.selectedPlayer = picked or 0
-            if not picked then
+            local was = Main.selectedPlayer
+            local picked = map[was]
+            if not picked then -- deleted: the next one kept, now at its number (else the one before)
+                local after, before = nil, nil
                 for old, new in pairs(map) do
-                    if new and old > Main.selectedPlayer then Main.selectedPlayer = new break end
+                    if new and old > was and (not after or old < after) then after = old end
+                    if new and old < was and (not before or old > before) then before = old end
                 end
+                local nearest = after or before
+                picked = nearest and map[nearest] or 0
             end
+            Main.selectedPlayer = picked
         end)
     end)
 end

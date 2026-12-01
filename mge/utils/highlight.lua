@@ -781,8 +781,15 @@ add_hook("draw3d", MGE.hookname, function()
         drawAtmo(atmo)
         -- a pick in progress (color picker): the hovered object in white
         local WorldSelect = MGE.WorldSelect
-        if WorldSelect and WorldSelect.picking and WorldSelect.hover then
-            drawObjectHighlight(WorldSelect.hover.id - 1, HOVER_COLOR)
+        local hover = WorldSelect and WorldSelect.picking and WorldSelect.hover
+        if hover and hover.kind == "atmo" then -- picks that take atmo (Align): its ids are the atmo list's own
+            local g = MGE.AtmoLayer.ghost(hover)
+            if g then
+                local d = g.shape == "box" and g.sides or { 2 * g.radius, 2 * g.radius, 2 * g.radius }
+                Highlight.drawBox({ pos = g.pos, sides = d, frame = g.frame }, HOVER_COLOR, 0.25, true)
+            end
+        elseif hover then
+            drawObjectHighlight(hover.id - 1, HOVER_COLOR)
         end
         if not atmo then -- the Atmo list shows its selection through drawAtmo
             local ids = {}
