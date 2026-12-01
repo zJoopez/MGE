@@ -19,6 +19,8 @@
 ---@field cameraChanged boolean? camera set to look-at mode, reset on quit
 ---@field reloadPending boolean? next match_begin comes from our own apply
 ---@field keptSelection table<integer, boolean>? selected ids restored after our own apply
+---@field keptKeys table<integer, integer>? each object's selKey by id, given back after our own apply (the reload
+---parses new objects; selection back / forward finds them by it)
 ---@field focusAfterReload boolean? look at the selection after the reload (asset import)
 ---@field loadedGamerules table<string, string>? gamerules the mod loaded with, see syncGamerules
 ---@field onQuit function[] module cleanup callbacks
@@ -240,6 +242,7 @@ local function loadSourceAtmo()
     ModData.parsed.playable = loaded and {
         rule = tonumber(loaded.header.rule) or MGE.Playable.DEFAULT_RULE,
         radius = tonumber(loaded.header.radius) or MGE.Playable.DEFAULT_RADIUS,
+        dradius = tonumber(loaded.header.dradius), -- props' reach: none means Atmo Play's default
     } or nil
     MGE.savedPlayable = loaded ~= nil
     Atmo.load(MGE.modPath, loaded and loaded.atmo or ModData.loadedAtmo)
@@ -271,9 +274,10 @@ function MGE.apply()
         FileHandler.WriteMod(parsed, MGE.modFolder .. MGE.workPath)
     end
     MGE.reloadPending = true -- keeps history and selection over our own reload
-    MGE.keptSelection = {}
+    MGE.keptSelection, MGE.keptKeys = {}, {}
     for _, obj in ipairs(ModData.parsed.env_obj) do
         if obj.selected then MGE.keptSelection[obj.id] = true end
+        MGE.keptKeys[obj.id] = obj.selKey
     end
     for i, obj in ipairs(ModData.parsed.atmo) do -- atmo by list index, negative
         if obj.selected then MGE.keptSelection[-i] = true end
@@ -637,6 +641,7 @@ add_hook("match_begin", MGE.hookname, function()
         -- our own apply: same objects, restore selection and list page
         for _, obj in ipairs(ModData.parsed.env_obj) do
             obj.selected = MGE.keptSelection and MGE.keptSelection[obj.id] or nil
+            obj.selKey = MGE.keptKeys and MGE.keptKeys[obj.id] or obj.selKey
         end
         for i, obj in ipairs(ModData.parsed.atmo) do
             obj.selected = MGE.keptSelection and MGE.keptSelection[-i] or nil
@@ -650,7 +655,7 @@ add_hook("match_begin", MGE.hookname, function()
         MGE.Main.resetWindow()
     end
     MGE.reloadPending = false
-    MGE.keptSelection = nil
+    MGE.keptSelection, MGE.keptKeys = nil, nil
     MGE.focusAfterReload = nil
     MGE.AtmoLayer.reapplySeeThrough() -- the reload restored file colors
     MGE.Playable.onMatchBegin()
