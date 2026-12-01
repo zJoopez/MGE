@@ -579,21 +579,9 @@ local function groupBounds(selectedObjects, axes, scale)
         if x then
             local shape = shapeIdOf(v)
             local localAxes = getLocalAxes(v)
-            local l1, l2, l3 = localAxes[1], localAxes[2], localAxes[3]
+            local sphere, capsule = shape == SHAPE.SPHERE, shape == SHAPE.CAPSULE
             for i, a in ipairs(axes) do
-                -- each local axis' alignment with the group axis
-                local a1, a2, a3 = a[1], a[2], a[3]
-                local along3 = math.abs(l3[1] * a1 + l3[2] * a2 + l3[3] * a3)
-                local half
-                if shape == SHAPE.SPHERE then
-                    half = sx
-                elseif shape == SHAPE.CAPSULE then -- x radius, y length along local z
-                    half = sx + along3 * sy / 2
-                else
-                    local along1 = math.abs(l1[1] * a1 + l1[2] * a2 + l1[3] * a3)
-                    local along2 = math.abs(l2[1] * a1 + l2[2] * a2 + l2[3] * a3)
-                    half = (along1 * sx + along2 * sy + along3 * sz) / 2
-                end
+                local half = Transforms.halfAlong(sx, sy, sz, sphere, capsule, localAxes, a)
                 local c = x * a[1] + y * a[2] + z * a[3]
                 min[i] = math.min(min[i], c - half)
                 max[i] = math.max(max[i], c + half)
@@ -612,6 +600,28 @@ local function groupExtents(selectedObjects, scale)
     local extents = {}
     for i = 1, 3 do extents[i] = max[i] > min[i] and max[i] - min[i] or 0 end
     return extents
+end
+
+---Half a turned shape's size along a unit direction (sphere x radius, pill x radius y length along local
+---z, box full sides)
+---@param sx number
+---@param sy number
+---@param sz number
+---@param sphere boolean
+---@param capsule boolean
+---@param localAxes number[][] local x, y, z in world space
+---@param dir number[]
+---@return number
+function Transforms.halfAlong(sx, sy, sz, sphere, capsule, localAxes, dir)
+    local d1, d2, d3 = dir[1], dir[2], dir[3]
+    local l3 = localAxes[3]
+    local along3 = math.abs(l3[1] * d1 + l3[2] * d2 + l3[3] * d3)
+    if sphere then return math.abs(sx) end
+    if capsule then return math.abs(sx) + along3 * math.abs(sy) / 2 end
+    local l1, l2 = localAxes[1], localAxes[2]
+    local along1 = math.abs(l1[1] * d1 + l1[2] * d2 + l1[3] * d3)
+    local along2 = math.abs(l2[1] * d1 + l2[2] * d2 + l2[3] * d3)
+    return (along1 * math.abs(sx) + along2 * math.abs(sy) + along3 * math.abs(sz)) / 2
 end
 
 ---A shape's size along its own axes: box sides, sphere 2r, pill 2r 2r and length + 2r (along local z)

@@ -42,11 +42,7 @@ end
 ---@param obj FileParserEnvObj
 ---@return string "box", "sphere" or "cylinder" (a pill in game)
 local function shapeOf(obj)
-    local shape = tostring(obj.props.shape or "box"):match("^%s*(%a+)") or "box"
-    if shape == "sphere" or shape == "cylinder" or shape == "capsule" then
-        return shape == "capsule" and "cylinder" or shape
-    end
-    return "box"
+    return MGE.AtmoPlay.Colliders.shapeOf(obj.props.shape) or "box" -- as Atmo Play reads it; a model as a box
 end
 AtmoLayer.shapeOf = shapeOf
 

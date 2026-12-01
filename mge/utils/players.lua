@@ -528,19 +528,25 @@ local function scaleSection(player, factor)
             n = n + 1
         end
     end
+    if n == 0 then return end -- no bodies: no center
     for k = 1, 3 do center[k] = center[k] / n end
     local fmt = FH.formatNumbers
+    -- uniform: every shape scales per side, clamped like objects (zero sides crash physics)
+    local f = { factor, factor, factor }
+    local scaled = MGE.Transforms.applySideFactors
     for _, e in ipairs(entries) do
         local p = {}
         for k = 1, 3 do p[k] = center[k] + (e.pos[k] - center[k]) * factor end
         setProp(e.part, "pos", fmt(p[1], p[2], p[3]))
         if e.sides then
-            setProp(e.part, "sides", fmt(e.sides[1] * factor, e.sides[2] * factor, e.sides[3] * factor))
+            local s = scaled(e.sides, f, false, false)
+            setProp(e.part, "sides", fmt(s[1], s[2], s[3]))
             if e.grip then
-                setProp(e.part, "alt_sides", fmt(e.grip[1] * factor, e.grip[2] * factor, e.grip[3] * factor))
+                local g = scaled(e.grip, f, false, false)
+                setProp(e.part, "alt_sides", fmt(g[1], g[2], g[3]))
             end
         else
-            setProp(e.part, "radius", FH.formatNumber(e.radius * factor))
+            setProp(e.part, "radius", FH.formatNumber(math.max(math.abs(e.radius * factor), MGE.MIN_SIDE)))
         end
     end
     FH.setPlayerLines(ModData.parsed, player, sectionLines(section))
@@ -686,12 +692,15 @@ end
 ---@return { min: number[], max: number[] }
 function Players.bounds(player)
     local lo, hi = { math.huge, math.huge, math.huge }, { -math.huge, -math.huge, -math.huge }
+    local halfAlong, SHAPE = MGE.Transforms.halfAlong, MGE.SHAPE -- body shape ids are the objects'
     for _, part in ipairs(Players.parts(player, "body")) do
         local b = get_body_info(player, part.id)
         local s = b.sides
-        local half = b.shape == 0 and s.x or (b.shape == 2 and s.y / 2 + s.x) or math.max(s.x, s.y, s.z) / 2
+        local axes = Mat3.transpose(bodyRot(b)) -- rows: local axes in the world
+        local sphere, capsule = b.shape == SHAPE.SPHERE, b.shape == SHAPE.CAPSULE
         local p = { b.pos.x, b.pos.y, b.pos.z }
         for k = 1, 3 do
+            local half = halfAlong(s.x, s.y, s.z, sphere, capsule, axes, Mat3.IDENTITY[k])
             lo[k], hi[k] = math.min(lo[k], p[k] - half), math.max(hi[k], p[k] + half)
         end
     end

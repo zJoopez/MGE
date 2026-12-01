@@ -9,6 +9,11 @@
 -- one. Players.lua's draw3d hook runs the work waiting for a reload, tick() calls it
 local T = ...
 local Mat3, FileHandler = MGE.Mat3, MGE.FileHandler
+if not MGE.Transforms then -- scaling and bounds use it, loaded with the world stubbed as in test_align
+    MGE.Joints = MGE.Joints or { idSet = function() return {} end, getLinked = function() return {} end }
+    MGE.Camera = MGE.Camera or { followMoves = false }
+    dofile(MGE.scriptPath .. "utils/transforms.lua")
+end
 
 local OFFSET = { 0.3, -0.2, 0.1 }
 local DEFAULT_MODEL = {
@@ -277,6 +282,39 @@ T.test("players: scaling doubles the size, the center stays", function()
         T.near(Players.groupSize({ 0, 1 }), 1.5, 1e-9, "group size: the average")
         T.eq(sim.commits, 1, "one undo step")
     end)
+end)
+
+T.test("players: scaling down never writes sides or radii below MIN_SIDE", function()
+    withGame(POSITIONED, function(sim)
+        MGE.Players.scaleBy({ 0 }, 1e-9)
+        local smallest = math.huge
+        for _, line in ipairs(FileHandler.getPlayerLines(sim.parsed, 0) or {}) do
+            local key, rest = line:match("^%s*(%a[%w_]*)%s+(.+)$")
+            if key == "sides" or key == "alt_sides" or key == "radius" then
+                for n in rest:gmatch("%S+") do smallest = math.min(smallest, math.abs(tonumber(n))) end
+            end
+        end
+        T.ok(smallest < math.huge, "sizes written")
+        T.ok(smallest >= MGE.MIN_SIDE, "clamped: " .. smallest)
+    end)
+end)
+
+T.test("players: bounds of a turned box reach its corners", function()
+    local saved = get_body_info
+    local savedParts = MGE.Players.parts
+    local c = math.sqrt(0.5) -- 45 degrees about z
+    get_body_info = function()
+        return { pos = { x = 0, y = 0, z = 1 }, sides = { x = 0.2, y = 0.2, z = 0.2 }, shape = MGE.SHAPE.BOX,
+            rot = { r0 = c, r1 = c, r2 = 0, r4 = -c, r5 = c, r6 = 0, r8 = 0, r9 = 0, r10 = 1 } }
+    end
+    MGE.Players.parts = function() return { { id = 0, name = "breast" } } end
+    local ok, err = pcall(function()
+        local b = MGE.Players.bounds(0)
+        T.near(b.max[1], 0.2 * c, 1e-9, "x: the diagonal (half of 0.2 * sqrt 2)")
+        T.near(b.max[3], 1.1, 1e-9, "z: half the side")
+    end)
+    get_body_info, MGE.Players.parts = saved, savedParts
+    if not ok then error(err, 0) end
 end)
 
 -- extra limbs (5.78+): player 0 has a tail (extra body + joint) and a re-wired neck (a second block)

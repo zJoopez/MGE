@@ -172,6 +172,9 @@ local SHAPE_FILE_NAMES = { [SHAPE.SPHERE] = "sphere", [SHAPE.BOX] = "box", [SHAP
 ---@param obj FileParserEnvObj
 ---@return string
 local function getShape(obj)
+    if obj.kind == "atmo" then -- as Atmo Play and the ghost read it; a custom model lights none
+        return MGE.AtmoPlay.Colliders.shapeOf(obj.props.shape) or "custom"
+    end
     local shape = obj.props.shape and obj.props.shape:lower()
     if shape == "capsule" then shape = "cylinder" end -- atmos write either
     return shape or obj.kind ~= "atmo" and SHAPE_FILE_NAMES[get_obj_shape(obj.id - 1)] or "box"

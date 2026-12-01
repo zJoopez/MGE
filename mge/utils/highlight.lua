@@ -532,9 +532,7 @@ local function drawObjectHighlight(id, color, fillOnly)
     if x == nil then return end
     local sx, sy, sz = get_obj_sides(id)
     local shape = get_obj_shape(id)
-    local name = shape == SHAPE.SPHERE and "sphere" or shape == SHAPE.BOX and "box"
-        or shape == SHAPE.CAPSULE and "pill" or nil
-    if not name then return end
+    local name = shape == SHAPE.SPHERE and "sphere" or shape == SHAPE.CAPSULE and "pill" or "box" -- as elsewhere
     drawShapeHighlight(name, x, y, z, sx, sy, sz, getObjRotTB(id), color or Highlight.color, fillOnly)
 end
 
