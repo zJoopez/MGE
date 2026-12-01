@@ -431,3 +431,29 @@ T.test("drawer: shade bands stepped from the last shape's match the formula's, i
     end
     check(shuffled, "jumping about")
 end)
+
+T.test("drawer: max draws reached exactly within a cell: the threshold is the farthest kept, nearer shapes later still drawn", function()
+    local Drawer = ATMOPLAY.Drawer
+    local rot = { r0=1,r1=0,r2=0,r3=0,r4=0,r5=1,r6=0,r7=0,r8=0,r9=0,r10=1,r11=0,r12=0,r13=0,r14=0,r15=1 }
+    local white = { 1, 1, 1, 1 }
+    local function item(x) return { shape = "box", pos = { x, 0, 0 }, size = { 0.1, 0.1, 0.1 }, rot = rot, color = white, radius = 0.1 } end
+    local function cell(xs, near)
+        local c = { items = {}, pos = { near, 0, 0 }, radius = 0.5 }
+        for _, x in ipairs(xs) do c.items[#c.items + 1] = item(x) end
+        return c
+    end
+    -- cell A holds exactly cap=4 shapes, its farthest (30) placed before 29.99; cell B a shape at 29.995
+    local d = { cellList = { cell({ 10, 20, 30, 29.99 }, 20), cell({ 29.995 }, 29.995) }, moving = {}, count = 5, drawn = 0 }
+    local view = { eye = { 0, 0, 0 }, forward = { 1, 0, 0 }, right = { 0, -1, 0 }, up = { 0, 0, 1 }, cx = 960, cy = 540,
+        m11 = 1000, m12 = 0, m21 = 0, m22 = -1000, w = 1920, h = 1080 }
+    local saved = { draw_box_m, set_color }
+    local xs = {}
+    draw_box_m = function(x) xs[#xs + 1] = x end
+    set_color = function() end
+    Drawer.draw(d, view, 4, 0)
+    draw_box_m, set_color = saved[1], saved[2]
+    table.sort(xs)
+    local out = {}
+    for _, x in ipairs(xs) do out[#out + 1] = tostring(x) end
+    T.eq(table.concat(out, " "), "10 20 29.99 29.995", "the nearest 4")
+end)

@@ -453,9 +453,17 @@ local function collect(d, view, cap)
             end
         end
         if e and threshold == math.huge and n >= cap then
+            local exact = n == cap -- orderNearest sorts no bucket then: visible[cap] may not be the farthest
             orderNearest(n, cap)
             n = cap -- the rest are at or past the threshold
-            threshold = visible[cap].dist
+            if exact then
+                threshold = 0
+                for i = 1, cap do
+                    if visible[i].dist > threshold then threshold = visible[i].dist end
+                end
+            else
+                threshold = visible[cap].dist
+            end
         end
     end
     for i = #visible, n + 1, -1 do visible[i] = nil end

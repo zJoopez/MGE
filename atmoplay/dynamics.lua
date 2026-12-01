@@ -370,7 +370,10 @@ local function clear(s)
         end
         gridPlace(s, prop)
     end
-    for _, e in ipairs(s.entries) do e.prop, e.seen, e.speed, e.spin, e.vel, e.angVel, e.pushedTo = nil, nil, 0, 0, nil, nil, nil end
+    for _, e in ipairs(s.entries) do
+        e.prop, e.seen, e.speed, e.spin, e.vel, e.angVel, e.pushedTo = nil, nil, 0, 0, nil, nil, nil
+        e.unmatched = nil -- a replay's first miss counts again (replayMisses)
+    end
     s.epoch = (s.epoch or 0) + 1 -- a new timeline: predictions start again
     s.prediction, s.predictionKey = nil, nil
     s.pendingPrediction, s.pendingKey = nil, nil
