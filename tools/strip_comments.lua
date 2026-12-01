@@ -23,6 +23,7 @@ local out = {}
 local i, n = 1, #src
 local line = 1 -- the source line at i
 local inString = {} -- lines whose content belongs to a string spanning lines: copied untouched
+local opensString = {} -- lines a string spanning lines starts on: their end is string, trailing spaces kept
 local inComment = {} -- lines a comment took up (empty after stripping: they go)
 
 ---Level of a long bracket opening at position p ("[[" 0, "[=[" 1...), nil when there's none
@@ -46,6 +47,7 @@ local function span(a, b, marks)
     if marks then
         for l = first + 1, line do marks[l] = true end
     end
+    if marks == inString and line > first then opensString[first] = true end
     return first
 end
 
@@ -58,7 +60,8 @@ while i <= n do
         if level then
             after = longClose(i + 2 + level + 2, level)
             local _, newlines = src:sub(i, after - 1):gsub("\n", "")
-            out[#out + 1] = string.rep("\n", newlines)
+            -- on one line: a space, or the words on either side would join (a--[[c]]b)
+            out[#out + 1] = newlines > 0 and string.rep("\n", newlines) or " "
         else
             after = src:find("\n", i, true) or n + 1 -- the newline itself is copied by the next pass
         end
@@ -106,7 +109,7 @@ for text in (table.concat(out) .. "\n"):gmatch("([^\n]*)\n") do
         kept[#kept + 1] = text
         blank = false
     else
-        text = text:gsub("[ \t]+$", "")
+        if not opensString[number] then text = text:gsub("[ \t]+$", "") end
         if text ~= "" then
             kept[#kept + 1] = text
             blank = false
