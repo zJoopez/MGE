@@ -153,7 +153,9 @@ function DebugLog.toggle()
 end
 
 ---Atmo Play quits: the engine's own setters back
+---Quit / reload: the trace log and the video timing (its hook outlived a quit)
 function DebugLog.stop()
+    if DebugLog.stopVideoTiming then DebugLog.stopVideoTiming() end
     if not DebugLog.on then return end
     DebugLog.flush()
     DebugLog.on = false
@@ -321,12 +323,18 @@ local function videoReport(now)
     video.read, video.write, video.load = { sum = 0, max = 0 }, { sum = 0, max = 0 }, { sum = 0, max = 0 }
 end
 
+---@return boolean stopped it was on
+function DebugLog.stopVideoTiming()
+    if not video then return false end
+    video = nil
+    NS.Video.measure = nil
+    remove_hooks(VIDEO_HOOKS)
+    return true
+end
+
 function DebugLog.videoTiming()
     local Video = NS.Video
-    if video then
-        video = nil
-        Video.measure = nil
-        remove_hooks(VIDEO_HOOKS)
+    if DebugLog.stopVideoTiming() then
         say("video timing off")
         return
     end

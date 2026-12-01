@@ -996,3 +996,15 @@ run("video: MGE opening stops ours and its sound", function(game)
         assert(ok, err)
     end)
 end)
+
+run("video timing (dev): quitting removes its hook and the measuring", function(game)
+    local clockWas = os.clock_real
+    os.clock_real = os.clock_real or os.clock
+    local Runtime = startRuntime(true)
+    Runtime.command("atmoplay video")
+    T.ok(game.hooks["draw2d/atmoplay_video_time"] ~= nil, "on")
+    Runtime.quit()
+    T.eq(game.hooks["draw2d/atmoplay_video_time"], nil, "hook gone")
+    T.eq(ATMOPLAY.Video.measure, nil, "not measuring")
+    os.clock_real = clockWas
+end)

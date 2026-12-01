@@ -74,10 +74,10 @@ try {
             throw "commit these first, -Publish only ships committed code:`n$($shipped -join "`n")"
         }
     } elseif ($dirty) { Write-Warning "uncommitted changes go into the zip:`n$($dirty -join "`n")" }
-    $untracked = @(git ls-files --others --exclude-standard -- "mge.lua" "mge" "atmoplay.lua" "atmoplay" |
-        Where-Object { $_ -match "\.lua$" })
+    # any file: textures and other assets the scripts load are shipped from git too
+    $untracked = @(git ls-files --others --exclude-standard -- "mge.lua" "mge" "atmoplay.lua" "atmoplay")
     if ($untracked.Count -gt 0) {
-        throw "untracked .lua files would be missing from the zip (git add them):`n$($untracked -join "`n")"
+        throw "untracked files would be missing from the zip (git add them):`n$($untracked -join "`n")"
     }
     $strip = -not $KeepComments
     if ($strip -and -not ((Test-Path $Lua) -and (Test-Path $Luac))) {
