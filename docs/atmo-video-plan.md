@@ -122,6 +122,11 @@ gray 192 19 MB. 640x352: full color 640 MB, 256 colors 222, 64 colors 140.
 
 ## Game facts (5.78, 2026-11-29 / 30)
 
+- **5.76 (2026-12-02, `tools/png_probe.lua`): `load_texture` reads no PNG** (RGB, palette, the frames; -1), TGA
+  loads; no `fpscap` option (`get_option` returns nothing). So videos are 5.78+: `Video.canShow` loads a 1x1 PNG
+  once, without it Atmo Play keeps screens black and silent and says so once. TGA frames (any version) would be
+  bigger mods; not done.
+
 - `load_texture`: TGA (raw, RLE, 24 / 32-bit, gray, palette), PNG (RGB, palette, gray), under data/script and
   `../../custom/`; non-power-of-two fine. **TGA rows not a multiple of 4 bytes crash** (322 wide, 24-bit). Same path
   = same id; unload free; 100 held fine; toriui stops past slot 253.

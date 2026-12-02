@@ -231,6 +231,26 @@ local function writeFile(path, data)
     return true
 end
 
+-- a 1x1 white PNG: frames are PNG, which 5.76's load_texture can't read (TGA only; 5.78 reads both)
+local PNG_CHECK = "\137\80\78\71\13\10\26\10\0\0\0\13\73\72\68\82\0\0\0\1\0\0\0\1\8\2\0\0\0\144\119\83\222\0\0\0" ..
+    "\15\73\68\65\84\120\1\1\4\0\251\255\0\255\255\255\5\254\2\254\73\102\110\43\0\0\0\0\73\69\78\68\174\66\96\130"
+---@type boolean? the game loads PNG, asked once a load (nil: not yet)
+Video.pngLoads = nil
+
+---Whether this game can show video frames (loads PNG textures). Unknown (no video folder, can't write) counts as
+---yes: playing says what's wrong then
+---@return boolean
+function Video.canShow()
+    if Video.pngLoads ~= nil then return Video.pngLoads end
+    local dir = normalized(NS.scriptPath .. "video/")
+    local path = dir .. "png_check.png"
+    if not (hasFolder(dir) and writeFile(path, PNG_CHECK)) then return true end
+    local id = load_texture(path)
+    Video.pngLoads = type(id) == "number" and id >= 0
+    if Video.pngLoads then unload_texture(id) end
+    return Video.pngLoads
+end
+
 ---@class AtmoPlayVideo
 ---@field name string
 ---@field state "stopped"|"playing"|"paused"
@@ -645,7 +665,8 @@ end
 ---@return number slow
 ---@return number recovered
 function Video.slowFrames()
-    local cap = tonumber(get_option("fpscap"))
+    -- 5.76 has no fpscap option: get_option returns nothing (the parentheses make that a nil)
+    local cap = tonumber((get_option("fpscap")))
     if cap and cap > 0 and cap <= 60 then return 1 / (cap * 0.9), 1 / (cap * 0.94) end
     return Video.SLOW_FRAME, Video.RECOVERED_FRAME
 end

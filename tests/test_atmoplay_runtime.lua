@@ -806,6 +806,50 @@ run("video: on videos play from the load; the player's Video off loads nothing, 
     assert(ok, err)
 end)
 
+run("video: a game without PNG textures (5.76): black screens, no sound, said once", function(game)
+    local Format = ATMOPLAY.Format
+    local lines = { "env_obj 1", "    shape box", "    flag 8", "", Format.headerLine({ mode = Format.DRAW_MODE }) }
+    for _, line in ipairs({ "env_obj screen", "shape box", "pos 0 6 3", "sides 6.4 0.2 4.8", "video clip" }) do
+        lines[#lines + 1] = Format.ATMO_PREFIX .. line
+    end
+    for _, line in ipairs({ "#atmovideo 2 name=clip fps=10 frames=1 per=4 x", "#vf", "#v abc", "#atmovideo end" }) do
+        lines[#lines + 1] = line
+    end
+    game.files["../data/mod/tv.tbm"] = table.concat(lines, "\n")
+    local names = { "load_texture", "unload_texture", "run_cmd", "set_color", "draw_box_m" }
+    local saved, commands, checks, blacks = {}, {}, 0, 0
+    for _, name in ipairs(names) do saved[name] = rawget(_G, name) end
+    local realOpen = io.open
+    io.open = function(path, mode)
+        if mode ~= "wb" then return path:match("readme%.txt$") and { close = function() end } or nil end
+        return { write = function() end, close = function() end }
+    end
+    load_texture = function() checks = checks + 1 return -1 end
+    unload_texture, set_color = function() end, function() end
+    run_cmd = function(c) commands[#commands + 1] = c end
+    draw_box_m = function(_, _, _, _, _, _, _, texture) if not texture then blacks = blacks + 1 end end
+    local Video = ATMOPLAY.Video
+    Video.pngLoads = nil
+    local ok, err = pcall(function()
+        local Runtime = startRuntime()
+        game.lm("tv.tbm")
+        T.eq(Runtime.state.loaded.video, nil, "no video")
+        T.eq(#commands, 0, "no sound")
+        game.fire("draw3d")
+        T.eq(blacks, 1, "a black screen")
+        game.lm("plain.tbm")
+        game.lm("tv.tbm")
+        local notes = 0
+        for _, line in ipairs(game.said) do if line:find("can't show", 1, true) then notes = notes + 1 end end
+        T.eq(notes, 1, "said once")
+        T.eq(checks, 1, "asked once")
+    end)
+    Video.pngLoads = nil
+    io.open = realOpen
+    for _, name in ipairs(names) do rawset(_G, name, saved[name]) end
+    assert(ok, err)
+end)
+
 run("video: a screen whose video isn't in the mod plays from a video folder, quietly", function(game)
     local Format = ATMOPLAY.Format
     local lines = { "env_obj 1", "    shape box", "    flag 8", "", Format.headerLine({ mode = Format.DRAW_MODE }) }

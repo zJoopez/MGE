@@ -43,6 +43,7 @@ which opens it again:
   down. Loading another atmo stops the screens and their sound. Keep the `atmoplay/video` folder: frames are
   written there while it plays. A mod shared without its
   video (the video folders apart, no size limit): put each folder in `data/script/atmoplay/videos/<name>/`.
+  Videos need Toribash 5.78: on 5.76 the screens stay black and silent.
 - **Quit Atmo Play**: stops it and gives you your own atmo back.
 
 Your choices (and whether the window is open) are kept in `atmoplay.cfg`. Atmo Play stays quiet in the chat:

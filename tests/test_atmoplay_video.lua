@@ -1009,3 +1009,17 @@ T.test("video: video folders: the players' videos/ beside atmoplay.lua, then MGE
     ATMOPLAY.scriptPath, Video.FOLDERS = path, folders
     assert(ok, err)
 end)
+
+T.test("video: slow frames without an fpscap option (5.76: get_option returns nothing)", function()
+    local saved = get_option
+    local ok, err = pcall(function()
+        get_option = function() end
+        local slow, recovered = Video.slowFrames()
+        T.eq(slow, Video.SLOW_FRAME, "the default")
+        T.eq(recovered, Video.RECOVERED_FRAME)
+        get_option = function(name) if name == "fpscap" then return 30 end end
+        T.near(Video.slowFrames(), 1 / 27, 1e-12, "capped at 30: its own")
+    end)
+    get_option = saved
+    assert(ok, err)
+end)

@@ -654,8 +654,9 @@ end
 
 ---------------------------------------------------------------------------------------------------- preview
 
----@type { set: AtmoPlayVideoSet, key: string }?
+---@type { set: AtmoPlayVideoSet?, key: string }?
 local preview = nil
+local cantShowSaid = false
 
 function Video.close()
     if not preview then return end
@@ -667,6 +668,14 @@ end
 ---The preview of the videos that are on, playing from the start as players see them
 ---@param key string readyScreens' key for them
 local function open(names, key)
+    if not Player.canShow() then -- 5.76: no PNG textures, the screens stay black and silent
+        if not cantShowSaid then
+            cantShowSaid = true
+            MGE.say("this Toribash version can't show videos (5.78 can)")
+        end
+        preview = { set = nil, key = key }
+        return
+    end
     local sound = Video.soundName()
     local own = false
     for _, name in ipairs(names) do own = own or name == sound end

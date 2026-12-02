@@ -535,6 +535,44 @@ T.test("video: MGE's preview loads no frames while no screen of it can be seen (
     end)
 end)
 
+T.test("video: MGE's preview on a game without PNG textures (5.76): nothing loads or plays, said once", function()
+    with(function(objects, convert)
+        convert("clip")
+        local names = { "load_texture", "unload_texture", "run_cmd", "set_color", "draw_box_m" }
+        local saved, loads, commands = {}, 0, {}
+        for _, name in ipairs(names) do saved[name] = rawget(_G, name) end
+        local clockWas, source, worldSelect, say = os.clock_real, MGE.sourcePath, MGE.WorldSelect, MGE.say
+        local said = {}
+        os.clock_real = function() return 1 end
+        MGE.sourcePath = nil
+        MGE.WorldSelect = { measureProjection = function() return nil end }
+        MGE.say = function(text) said[#said + 1] = text end
+        load_texture = function() loads = loads + 1 return loads end
+        unload_texture, set_color, draw_box_m = function() end, function() end, function() end
+        run_cmd = function(c) commands[#commands + 1] = c end
+        local Player = MGE.AtmoPlay.Video
+        local before = Player.pngLoads
+        Player.pngLoads = false
+        local ok, err = pcall(function()
+            Video.attach({ objects[1] }, "clip")
+            MGE.History.commit()
+            Video.draw(true)
+            Video.close()
+            Video.draw(true)
+            T.eq(loads, 0, "no frame loaded")
+            T.eq(#commands, 0, "no sound")
+            local notes = 0
+            for _, line in ipairs(said) do if line:find("can't show", 1, true) then notes = notes + 1 end end
+            T.eq(notes, 1, "said once")
+        end)
+        Player.pngLoads = before
+        Video.close()
+        os.clock_real, MGE.sourcePath, MGE.WorldSelect, MGE.say = clockWas, source, worldSelect, say
+        for _, name in ipairs(names) do rawset(_G, name, saved[name]) end
+        assert(ok, err)
+    end)
+end)
+
 T.test("video: MGE's preview: a wall between loads nothing; lists with ghosted atmo draw no screens", function()
     with(function(objects, convert)
         convert("clip") -- 8 frames at 15 fps, 4 a texture
