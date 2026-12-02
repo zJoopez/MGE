@@ -143,7 +143,8 @@ T.test("the playable text: pool on free static ids, header, atmo; read back", fu
     Playable.setPlayable(true)
     local text, plan = Playable.text(ModData.parsed, Atmo.currentText())
     local lines = splitLines(text)
-    T.eq(lines[1], Playable.NOTE, "the note first")
+    T.eq(lines[1], "#!/usr/bin/toribash", "the #! line first (the mod upload asks for it)")
+    T.eq(lines[2], Playable.NOTE, "the note after it")
     -- solid: wall, ball, the converted box (spinner animated, tree a model)
     T.eq(plan.solid, 3, "three solid atmo objects")
     T.eq(plan.atmo, 5, "five atmo objects")
@@ -330,10 +331,14 @@ T.test("opening a playable mod: pool left out, its ids free, atmo and params fro
     if not ok then error(err) end
 end)
 
-T.test("convert with nothing to make solid says so", function()
+T.test("nothing solid yet: playable anyway, an empty pool", function()
     setup({ object(2, { flag = "0" }) })
-    T.ok(not Playable.setPlayable(true), "not made playable")
-    T.eq(ModData.parsed.playable, nil, "not playable")
+    T.ok(Playable.setPlayable(true), "made playable")
+    local file = MGE.AtmoPlay.Format.read(splitLines(Playable.workingText(ModData.parsed)))
+    T.ok(file.header ~= nil, "Atmo Play reads it as playable")
+    T.eq(#(file.pool or {}), 0, "no pool")
+    T.eq(#ModData.parsed.env_obj, 1, "the dynamic object stays")
+    Playable.setPlayable(false)
 end)
 
 T.test("On: the working copy carries the pool, MGE moves it like Atmo Play; Off is one undo step", function()

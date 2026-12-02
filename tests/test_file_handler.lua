@@ -81,11 +81,21 @@ T.test("modText round trip", function()
     T.eq(FileHandler.modText(FileHandler.ParseMod("again.tbm")), text, "a second round changes nothing")
 end)
 
+T.test("the #! line: first in every mod written, never twice", function()
+    T.eq(FileHandler.modText({ ignores = { "version 15" }, env_obj = {}, env_obj_joint = {} }),
+        "#!/usr/bin/toribash\nversion 15", "added when missing")
+    T.eq(FileHandler.modText({ ignores = { "version 15", "#!/usr/bin/toribash " }, env_obj = {}, env_obj_joint = {} }),
+        "#!/usr/bin/toribash\nversion 15", "one moved first, not two")
+    T.eq(FileHandler.withNote("#!/usr/bin/toribash\nversion 15", "#n"), "#!/usr/bin/toribash\n#n\nversion 15",
+        "a note after it")
+    T.eq(FileHandler.withNote("version 15", "#n"), "#!/usr/bin/toribash\n#n\nversion 15", "added before a note")
+end)
+
 T.test("new props in key order", function()
     local obj = { kind = "env_obj", id = 3, lines = {}, props = { mass = "1", shape = "box", pos = "0 0 0", zzz = "x" } }
     local text = FileHandler.modText({ ignores = {}, env_obj = { obj }, env_obj_joint = {} })
     -- each object block ends with a blank line
-    T.eq(text, "env_obj 3\n   shape box\n   pos 0 0 0\n   mass 1\n   zzz x\n", "KEY_ORDER, then unknown keys")
+    T.eq(text, "#!/usr/bin/toribash\nenv_obj 3\n   shape box\n   pos 0 0 0\n   mass 1\n   zzz x\n", "KEY_ORDER, then unknown keys")
 end)
 
 -- Shared player parts (fatkido.tbm: body/joint lines outside player sections, every player gets them):
@@ -200,7 +210,8 @@ T.test("ensureVersion: a mod without a version line gets the modmaker's", functi
     T.files["plain.tbm"] = "gamerule\n   sumo 1\n"
     local q = FileHandler.ParseMod("plain.tbm")
     FileHandler.ensureVersion(q)
-    T.ok(FileHandler.modText(q):match("^version " .. FileHandler.MOD_VERSION .. "\n"), "no #! line: version first")
+    T.ok(FileHandler.modText(q):match("^#!/usr/bin/toribash\nversion " .. FileHandler.MOD_VERSION .. "\n"),
+        "no #! line: added, version after it")
     T.files["v12.tbm"] = "#!/usr/bin/toribash\nversion 12\ngamerule\n   sumo 1\n"
     local r = FileHandler.ParseMod("v12.tbm")
     T.ok(not FileHandler.ensureVersion(r), "a mod's own version is kept")
@@ -296,7 +307,8 @@ T.test("extra limbs: env_obj 0 is a marker, not an object", function()
         local p = FileHandler.ParseMod(name)
         for _, obj in ipairs(p.env_obj) do T.ok(obj.id >= 1, name .. ": no id-0 object") end
         T.eq(#p.env_obj, name == "game" and 1 or 0, name .. ": only the real objects")
-        T.eq(FileHandler.modText(p), text, name .. ": written back as read")
+        local want = text:match("^#!/usr/bin/toribash\n") and text or "#!/usr/bin/toribash\n" .. text
+        T.eq(FileHandler.modText(p), want, name .. ": written back as read (the #! line added)")
     end
 end)
 

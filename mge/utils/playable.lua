@@ -340,7 +340,7 @@ function Playable.text(parsed, atmoText, colliders, props)
     end
     if plan.park and #plan.dynamic > 0 then copy.env_obj[#copy.env_obj + 1] = parkObject(plan.park, platform) end
     table.sort(copy.env_obj, function(a, b) return a.id < b.id end)
-    local out = { Format.NOTE, FileHandler.modText(copy), "", Format.headerLine(parsed.playable) }
+    local out = { FileHandler.withNote(FileHandler.modText(copy), Format.NOTE), "", Format.headerLine(parsed.playable) }
     MGE.Atmo.appendHidden(out, atmoText)
     return table.concat(out, "\n"), plan
 end
@@ -370,11 +370,7 @@ local function turnOn()
         if obj.selected then count = count + 1 end
     end
     for _, obj in ipairs(ModData.parsed.atmo or {}) do obj.selected = nil end
-    local colliders, props = Playable.colliders(ModData.parsed.atmo)
-    if count == 0 and #colliders == 0 and #props == 0 then
-        MGE.say("nothing to make solid (no static objects or solid atmo shapes)")
-        return false
-    end
+    -- nothing solid yet is fine: atmo shapes added later are solid
     -- set before moveIn commits, so one undo takes both back
     ModData.parsed.playable = { rule = Playable.DEFAULT_RULE, radius = Playable.DEFAULT_RADIUS }
     if count > 0 then

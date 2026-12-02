@@ -101,10 +101,12 @@ T.test("a Default mod's Save: the atmo inside the mod (a drawn mod), read back; 
     local text = Atmo.bundledText(modText)
     local lines = {}
     for line in (text .. "\n"):gmatch("(.-)\n") do lines[#lines + 1] = line end
-    T.eq(lines[1], Format.DRAW_NOTE, "the note first")
+    T.eq(lines[1], "#!/usr/bin/toribash", "the #! line first (the mod upload asks for it)")
+    T.eq(lines[2], Format.DRAW_NOTE, "the note after it")
     local split = Format.split(lines)
     T.ok(Format.isDrawOnly(split.header), "Atmo Play's draw-only header")
-    T.eq((table.concat(split.lines, "\n"):gsub("%s+$", "")), modText, "the mod as it was (a blank line after it)")
+    T.eq((table.concat(split.lines, "\n"):gsub("%s+$", "")), "#!/usr/bin/toribash\n" .. modText,
+        "the mod as it was (a blank line after it)")
     local atmo = Atmo.parse(split.atmo)
     T.eq(#atmo.objects, 2, "the atmo's objects inside")
     local file = Format.read(lines)

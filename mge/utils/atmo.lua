@@ -274,7 +274,7 @@ end
 function Atmo.bundledText(modText)
     if Atmo.contentCount() == 0 then return modText end
     local Format = MGE.AtmoPlay.Format
-    local out = { Format.DRAW_NOTE, modText, "", Format.headerLine({ mode = Format.DRAW_MODE }) }
+    local out = { MGE.FileHandler.withNote(modText, Format.DRAW_NOTE), "", Format.headerLine({ mode = Format.DRAW_MODE }) }
     Atmo.appendHidden(out, Atmo.currentText())
     return table.concat(out, "\n")
 end

@@ -732,15 +732,36 @@ function FileHandler.setGamerules(parser, values, ruleNames)
     parser.ignores = lines
 end
 
----Writes the mod through file:writeLine (a File, or modText's collector). Atmo objects aren't written
+-- the first line the mod upload asks for
+FileHandler.SHEBANG = "#!/usr/bin/toribash"
+
+---@param line string
+---@return boolean
+local function isShebang(line)
+    return line:match("^%s*#!/usr/bin/toribash%s*$") ~= nil
+end
+
+---A mod's text with a note on the line after the shebang (first, added if missing)
+---@param text string
+---@param note string
+---@return string
+function FileHandler.withNote(text, note)
+    local first, rest = text:match("^([^\n]*)\n?(.*)$")
+    if not isShebang(first) then rest = text end
+    return FileHandler.SHEBANG .. "\n" .. note .. (rest ~= "" and "\n" .. rest or "")
+end
+
+---Writes the mod through file:writeLine (a File, or modText's collector), the shebang first (added if
+---missing, never twice). Atmo objects aren't written
 ---@param file { writeLine: fun(self, line: string) }
 ---@param parser FileParserResult
 local function writeParser(file, parser)
     local ignores, trailer = collapsedShared(parser)
     if ignores then parser = { ignores = ignores, trailer = trailer, env_obj = parser.env_obj,
         env_obj_joint = parser.env_obj_joint } end
+    file:writeLine(FileHandler.SHEBANG)
     for _, line in ipairs(parser.ignores or {}) do
-        file:writeLine(line)
+        if not isShebang(line) then file:writeLine(line) end
     end
 
     writeParsedEnvObj(file, parser.env_obj or {})
