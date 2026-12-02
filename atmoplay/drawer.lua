@@ -493,12 +493,9 @@ local function sameView(v)
         and v.w == k.w and v.h == k.h
 end
 
--- The mod's own objects: the game draws every visible one whatever the atmo needs, so they're hidden from its
--- drawing (Drawer.hideObjects; they still collide) and drawn here with the atmo, the nearest Max draws of both.
--- Only static solid ones without a model: the game keeps moving ones (their move-prediction ghost), see-through
--- ones (drawn here they'd hide what's behind) and models. MGE uses these too
+-- The mod's own objects: the game draws every visible one, so the atmo gets the Max draws they leave
+-- (Drawer.draw's d.gameObjects). MGE draws them faint on its Atmo list with collectObjects / drawObject
 local OBJECT_SHAPES = { [0] = "sphere", [1] = "box", [2] = "cylinder" }
-local STATIC = 8 -- the static flag bit
 
 ---A live object's color, white when unreadable
 ---@return number r
@@ -512,40 +509,15 @@ local function objectColor(id)
     return tonumber(r) or 1, tonumber(g) or 1, tonumber(b) or 1, tonumber(a) or 1
 end
 
----Whether an object in the world can be drawn here: static and solid (its line's visible and model are the caller's)
----@param id integer 0-based
----@return boolean
-function Drawer.takesObject(id)
-    if get_obj_pos(id) == nil then return false end
-    local ok, flag = pcall(get_obj_flag, id)
-    if not ok or math.floor((tonumber(flag) or 0) / STATIC) % 2 == 0 then return false end
-    local _, _, _, a = objectColor(id)
-    return a >= 1
-end
-
----0-based ids of the own objects to draw here (visible by their line, no model, takesObject), and of the visible
----ones the game keeps drawing (they take their share of Max draws)
+---0-based ids of the own objects the game draws: visible by their line, in the world
 ---@param own AtmoPlayOwnObject[]?
----@return integer[] taken
----@return integer[] left
-function Drawer.objectsToTake(own)
-    local taken, left = {}, {}
+---@return integer[]
+function Drawer.gameObjects(own)
+    local ids = {}
     for _, o in ipairs(own or {}) do
-        local id = o.id - 1
-        if o.visible ~= "0" and get_obj_pos(id) ~= nil then
-            if not o.model and Drawer.takesObject(id) then taken[#taken + 1] = id else left[#left + 1] = id end
-        end
+        if o.visible ~= "0" and get_obj_pos(o.id - 1) ~= nil then ids[#ids + 1] = o.id - 1 end
     end
-    return taken, left
-end
-
----Hides the objects from the game's drawing, or shows them again
----@param ids integer[]? 0-based
----@param hidden boolean
-function Drawer.hideObjects(ids, hidden)
-    for _, id in ipairs(ids or {}) do
-        if get_obj_pos(id) ~= nil then pcall(set_obj_vis, id, hidden and 0 or 1) end
-    end
+    return ids
 end
 
 ---A live rotation as draw_*_m takes it (get_obj_rot's flat or nested matrix)
@@ -633,24 +605,8 @@ function Drawer.drawObject(o, maxAlpha)
     end
 end
 
----How many of each a budget takes, nearest first: nA atmo shapes and nO objects, each list's distances ascending
----@param room integer
----@param distA fun(i: integer): number
----@param distO fun(k: integer): number
----@return integer objects, integer atmo
-function Drawer.share(room, nA, distA, nO, distO)
-    local a, k = 0, 0
-    while a + k < room and (a < nA or k < nO) do
-        if k < nO and (a >= nA or distO(k + 1) < distA(a + 1)) then k = k + 1 else a = a + 1 end
-    end
-    return k, a
-end
-
-local objectsOn = {} -- Drawer.draw's objects this frame (reused)
-
----draw3d: the nearest maxDraws on-screen shapes, the atmo's and the mod's objects' (d.objects) together, less the
----own objects the game still draws on screen (d.gameObjects). Solid atmo near to far, then the objects, then
----see-through atmo far to near
+---draw3d: the nearest on-screen shapes, maxDraws less the own objects the game draws on screen (d.gameObjects).
+---Solid ones near to far, then see-through ones far to near
 ---@param view table? Drawer.measureView's (nil: unordered, the first maxDraws)
 ---@param maxDraws integer? nil or 0: all
 ---@param shade number? Shade strength 0-1 (Drawer.SHADE_STRENGTH when on); nil or 0: off
@@ -670,26 +626,12 @@ function Drawer.draw(d, view, maxDraws, shade)
         n = kept.n
     else
         n = collect(d, view, cap)
-        kept.sorted = false
         if view and #d.moving == 0 then
             kept.d, kept.cap, kept.n = d, cap, n
             keepView(view)
         else
             kept.d = nil
         end
-    end
-    -- the objects take their nearest share: the atmo's list sorted exactly to merge with them
-    local objects = 0
-    local ids = d.objects
-    if ids and ids[1] then
-        local e = view and view.eye
-        local m = Drawer.collectObjects(ids, e, shows, objectsOn)
-        if e and not kept.sorted then
-            table.sort(visible, nearer) -- may hold more than n: the nearest n come first all the same
-            kept.sorted = kept.d == d
-        end
-        objects, n = Drawer.share(cap, n, function(i) return visible[i].dist end, m,
-            function(k) return objectsOn[k].dist end)
     end
     -- solid ones near to far: the nearest fill the depth first, so what they cover isn't shaded (less work for the
     -- graphics card); then see-through ones far to near: they write depth, drawn first they hid what's behind. Max
@@ -711,8 +653,6 @@ function Drawer.draw(d, view, maxDraws, shade)
             drawItem(item, p[1], p[2], p[3], item.atRot, k)
         end
     end
-    for k = 1, objects do Drawer.drawObject(objectsOn[k], 1) end
-    if objects > 0 then lastColor = nil end
     for i = seeThrough and n or 0, 1, -1 do
         local item = visible[i]
         if item.color[4] < 1 then
@@ -724,8 +664,8 @@ function Drawer.draw(d, view, maxDraws, shade)
             drawItem(item, p[1], p[2], p[3], item.atRot, k)
         end
     end
-    d.drawn = n + objects
-    return n + objects
+    d.drawn = n
+    return n
 end
 
 ---Drops the reused buffers' references to the last mod's shapes (a 5k atmo's, until the next draw filled them)

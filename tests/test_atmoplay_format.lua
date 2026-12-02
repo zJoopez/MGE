@@ -102,7 +102,7 @@ T.test("a file reader opens the file for each read; Format.batch keeps it open, 
     assert(ok, err)
 end)
 
-T.test("the mod's own objects (not Atmo Play's) with their visible and model lines", function()
+T.test("the mod's own objects (not Atmo Play's) with their visible lines", function()
     local file = Format.read(T.lines([[
 env_obj 1
     shape box
@@ -117,6 +117,5 @@ env_obj 49
     T.eq(#file.own, 3, "own: the unmarked ones")
     T.eq(file.own[1].id, 1, "in file order")
     T.eq(file.own[2].visible, "0", "visible line kept")
-    T.ok(file.own[3].model, "use_model 1: a model")
-    T.ok(not file.own[1].model, "no model line")
+    T.eq(file.own[3].id, 3, "a model too: the game draws it")
 end)

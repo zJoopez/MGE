@@ -127,9 +127,8 @@ the mod.
 - **Players tab:** atmo objects remain visible as translucent ghosts, like on the Objects tab.
 - **Drawing:** the game draws only so many shapes per frame, and how many depends on its graphics settings.
   MGE draws the nearest atmo objects on screen: in color on the Atmo list, as faint ghosts on the Objects
-  list. It draws the mod's static solid objects too (moving, see-through and model ones stay the game's).
-  **Settings → Max draws** (5000 / 2000 / 1000 / 512, default 512) caps the shapes a frame, atmo and objects
-  together (the game's own objects count too); lower keeps big maps' fps steady.
+  list. **Settings → Max draws** (5000 / 2000 / 1000 / 512, default 512) caps the shapes a frame: the mod's
+  objects on screen count first, the atmo gets the rest. Lower keeps big maps' fps steady.
   **Settings → Shade** (off by default) fades atmo slightly with distance, so walls of one color stay apart.
   On the Atmo list the selected atmo objects show in the highlight color (no extra shape each), so every
   selected one shows however many there are.

@@ -685,7 +685,7 @@ function Main.toggleSelectAllJoints()
     Main.updateWindow()
 end
 
----Shows a list, on `tab` if given
+---Shows a list, on `tab` if given (the Atmo list makes the mod's objects see-through)
 ---@param id "objects"|"atmo"|"players"|"misc"
 ---@param tab string? panel id to make its active one
 function Main.show(id, tab)
@@ -693,6 +693,7 @@ function Main.show(id, tab)
     Main.listTab = id
     if tab then Main.activeTabs[id] = tab end
     if not Main.jointsShown() then MGE.Joints.linkPick = nil end
+    MGE.AtmoLayer.setObjectsSeeThrough(id == "atmo")
     applyListTab()
     Main.applyTab()
     Main.updateWindow()

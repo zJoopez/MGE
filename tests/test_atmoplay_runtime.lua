@@ -448,60 +448,23 @@ run("drawing: draw3d draws the plain shapes on screen, nothing while MGE runs", 
     assert(ok, err)
 end)
 
-run("own objects: given back on quit or a draw error, never on a mod switch (the ids are the next mod's)", function(game)
+run("own objects: the game draws them (never hidden), the drawer leaves them their share of Max draws", function(game)
     local Format = ATMOPLAY.Format
-    local function drawnMod(file)
-        local lines = { Format.DRAW_NOTE, "env_obj 1", "    shape box", "    flag 8", "",
-            Format.headerLine({ mode = Format.DRAW_MODE }) }
-        for _, line in ipairs(ATMO) do lines[#lines + 1] = Format.ATMO_PREFIX .. line end
-        game.files["../data/mod/" .. file] = table.concat(lines, "\n")
-    end
-    drawnMod("one.tbm")
-    drawnMod("two.tbm")
-    game.objects[0] = true
-    local Drawer = ATMOPLAY.Drawer
-    local original = Drawer.draw
-    local ok, err = pcall(function()
-        local Runtime = startRuntime()
-        local function vis(from)
-            local out = {}
-            for _, call in ipairs(game.since(from)) do
-                if call:match("^vis ") then out[#out + 1] = call end
-            end
-            return table.concat(out, ",")
-        end
-        local before = #game.log
-        game.lm("one.tbm")
-        T.eq((vis(before):gsub("vis 0 0%.000,?", "")), "", "taken from the game's drawing (re-hidden at match start)")
-        T.ok(vis(before) ~= "", "hidden")
-        before = #game.log
-        game.lm("two.tbm")
-        T.eq((vis(before):gsub("vis 0 0%.000,?", "")), "", "switched: the last one's not shown (the next mod's object)")
-        T.ok(vis(before) ~= "", "the next mod's taken")
-        before = #game.log
-        game.lm("plain.tbm")
-        T.eq(vis(before), "", "to a normal mod: its objects left alone")
-        game.lm("one.tbm")
-        before = #game.log
-        Drawer.draw = function() error("bad") end
-        game.fire("draw3d")
-        game.fire("draw3d")
-        T.eq(vis(before), "vis 0 1.000", "a draw error: given back once")
-        T.eq(Runtime.state.drawer.objects, nil, "not drawn by Atmo Play any more")
-        T.eq(table.concat(Runtime.state.drawer.gameObjects, " "), "0", "the game's: their share of Max draws")
-        Drawer.draw = original
-        game.lm("one.tbm") -- a new fight of the same mod: they stay the game's
-        before = #game.log
-        Runtime.quit()
-        T.eq(vis(before), "", "quit: nothing hidden left to give back")
-        Runtime.start()
-        game.lm("two.tbm")
-        before = #game.log
-        Runtime.quit()
-        T.eq(vis(before), "vis 0 1.000", "quit: the same mod's objects given back")
-    end)
-    Drawer.draw = original
-    assert(ok, err)
+    local lines = { Format.DRAW_NOTE, "env_obj 1", "    shape box", "    flag 8", "", "env_obj 2", "    visible 0", "",
+        Format.headerLine({ mode = Format.DRAW_MODE }) }
+    for _, line in ipairs(ATMO) do lines[#lines + 1] = Format.ATMO_PREFIX .. line end
+    game.files["../data/mod/one.tbm"] = table.concat(lines, "\n")
+    game.objects[0], game.objects[1] = true, true
+    local Runtime = startRuntime()
+    local before = #game.log
+    game.lm("one.tbm")
+    game.fire("draw3d")
+    game.lm("plain.tbm")
+    game.lm("one.tbm")
+    Runtime.quit()
+    for _, call in ipairs(game.since(before)) do T.ok(not call:match("^vis "), "no visibility set: " .. call) end
+    Runtime.start()
+    T.eq(table.concat(Runtime.state.drawer.gameObjects, " "), "0", "the visible one counted, 0-based")
 end)
 
 run("replays are watched in pre_draw (before anything is drawn), fights in draw2d", function(game)

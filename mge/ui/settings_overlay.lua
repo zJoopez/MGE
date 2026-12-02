@@ -251,7 +251,7 @@ do
     local AtmoLayer = MGE.AtmoLayer
     local choices = {}
     for i, n in ipairs(AtmoLayer.DRAW_CHOICES) do choices[i] = { label = tostring(n), value = n } end
-    addChoiceRow("Max draws", "Atmo and object shapes a frame, the nearest.\nLower graphics settings game can draw more", choices,
+    addChoiceRow("Max draws", "Shapes a frame: the mod's objects on screen,\nthe nearest atmo the rest. Lower graphics\nsettings game can draw more", choices,
         function() return AtmoLayer.maxDraws end, function(n) AtmoLayer.maxDraws = n end)
     addChoiceRow("Shade", "Atmo fades slightly with distance,\nso walls of one color stay apart.", ON_OFF,
         function() return AtmoLayer.shade end, function(v) AtmoLayer.shade = v end)

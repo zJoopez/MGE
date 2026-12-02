@@ -79,10 +79,7 @@ end
 local function setColors(objects, colorFor)
     for _, v in ipairs(objects) do
         local color = colorFor(v)
-        if v.kind ~= "atmo" then
-            set_obj_color(v.id - 1, color[1], color[2], color[3], color[4])
-            MGE.AtmoLayer.recheckObject(v.id - 1, v.props.use_model == "1") -- see-through: the game draws it
-        end
+        if v.kind ~= "atmo" then set_obj_color(v.id - 1, color[1], color[2], color[3], color[4]) end
         Transforms.writeVector(v, "color", color)
     end
     History.commit()
@@ -182,8 +179,6 @@ end
 local function isVisible(obj)
     local vis = tonumber(obj.props.visible)
     if vis == nil and obj.kind == "atmo" then return true end
-    local drawn = MGE.AtmoLayer.hiddenObjects()
-    if vis == nil and drawn and drawn[obj.id - 1] then return true end -- MGE draws it: hidden from the game's
     if vis == nil then
         local live = get_obj_vis(obj.id - 1)
         if type(live) == "boolean" then return live end
@@ -201,7 +196,7 @@ local function setVisible(visible)
     for _, v in ipairs(getSelected()) do
         if v.props.visible ~= value then
             v.props.visible = value
-            if not atmo then MGE.AtmoLayer.setObjectVis(v.id - 1, visible and 1 or 0, v.props.use_model == "1") end
+            if not atmo then set_obj_vis(v.id - 1, visible and 1 or 0) end
             changed = true
         end
     end

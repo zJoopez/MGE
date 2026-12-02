@@ -16,16 +16,15 @@ its history is in git). User-facing description: README, "Atmo".
   selected atmo objects while the Atmo list shows.
 - **To atmo / To objects** (Objects: Core > Misc; Atmo: Core's last row): joint-linked objects stay; To objects only as far as free ids go;
   one undo step. Objects entering the atmo get colors limited to 0–2.
-- **Drawing:** MGE draws the mod's objects itself for the whole session (`AtmoLayer.setObjectsHidden`): the
-  game draws every visible object whatever the atmo needs, so they're hidden live (`set_obj_vis`, they still
-  collide; shown on quit, hidden again after reloads) and share Max draws with the atmo (Atmo Play's
-  `Drawer.collectObjects` / `share` / `drawObject`). F1: nearest first, as in game. Editing, short of room: the
-  shown list's first (Atmo list: atmo; Objects, Players, Parts: objects), the other gets the rest. Visible by
-  their line, no model, static and solid (`Drawer.takesObject`): models, dynamic ones (their move-prediction
-  ghost) and see-through ones stay the game's and keep their share; a color edit rechecks (`recheckObject`). A
-  draw error gives them all back. Taken ones go after the solid atmo and before the see-through (after it they'd
-  vanish behind it); on the Atmo list they're faint (`AtmoLayer.seeThroughAlpha`) and last, so the atmo shows
-  inside them. On Objects the atmo objects are ghosts.
+- **Drawing:** the game draws the mod's objects; the atmo gets the Max draws the ones on screen leave
+  (`countGameObjects`), so they always win over atmo. Only the Atmo list hides them live
+  (`AtmoLayer.setObjectsSeeThrough`: `set_obj_vis`, they still collide; shown when leaving the list or on F1,
+  hidden again after reloads) and draws them faint (`AtmoLayer.seeThroughAlpha`, Atmo Play's
+  `Drawer.collectObjects` / `drawObject`) in the room the atmo leaves, last, so the atmo shows inside them. On
+  Objects the atmo objects are ghosts. Tried 2026-12-01/02 and dropped: MGE / Atmo Play drawing the objects with the
+  atmo, nearest first. Hiding and giving back across quit, mod switch, reload and draw errors caused bugs, hidden
+  objects lose the move-prediction ghost, see-through ones broke the draw order, and Lua pills get the Ray tracing
+  artifact; mods have at most 256 objects, so their share stays bounded.
   The nearest `AtmoLayer.maxDraws` (Settings > Max draws) are drawn; Generate adds at most `MAX_GENERATE`.
   `AtmoLayer.shade` (Settings > Shade, config `atmoShade`): unselected atmo fades by distance with Atmo Play's
   `Drawer.shadeAt` (drawer.lua is loaded into MGE.AtmoPlay for it).

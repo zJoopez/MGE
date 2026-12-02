@@ -34,7 +34,6 @@ local NS = ATMOPLAY_LOADING
 ---@class AtmoPlayOwnObject
 ---@field id integer 1-based, as the file
 ---@field visible string? its visible line
----@field model boolean use_model 1: the game draws it (a model)
 
 ---@class AtmoPlayFormat
 local Format = {
@@ -388,8 +387,7 @@ function Format.read(lines)
     local block = nil -- { id, props, marked = marker kind }
     local function closeBlock()
         if block and not block.marked then
-            result.own[#result.own + 1] = { id = block.id, visible = block.props.visible,
-                model = block.props.use_model == "1" }
+            result.own[#result.own + 1] = { id = block.id, visible = block.props.visible }
         elseif block and block.marked then
             local object = { id = block.id, shape = block.props.shape or "box", friction = block.props.friction,
                 hardness = block.props.hardness, pos = block.props.pos, sides = block.props.sides,

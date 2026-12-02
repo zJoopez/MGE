@@ -162,7 +162,6 @@ local function applyLive(parsed)
             if p.color then
                 local v = parseNumbers(p.color)
                 set_obj_color(id, v[1] or 1, v[2] or 1, v[3] or 1, v[4] or 1)
-                if MGE.AtmoLayer and not p.visible then MGE.AtmoLayer.recheckObject(id, p.use_model == "1") end
             end
             if p.mass then
                 set_obj_mass(id, math.max(tonumber(p.mass) or 1, 0.0001)) -- zero mass breaks physics
@@ -174,12 +173,9 @@ local function applyLive(parsed)
                 set_obj_flag(id, tonumber(p.flag) or 0)
             end
             if p.visible then
-                -- objects MGE draws stay hidden from the game's drawing
-                if MGE.AtmoLayer then
-                    MGE.AtmoLayer.setObjectVis(id, tonumber(p.visible) or 1, p.use_model == "1")
-                else
-                    set_obj_vis(id, tonumber(p.visible) or 1)
-                end
+                -- keeps see-through (hidden) while the Atmo list shows
+                local setVis = MGE.AtmoLayer and MGE.AtmoLayer.setObjectVis or set_obj_vis
+                setVis(id, tonumber(p.visible) or 1)
             end
         end
     end
