@@ -3,7 +3,8 @@
 --   /ls mgeDev/mge.lua          (hooks added after the probe are timed)
 -- Every 2 s chat shows the frame time and the biggest costs in ms a frame: each hook (event:set) added after the
 -- probe, UI drawing by globalid (UIElement / UIElement3D drawVisuals); also appended to data/script/frame_timing.log
--- with Atmo Play's Video setting when it runs. /ftime stops it.
+-- with what was on screen (MGE's list / tab or F1, Max draws, preview, selection; Atmo Play's Max draws and video).
+-- /ftime stops it.
 if FRAME_TIMING and FRAME_TIMING.stop then FRAME_TIMING.stop() end
 
 local clock = os.clock
@@ -55,6 +56,51 @@ for _, cls in ipairs({ "UIElement", "UIElement3D" }) do
     end
 end
 
+-- What was on screen: sampled 4 times a second, the log line gets the most seen (and "changed" if it did)
+local seen, sampled = {}, 0
+
+---MGE's view (list / tab or F1), Max draws, preview pieces and selection; Atmo Play's Max draws and video
+local function context()
+    local parts = {}
+    local mge = rawget(_G, "MGE")
+    if type(mge) == "table" and mge.running and mge.Main and mge.Main.window then
+        local Main, AtmoLayer = mge.Main, mge.AtmoLayer
+        local where = Main.window.displayed
+            and (tostring(Main.listTab) .. "/" .. tostring(Main.activeTabs and Main.activeTabs[Main.listTab])) or "F1"
+        parts[#parts + 1] = "MGE " .. where .. " max " .. tostring(AtmoLayer and AtmoLayer.maxDraws)
+        local preview = mge.Highlight and mge.Highlight.lastPreview or 0
+        if preview > 0 then parts[#parts + 1] = "preview " .. preview end
+        local parsed, selected = mge.ModData and mge.ModData.parsed, 0
+        for _, list in ipairs({ parsed and parsed.env_obj or {}, parsed and parsed.atmo or {} }) do
+            for _, obj in ipairs(list) do if obj.selected then selected = selected + 1 end end
+        end
+        if selected > 0 then parts[#parts + 1] = "selected " .. selected end
+    end
+    local atmo = rawget(_G, "ATMOPLAY")
+    local settings = type(atmo) == "table" and atmo.Runtime and atmo.Runtime.settings
+    if settings then
+        parts[#parts + 1] = "AP max " .. tostring(settings.maxDraws) .. " video " .. (settings.video and "on" or "off")
+    end
+    return table.concat(parts, ", ")
+end
+
+local function sample()
+    local key = context()
+    seen[key] = (seen[key] or 0) + 1
+end
+
+---The most seen context this window
+local function seenMost()
+    local best, most, kinds = "", 0, 0
+    for key, n in pairs(seen) do
+        kinds = kinds + 1
+        if n > most then best, most = key, n end
+    end
+    seen = {}
+    if best == "" then return "" end
+    return "[" .. best .. (kinds > 1 and ", changed" or "") .. "] "
+end
+
 local function report()
     local n = probe.frames
     if n == 0 then return end
@@ -66,9 +112,7 @@ local function report()
     local line = string.format("%.1f ms a frame (%.0f fps): %s", probe.frameSum / n, 1000 / (probe.frameSum / n),
         table.concat(parts, ", "))
     echo("^04[ftime] ^07" .. line)
-    local atmo = rawget(_G, "ATMOPLAY")
-    local settings = type(atmo) == "table" and atmo.Runtime and atmo.Runtime.settings
-    log(os.date("%H:%M:%S ") .. (settings and ("video " .. (settings.video and "on" or "off") .. ": ") or "") .. line)
+    log(os.date("%H:%M:%S ") .. seenMost() .. line)
     probe.sums, probe.frames, probe.frameSum = {}, 0, 0
 end
 
@@ -79,6 +123,10 @@ probe.addHook("draw2d", HOOKS, function()
         probe.frameSum = probe.frameSum + (now - probe.last) * 1000
     end
     probe.last = now
+    if now - sampled >= 0.25 then
+        sampled = now
+        sample()
+    end
     if now - probe.started >= 2 then
         probe.started = now
         report()

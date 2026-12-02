@@ -19,6 +19,7 @@ local Highlight = {
     preview = nil,
     ---@type fun()? map placement view's drawing (ui/map_place.lua)
     placement = nil,
+    lastPreview = 0, -- the last frame's preview pieces
     errorShown = false,
 }
 MGE.Highlight = Highlight
@@ -852,6 +853,7 @@ add_hook("draw3d", MGE.hookname, function()
         -- called every frame even when not drawn: that's how Generate notices it was left
         local boxes, anchors
         if Highlight.preview then boxes, anchors = Highlight.preview() end
+        Highlight.lastPreview = boxes and #boxes or 0 -- tools/frame_timing.lua logs it
         if Highlight.placement then Highlight.placement() end -- map placement, on any list
         -- the Align view hides the window but shows the editing scene
         if not Main.window.displayed and not (MGE.Align and MGE.Align.active) then
