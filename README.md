@@ -4,7 +4,7 @@ A Toribash script for editing mods. The game's own editor changes one object at 
 many objects, players or joints and moves, rotates, scales or edits them together, with a gizmo in
 the world and undo / redo.
 
-Built for Toribash 5.76. Work in progress.
+Built for Toribash 5.76 and up; extra limbs need the 5.78 alpha. Work in progress.
 
 ## Install
 
@@ -161,6 +161,11 @@ each player, in fights, and the game records those moves, so replays need nothin
   as its own small release for players (`atmoplay.zip`). While MGE is open, Atmo Play leaves playable mods
   to MGE.
 - **Hiding the window (F1)** draws the atmo as it looks in game (its own colors, no selection).
+- **Settings → Dynamic atmo**: how MGE plays props while you test, for your computer (Atmo Play has the same
+  for players). **Detail**: Low flies them as spheres, Medium (default) as their real shapes, High also
+  collides them with the atmo. **Ghosts** (on by default): flying props' move predictions while a turn waits;
+  off saves work with many props. **Distant**: Move (default) keeps props far from every player moving, Pause
+  holds them until someone comes near.
 
 ### Video screens (experimental)
 
