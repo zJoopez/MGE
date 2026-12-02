@@ -1,9 +1,3 @@
-
-
-
-
-
-
 MGE.MapConv = MGE.MapConv or {}
 local MapConv = MGE.MapConv
 
@@ -11,33 +5,6 @@ local Vec = MapConv.Vec
 local Mat3 = MGE.Mat3
 local FileHandler = MGE.FileHandler
 local formatNumbers = FileHandler.formatNumbers
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 
 MapConv.DEFAULTS = {
     scale = 0.035,
@@ -61,14 +28,10 @@ MapConv.DEFAULTS = {
     dropCovered = false,
 }
 
-
 local FLOOR_WEIGHT = 3
-
 
 local COVERED_SHARE = 0.95
 MapConv.COVERED_SHARE = COVERED_SHARE
-
-
 
 local DROP_CLASSES = {
     func_buyzone = true, func_bomb_target = true, func_hostage_rescue = true, func_no_defuse = true,
@@ -78,30 +41,20 @@ local DROP_CLASSES = {
 }
 local DROP_PREFIXES = { "trigger_", "env_", "info_", "fog_", "light", "point_" }
 
-
-
 local DROP_ANY = {
     TOOLSTRIGGER = true, TOOLSSKYBOX = true, TOOLSSKYBOX2D = true, TOOLSHINT = true,
     TOOLSAREAPORTAL = true, TOOLSOCCLUDER = true, TOOLSFOG = true,
 }
-
 local DROP_ALL = {
     TOOLSSKIP = true, TOOLSBLOCKLIGHT = true, TOOLSBLOCKBULLETS = true, TOOLSNPCCLIP = true,
     TOOLSBLOCK_LOS = true, TOOLSINVISIBLELADDER = true,
 }
-
 local CLIP_ALL = { TOOLSPLAYERCLIP = true, TOOLSCLIP = true }
-
 local SKY_ANY = { TOOLSSKYBOX = true, TOOLSSKYBOX2D = true }
-
-
-
 
 local function shortName(material)
     return (material:match("([^/\\]+)$") or material):upper()
 end
-
-
 
 local function droppedClass(class)
     if DROP_CLASSES[class] then return true end
@@ -111,12 +64,7 @@ local function droppedClass(class)
     return false
 end
 
-
 local VISIBLE_TOOLS = { TOOLSBLACK = true, TOOLSWHITE = true }
-
-
-
-
 
 local function invisible(brush)
     if #brush.sides == 0 then return false end
@@ -126,15 +74,7 @@ local function invisible(brush)
     return true
 end
 
-
-
-
-
-
-
-
 function MapConv.brushRole(brush, options)
-
     if droppedClass(brush.entity) or brush.nonSolid then return "drop", "entity" end
     local allDrop, allClip = true, true
     for _, side in ipairs(brush.sides) do
@@ -143,7 +83,6 @@ function MapConv.brushRole(brush, options)
         if not DROP_ALL[name] then allDrop = false end
         if not CLIP_ALL[name] then allClip = false end
     end
-
     local role, reason
     if brush.role then
         role, reason = brush.role, brush.reason
@@ -155,9 +94,8 @@ function MapConv.brushRole(brush, options)
         role = "solid"
     end
     if role == "solid" and not (options and options.invisible) and invisible(brush) then return "drop", "invisible" end
-    return role , reason
+    return role  , reason
 end
-
 
 local COLOR_RULES = {
     { "sand", { 0.86, 0.76, 0.54 } }, { "dirt", { 0.62, 0.48, 0.33 } }, { "ground", { 0.62, 0.48, 0.33 } },
@@ -169,8 +107,6 @@ local COLOR_RULES = {
 local DEFAULT_COLOR = { 0.70, 0.70, 0.70, 1 }
 local TOOL_COLOR = { 0.35, 0.35, 0.35, 1 }
 
-
-
 function MapConv.colorFor(material)
     local name = material:lower()
     if name:find("^tools/") then return TOOL_COLOR end
@@ -179,9 +115,6 @@ function MapConv.colorFor(material)
     end
     return DEFAULT_COLOR
 end
-
-
-
 
 local function mainMaterial(geometry)
     local best, bestTool
@@ -196,9 +129,6 @@ local function mainMaterial(geometry)
     return (best or bestTool or { material = "" }).material
 end
 
-
-
-
 local function inRegion(geometry, region)
     for k = 1, 3 do
         local c = (geometry.min[k] + geometry.max[k]) / 2
@@ -207,30 +137,12 @@ local function inRegion(geometry, region)
     return true
 end
 
-
-
-
-
-
-
-
-
-
-
-
 local function halfHeight(box)
     local h = 0
     for k = 1, 3 do h = h + math.abs(box.frame[3][k]) * box.sides[k] / 2 end
     return h
 end
 MapConv.halfHeight = halfHeight
-
-
-
-
-
-
-
 
 local function pickAnchor(map, boxes, options)
     if options.anchor then return options.anchor, "given" end
@@ -259,39 +171,12 @@ local function pickAnchor(map, boxes, options)
     return { (min[1] + max[1]) / 2, (min[2] + max[2]) / 2, min[3] }, "lowest point"
 end
 
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 function MapConv.withDefaults(options)
     local opts = {}
     for k, v in pairs(MapConv.DEFAULTS) do opts[k] = v end
     for k, v in pairs(options or {}) do opts[k] = v end
     return opts
 end
-
 
 local function newReport()
     return {
@@ -304,8 +189,6 @@ local function newReport()
     }
 end
 
-
-
 local function copyReport(report)
     local copy = {}
     for k, v in pairs(report) do copy[k] = v end
@@ -313,9 +196,6 @@ local function copyReport(report)
     for k, v in pairs(report.dropped) do copy.dropped[k] = v end
     return copy
 end
-
-
-
 
 local function skyBounds(map)
     local skies = {}
@@ -332,43 +212,19 @@ end
 
 local boundsMemo
 
-
-
-
 local function boundsOf(box)
     local known = boundsMemo and boundsMemo[box]
     if known then return known[1], known[2] end
-    local min, max = {}, {}
-    for k = 1, 3 do
-        local half = 0
-        for j = 1, 3 do half = half + math.abs(box.frame[k][j]) * box.sides[j] / 2 end
-        min[k], max[k] = box.center[k] - half, box.center[k] + half
-    end
+    local min, max = MapConv.Merge.aabb(box)
     if boundsMemo then boundsMemo[box] = { min, max } end
     return min, max
 end
 
 local SKY_CELL = 512
 local cellKey = MapConv.Merge.cellKey
-
 MapConv.boundsOf = boundsOf
 
-
-
-
-
-
-
-
-
-
-
-
 local ROOF = { open = 0.5, samples = 6, support = 8 }
-
-
-
-
 
 function MapConv.solidsGrid(pieces)
     local grid = {}
@@ -389,17 +245,9 @@ function MapConv.solidsGrid(pieces)
 end
 
 local NO_SOLIDS = {}
-
-
-
 function MapConv.solidsAt(grid, x, y)
     return grid[cellKey(math.floor(x / SKY_CELL), math.floor(y / SKY_CELL))] or NO_SOLIDS
 end
-
-
-
-
-
 
 local function keepRoofs(pieces, candidates, skies)
     if #candidates == 0 or #skies == 0 then return 0 end
@@ -430,7 +278,6 @@ local function keepRoofs(pieces, candidates, skies)
                 if clear then open = open + 1 end
             end
         end
-
         local supported = false
         if open >= ROOF.open * n * n then
             local bottom = min[3]
@@ -457,13 +304,7 @@ local function keepRoofs(pieces, candidates, skies)
     return kept
 end
 
-
-
 local BORROW_MARGIN, BORROW_CELL = 8, 512
-
-
-
-
 
 local function borrowMaterials(pieces)
     local grid = {}
@@ -495,7 +336,6 @@ local function borrowMaterials(pieces)
                 for _, solid in ipairs(grid[cellKey(x, y)] or {}) do
                     if not seen[solid] then
                         seen[solid] = true
-
                         local volume = 1
                         for k = 1, 3 do
                             local overlap = mmin(max[k], solid.max[k]) - mmax(min[k], solid.min[k])
@@ -514,13 +354,6 @@ local function borrowMaterials(pieces)
     end
 end
 
-
-
-
-
-
-
-
 function MapConv.pieces(map, options)
     local opts = MapConv.withDefaults(options)
     local report = newReport()
@@ -530,13 +363,10 @@ function MapConv.pieces(map, options)
         return { (bounds.min[1] + bounds.max[1]) / 2, (bounds.min[2] + bounds.max[2]) / 2, (bounds.min[3] + bounds.max[3]) / 2 }
     end
 
-
     local allSkies = skyBounds(map)
     local skies = opts.clips and not opts.skyClips and allSkies or nil
 
-
     local pieces = {}
-
     local roofCandidates = {}
     for _, brush in ipairs(map.brushes) do
         local role, reason = MapConv.brushRole(brush, opts)
@@ -577,7 +407,6 @@ function MapConv.pieces(map, options)
         end
     end
 
-
     for _, terrain in ipairs(map.terrain or {}) do
         if not opts.terrain then
             drop("terrain")
@@ -603,8 +432,6 @@ function MapConv.pieces(map, options)
             end
         end
     end
-
-
     boundsMemo = {}
     report.roofs = keepRoofs(pieces, roofCandidates, allSkies)
     report.dropped.invisible = report.dropped.invisible + #roofCandidates - report.roofs
@@ -618,19 +445,11 @@ function MapConv.pieces(map, options)
     return pieces, report
 end
 
-
-
-
-
 function MapConv.score(box)
     local s = { box.sides[1], box.sides[2], box.sides[3] }
     table.sort(s)
     return s[2] * s[3]
 end
-
-
-
-
 
 function MapConv.walkableArea(box)
     local area = 0
@@ -643,22 +462,9 @@ function MapConv.walkableArea(box)
     return area
 end
 
-
-
-
-
-
 function MapConv.priority(box)
     return MapConv.score(box) + FLOOR_WEIGHT * MapConv.walkableArea(box)
 end
-
-
-
-
-
-
-
-
 
 function MapConv.select(pieces, options, report)
     local opts = MapConv.withDefaults(options)
@@ -677,19 +483,16 @@ function MapConv.select(pieces, options, report)
     report.merged, report.simplified = 0, 0
     if opts.merge then boxes, report.merged = MapConv.Merge.boxes(boxes) end
     if opts.simplify then
-
         boxes, report.simplified = MapConv.Merge.flat(boxes, {
             tolerance = opts.simplifyTolerance, fill = opts.simplifyFill, gap = 16, align = 32, maxThickness = 32,
         })
     end
-
     if opts.dropHidden or opts.dropCovered then
         local hidden, covered
         boxes, hidden, covered = MapConv.Merge.hidden(boxes, opts.dropCovered and COVERED_SHARE or 0)
         report.dropped.hidden = report.dropped.hidden + hidden
         report.dropped.covered = report.dropped.covered + covered
     end
-
     local sized = {}
     for _, box in ipairs(boxes) do
         if math.max(box.sides[1], box.sides[2], box.sides[3]) < opts.minSize then
@@ -709,23 +512,9 @@ function MapConv.select(pieces, options, report)
     return kept, cut, report
 end
 
-
-
-
-
-
-
 function MapConv.anchorFor(map, boxes, options)
     return pickAnchor(map, boxes, MapConv.withDefaults(options))
 end
-
-
-
-
-
-
-
-
 
 function MapConv.toWorld(box, anchor, options)
     local turn = Mat3.rotZ(math.rad(options.yaw))
@@ -736,16 +525,6 @@ function MapConv.toWorld(box, anchor, options)
     return { p[1] + origin[1], p[2] + origin[2], p[3] }, Mat3.mul(turn, box.frame), sides
 end
 
-
-
-
-
-
-
-
-
-
-
 function MapConv.anchorAround(anchor, options, point, turn, factor)
     local origin = MGE.POS_ORIGIN
     local d = { point[1] - origin[1], point[2] - origin[2], 0 }
@@ -755,11 +534,6 @@ function MapConv.anchorAround(anchor, options, point, turn, factor)
     return { anchor[1] - back[1], anchor[2] - back[2], anchor[3] }
 end
 
-
-
-
-
-
 function MapConv.toMap(point, anchor, options)
     local origin = MGE.POS_ORIGIN
     local back = Mat3.apply(Mat3.transpose(Mat3.rotZ(math.rad(options.yaw))),
@@ -767,20 +541,12 @@ function MapConv.toMap(point, anchor, options)
     return Vec.add(anchor, Vec.scale(back, 1 / options.scale))
 end
 
-
-
-
-
-
-
 function MapConv.objects(boxes, anchor, options, report)
     local opts = MapConv.withDefaults(options)
     local flag = MGE.FLAGS.STATIC + (opts.ungrippable and MGE.FLAGS.UNGRIPPABLE or 0)
     local objects = {}
     for i, box in ipairs(boxes) do
         local pos, frame, sides = MapConv.toWorld(box, anchor, opts)
-
-        local ax, ay, az = Mat3.toEulerXYZ(frame)
         if report then
             if pos[3] + halfHeight(box) * opts.scale < 0 then report.belowGround = report.belowGround + 1 end
             if box.brushId:find("^disp") then
@@ -790,8 +556,6 @@ function MapConv.objects(boxes, anchor, options, report)
             end
             if box.kind == "box" and box.fitError > 0.5 then report.roughFits = report.roughFits + 1 end
         end
-
-
         local color = MapConv.colorFor(box.role == "clip" and (box.lookMaterial or "") or (box.lookMaterial or box.material))
         objects[i] = {
             kind = "env_obj",
@@ -804,7 +568,7 @@ function MapConv.objects(boxes, anchor, options, report)
             props = {
                 shape = "box",
                 pos = formatNumbers(pos[1], pos[2], pos[3]),
-                rot = formatNumbers(-math.deg(ax), -math.deg(ay), -math.deg(az)),
+                rot = formatNumbers(unpack(Mat3.toRotLine(frame))),
                 sides = formatNumbers(sides[1], sides[2], sides[3]),
                 color = formatNumbers(color[1], color[2], color[3], color[4]),
                 flag = tostring(flag),
@@ -819,12 +583,6 @@ function MapConv.objects(boxes, anchor, options, report)
     return objects
 end
 
-
-
-
-
-
-
 function MapConv.convert(map, options, pieces, piecesReport)
     local opts = MapConv.withDefaults(options)
     if not pieces then pieces, piecesReport = MapConv.pieces(map, opts) end
@@ -834,11 +592,6 @@ function MapConv.convert(map, options, pieces, piecesReport)
     local objects = MapConv.objects(kept, anchor, opts, report)
     return { objects = objects, report = report }
 end
-
-
-
-
-
 
 function MapConv.parse(source, name)
     local Bsp = MapConv.Bsp
@@ -857,11 +610,12 @@ function MapConv.parse(source, name)
     return map
 end
 
-
 MapConv.EXTENSIONS = { "vmf", "bsp" }
 
-
-
+function MapConv.summary(report)
+    return report.boxes .. " boxes" ..
+        (report.belowGround > 0 and (", " .. report.belowGround .. " under the ground: lower the anchor") or "")
+end
 
 function MapConv.reportLines(report)
     local d = report.dropped

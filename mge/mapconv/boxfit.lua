@@ -1,7 +1,3 @@
-
-
-
-
 MGE.MapConv = MGE.MapConv or {}
 local MapConv = MGE.MapConv
 
@@ -11,26 +7,12 @@ MapConv.BoxFit = BoxFit
 local Vec = MapConv.Vec
 local sub, scale, dot, cross = Vec.sub, Vec.scale, Vec.dot, Vec.cross
 
-
-
-
-
-
-
-
-
-
 local function frameFromAxes(a, b)
     local c = cross(a, b)
     return { { a[1], b[1], c[1] }, { a[2], b[2], c[2] }, { a[3], b[3], c[3] } }
 end
 
-
 local function column(m, k) return { m[1][k], m[2][k], m[3][k] } end
-
-
-
-
 
 local function canonicalize(box)
     local cols = { column(box.frame, 1), column(box.frame, 2), column(box.frame, 3) }
@@ -50,14 +32,8 @@ local function canonicalize(box)
     box.sides = { box.sides[first], box.sides[second], box.sides[up] }
 end
 
-
-
-
-
 local function boxInFrame(verts, frame)
     local min, max = { math.huge, math.huge, math.huge }, { -math.huge, -math.huge, -math.huge }
-
-
     local r1, r2, r3 = frame[1], frame[2], frame[3]
     for k = 1, 3 do
         local a, b, c = r1[k], r2[k], r3[k]
@@ -78,15 +54,10 @@ local function boxInFrame(verts, frame)
     return { center = center, frame = frame, sides = { max[1] - min[1], max[2] - min[2], max[3] - min[3] }, kind = "box" }
 end
 
-
-
 local function perpendicularTo(a)
     local ref = math.abs(a[3]) < 0.9 and { 0, 0, 1 } or { 1, 0, 0 }
     return Vec.normalize(sub(ref, scale(a, dot(ref, a))))
 end
-
-
-
 
 local function distinctAxes(faces)
     local axes = {}
@@ -99,12 +70,6 @@ local function distinctAxes(faces)
     end
     return axes
 end
-
-
-
-
-
-
 
 local function slab(geometry, face, thickness)
     local n = face.n
@@ -127,20 +92,10 @@ local function slab(geometry, face, thickness)
     return best
 end
 
-
-
-
-
-
 local SLOPE_MIN_Z, SLOPE_MAX_Z = 0.2, 0.98
-
-
-
 
 function BoxFit.fit(geometry, options)
     local frames = { frameFromAxes({ 1, 0, 0 }, { 0, 1, 0 }) }
-
-
     local aligned = true
     for _, face in ipairs(geometry.faces) do
         local n = face.n
@@ -160,9 +115,6 @@ function BoxFit.fit(geometry, options)
     end
     local best, bestVolume
     local tried = {}
-
-
-
     local abs = math.abs
     local function sameColumn(frame, k, t, j)
         local same, flipped = true, true
@@ -174,8 +126,6 @@ function BoxFit.fit(geometry, options)
         return same or flipped
     end
     for _, frame in ipairs(frames) do
-
-
         local repeated = false
         for _, t in ipairs(tried) do
             local all = true
@@ -217,31 +167,12 @@ function BoxFit.fit(geometry, options)
     return best
 end
 
-
-
-
-
-
-
-
 BoxFit.terrainFill = 0.65
-
-
-
-
-
-
-
-
-
-
 
 function BoxFit.terrain(terrain, options)
     local size, points = terrain.size, terrain.points
     local function at(i, j) return points[i * size + j + 1] end
     local slabs = {}
-
-
     local cellArea = {}
     for i = 0, size - 2 do
         for j = 0, size - 2 do
@@ -277,9 +208,6 @@ function BoxFit.terrain(terrain, options)
             patch(im, i1, jm, j1)
         end
         if high - low > options.terrainTolerance and i1 - i0 >= 2 then return split() end
-
-
-
         local box, boxArea
         local tried = {}
         local function try(u)
@@ -312,7 +240,6 @@ function BoxFit.terrain(terrain, options)
             if covered < BoxFit.terrainFill * boxArea then return split() end
         end
         local thickness = math.max(options.slabThickness, high - low)
-
         box.center = Vec.add(box.center, scale(n, (high - thickness / 2) - (low + high) / 2))
         box.sides[3] = thickness
         box.kind, box.fitError = "slab", 0

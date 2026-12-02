@@ -1,9 +1,6 @@
-
 if (MGE.saveOverlay ~= nil) then
     return
 end
-
-
 
 local saveContext = MGE.saveOverlayContext or {}
 
@@ -14,7 +11,6 @@ ModSaveOverlay.killAction = function()
     if (defaultKillAction ~= nil) then
         defaultKillAction()
     end
-
     if MGE and MGE.Widgets then MGE.Widgets.releaseKeyboard(ModSaveOverlay) end
     if MGE then MGE.saveOverlay = nil end
     if MGE then MGE.saveOverlayContext = nil end
@@ -26,8 +22,6 @@ local function closeOverlay()
         ModSaveOverlay:kill()
     end
 end
-
-
 
 local boxH = MGE.Widgets.px(50) + 10 + MGE.Widgets.px(40) + 10 + MGE.Widgets.px(40) + 10
 local modSave = ModSaveOverlay:addChild({
@@ -43,7 +37,6 @@ local modSaveTitle = modSave:addChild({
     size = { modSave.size.w - 20, MGE.Widgets.px(50) }
 })
 modSaveTitle:addAdaptedText(true, saveContext.title or "Mod Name", nil, nil, MGE.Widgets.FONT, nil, MGE.Widgets.TITLE_SCALE)
-
 
 local buttonH = MGE.Widgets.px(40)
 local modSaveButton = MGE.Widgets.button(modSave, { x = modSave.size.w / 2 + 5, y = -MGE.Widgets.px(50),
@@ -88,7 +81,6 @@ local function save(newname)
             "Mod name must be alphanumeric and can only contain underscores, spaces or dashes as special characters")
         return
     end
-
     local ok = saveContext.onSave and saveContext.onSave(name)
     if ok ~= false then
         closeOverlay()

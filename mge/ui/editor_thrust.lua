@@ -1,33 +1,16 @@
-
 local Rows = MGE.EditorRows
 local ModData = MGE.ModData
 local History = MGE.History
 local FileHandler = MGE.FileHandler
-local getSelected = ModData.getSelected
+local getSelected = ModData.getEditSelection
+local atmoShown = Rows.atmoShown
 local inwuts = Rows.inputs
 local sharedChoice = Rows.sharedChoice
 local createInputRow = Rows.createInputRow
 local createChoiceRow = Rows.createChoiceRow
-
-
-
-
-
-
-
-
-
-
-
-
-local THRUST_SPACES = {
-    { label = "World", value = 0 },
-    { label = "Object", value = 1 },
-}
+local readInputs = Rows.readInputs
 
 local THRUST_DEFAULT = { frames = 1, dir = { 0, 0, 0 }, space = 0 }
-
-
 
 local function parseThrust(line)
     if not line then return nil end
@@ -40,52 +23,79 @@ local function parseThrust(line)
     }
 end
 
-
-
 local function getThrust(obj)
     return parseThrust(obj.props.thrust)
 end
 
-
-
-
-
-
-
 local thrustBeforeOff = {}
 
-
+local function offKey(obj)
+    return (obj.kind == "atmo" and "a" or "o") .. tostring(obj.id)
+end
 
 local function rememberedThrust(obj)
-    local kept = thrustBeforeOff[obj.id]
+    local kept = thrustBeforeOff[offKey(obj)]
     if kept and kept.pos == obj.props.pos and kept.sides == obj.props.sides then return kept.thrust end
     return nil
 end
-
-
 
 local function formatThrust(thrust)
     return thrust.frames .. " " .. FileHandler.formatNumbers(thrust.dir[1], thrust.dir[2], thrust.dir[3]) ..
         " " .. thrust.space
 end
 
+local function thrustRows(holder, items, opts)
+    local any = #items > 0
+    local function shown(it) return opts.read(it) or THRUST_DEFAULT end
+    inwuts[opts.frames] = createInputRow("Frames", holder, function()
+        local typed = readInputs(inwuts[opts.frames], 1)[1]
+        if not typed or not any then return end
+        opts.edit(function(thrust)
+            thrust.frames = math.max(1, math.floor(typed + 0.5))
+            return thrust
+        end)
+    end, Rows.sharedHints(items, 1, function(it) return shown(it).frames end, Rows.numberHint, { "1" }),
+        "Pushes every N frames, 1: every frame.", nil, { whole = true })
+    inwuts[opts.dir] = createInputRow("Direction", holder, function(_, i)
+        local typed = readInputs(inwuts[opts.dir], i)[i]
+        if not typed or not any then return end
+        opts.edit(function(thrust)
+            thrust.dir[i] = typed
+            return thrust
+        end)
+    end, Rows.sharedHints(items, 3, function(it) return shown(it).dir end, Rows.numberHint, { "0", "0", "0" }),
+        opts.dirHelp)
+    local current = sharedChoice(items, function(it)
+        local thrust = opts.read(it)
+        return thrust and thrust.space or "off"
+    end)
+    createChoiceRow("Axes", holder,
+        { { label = "Off", value = "off" }, { label = "World", value = 0 }, { label = opts.own, value = 1 } }, current,
+        function(space)
+            if not any then return end
+            opts.edit(function(thrust)
+                if space == "off" then return nil end
+                thrust.space = space
+                return thrust
+            end)
+        end, opts.axesHelp)
+end
 
+Rows.thrust = { parse = parseThrust, format = formatThrust, DEFAULT = THRUST_DEFAULT, rows = thrustRows }
 
 local function editThrust(edit)
     local changed = false
     for _, v in ipairs(getSelected()) do
         local had = getThrust(v)
-
         local current = had or parseThrust(rememberedThrust(v)) or THRUST_DEFAULT
         local thrust = edit({ frames = current.frames, dir = { current.dir[1], current.dir[2], current.dir[3] },
             space = current.space })
         local value = thrust and formatThrust(thrust) or nil
-
         if value ~= (had and formatThrust(had) or nil) then
             if not value and had then
-                thrustBeforeOff[v.id] = { thrust = formatThrust(had), pos = v.props.pos, sides = v.props.sides }
+                thrustBeforeOff[offKey(v)] = { thrust = formatThrust(had), pos = v.props.pos, sides = v.props.sides }
             elseif value then
-                thrustBeforeOff[v.id] = nil
+                thrustBeforeOff[offKey(v)] = nil
             end
             v.props.thrust = value
             changed = true
@@ -93,64 +103,24 @@ local function editThrust(edit)
     end
     if not changed then return end
     History.commit()
-    MGE.apply()
+    if atmoShown() then Rows.afterAtmoEdit() else MGE.apply() end
 end
-
-
-
-local function setThrustField(index)
-    local input = (inwuts.thrust or {})[index]
-    local value = input and tonumber(input.textfieldstr[1])
-    if not value then return end
-    editThrust(function(thrust)
-        if index == 1 then
-            thrust.frames = math.max(1, math.floor(value + 0.5))
-        else
-            thrust.dir[index - 1] = value
-        end
-        return thrust
-    end)
-end
-
-
-
-
 
 local function buildThrust(holder, selected)
-    Rows.begin()
-    local function shown(read)
-        return sharedChoice(selected, function(obj) return read(getThrust(obj) or THRUST_DEFAULT) end)
-    end
-    local frames = shown(function(t) return tostring(t.frames) end) or tostring(THRUST_DEFAULT.frames)
-    local dir = {}
-    for i = 1, 3 do
-        dir[i] = shown(function(t) return Rows.formatHint(t.dir[i]) end) or "0.00"
-    end
-    local framesInputs = createInputRow("Frames", holder, function() setThrustField(1) end, { frames },
-        "Pushes every N frames, 1: every frame.", nil, { whole = true })
-    local dirInputs = createInputRow("Direction", holder, function(_, i) setThrustField(i + 1) end, dir,
-        "Push along the axes below. Turns thrust on if it's off.")
-    inwuts.thrust = { framesInputs[1], dirInputs[1], dirInputs[2], dirInputs[3] }
-
-
-    local choices = { { label = "Off", value = "off" } }
-    for _, space in ipairs(THRUST_SPACES) do table.insert(choices, space) end
-    local current = sharedChoice(selected, function(obj)
-        local thrust = getThrust(obj)
-        return thrust and thrust.space or "off"
-    end)
-    createChoiceRow("Axes", holder, choices, current, function(space)
-        editThrust(function(thrust)
-            if space == "off" then return nil end
-            thrust.space = space
-            return thrust
-        end)
-    end, "Off: no thrust. World: world axes.\nObject: turns with the object.")
+    thrustRows(holder, selected, {
+        read = getThrust,
+        edit = editThrust,
+        frames = "thrustFrames",
+        dir = "thrustDir",
+        own = "Object",
+        dirHelp = "Push along the axes below. Turns thrust on if it's off.",
+        axesHelp = "Off: no thrust. World: world axes.\nObject: turns with the object." ..
+            (atmoShown() and "\nAtmo: only props (not Static) fly, in Atmo Play." or ""),
+    })
 end
 
-
+Rows.object.thrust = buildThrust
 
 return {
-    blocks = { { name = "thrust", build = buildThrust, panel = "thrust", row = 0, rows = 3 } },
-    inputs = { rebuilt = { "thrust" } },
+    inputs = { rebuilt = { "thrustFrames", "thrustDir" } },
 }

@@ -6,21 +6,13 @@ local History = MGE.History
 local Joints = MGE.Joints
 local ScrollList = MGE.ScrollList
 local FileHandler = MGE.FileHandler
-local SHAPE = MGE.SHAPE
 
 local selectedAssetName = nil
-
 local lastImported = {}
 
 local ASSET_DIR = MGE.scriptPath .. "assets"
-
 local ASSET_FOLDERS = { obj = "obj", player = "player" }
-
 local assetKind = "obj"
-
-
-
-
 
 local function sanitizeAssetName(name)
     local sanitized = (name or ""):gsub("^%s+", ""):gsub("%s+$", ""):gsub("%s+", "_"):gsub("[^%w%-%_%.]+", "")
@@ -30,7 +22,12 @@ local function sanitizeAssetName(name)
     return sanitized
 end
 
-
+local function requireName(message)
+    return function(name)
+        if name == "" then return false, message end
+        return true
+    end
+end
 
 local function getAssetPath(name)
     local fileName = sanitizeAssetName(name)
@@ -38,33 +35,18 @@ local function getAssetPath(name)
     return ASSET_DIR .. "/" .. ASSET_FOLDERS[assetKind] .. "/" .. fileName
 end
 
-
-
-
 local function getImportPath(relative)
     if relative:find("%.%.") then return nil end
     return ASSET_DIR .. "/" .. ASSET_FOLDERS[assetKind] .. "/" .. relative
 end
-
-
-
-
 
 local function getObjHalfHeight(obj)
     local id = obj.id - 1
     local sx, sy, sz = get_obj_sides(id)
     local shape = get_obj_shape(id)
     if sx == nil or shape == nil then return nil end
-
-    local rot = MGE.Transforms.orientationOf(obj)
-    local zx, zy, zz = math.abs(rot[3][1]), math.abs(rot[3][2]), math.abs(rot[3][3])
-
-    if shape == SHAPE.SPHERE then
-        return sx
-    elseif shape == SHAPE.CAPSULE then
-        return zz * sy / 2 + sx
-    end
-    return (zx * sx + zy * sy + zz * sz) / 2
+    local axes = MGE.Mat3.transpose(MGE.Transforms.orientationOf(obj))
+    return MGE.Shape.halfAlong(sx, sy, sz, MGE.Shape.nameOf(shape), axes, { 0, 0, 1 })
 end
 
 local function saveSelectedToAsset()
@@ -79,12 +61,7 @@ local function saveSelectedToAsset()
         placeholder = "Enter asset name",
         defaultName = selectedAssetName or "",
         sanitize = sanitizeAssetName,
-        validate = function(name)
-            if name == "" then
-                return false, "Enter an asset name"
-            end
-            return true
-        end,
+        validate = requireName("Enter an asset name"),
         onSave = function(name)
             local path = getAssetPath(name)
             local parser = { env_obj = {}, env_obj_joint = {}, ignores = {} }
@@ -108,8 +85,6 @@ local function saveSelectedToAsset()
                 minZ = minZ and math.min(minZ, z - halfHeight) or z - halfHeight
             end
 
-
-
             local centerX = totalX / #positions - MGE.POS_ORIGIN[1]
             local centerY = totalY / #positions - MGE.POS_ORIGIN[2]
             for i, obj in ipairs(selectedObjects) do
@@ -118,7 +93,6 @@ local function saveSelectedToAsset()
                 assetObj.props.pos = FileHandler.formatNumbers(pos.x - centerX, pos.y - centerY, pos.z - minZ)
                 table.insert(parser.env_obj, assetObj)
             end
-
             for _, joint in ipairs(Joints.getLinked(Joints.idSet(selectedObjects))) do
                 local assetJoint = Joints.copy(joint, joint.id, joint.obj1, joint.obj2)
                 Joints.transformPos(assetJoint, function(x, y, z)
@@ -127,7 +101,7 @@ local function saveSelectedToAsset()
                 table.insert(parser.env_obj_joint, assetJoint)
             end
             if FileHandler.WriteMod(parser, path) then
-                MGE.say("asset saved: " .. path)
+                MGE.say("saved")
                 return true
             end
             MGE.say("failed to save asset")
@@ -137,19 +111,12 @@ local function saveSelectedToAsset()
     dofile(MGE.scriptPath .. "ui/save_overlay.lua")
 end
 
-
-
-
 local function readVector(line)
     local x, y, z = (line or ""):match("(%S+)%s+(%S+)%s+(%S+)")
     x, y, z = tonumber(x), tonumber(y), tonumber(z)
     if x and y and z then return { x, y, z } end
     return nil
 end
-
-
-
-
 
 local function propsBounds(objects)
     local min, max = { math.huge, math.huge, math.huge }, { -math.huge, -math.huge, -math.huge }
@@ -159,17 +126,10 @@ local function propsBounds(objects)
         if pos then
             any = true
             local s = readVector(obj.props.sides) or { 0.5, 0.5, 0.5 }
-            local shape = (obj.props.shape or "box"):lower()
-            local rot = MGE.Transforms.orientationOf(obj)
+            local shape = MGE.Shape.word(obj.props.shape) or "box"
+            local axes = MGE.Mat3.transpose(MGE.Transforms.orientationOf(obj))
             for k = 1, 3 do
-                local extent
-                if shape == "sphere" then
-                    extent = s[1]
-                elseif shape == "cylinder" then
-                    extent = math.abs(rot[k][3]) * s[2] / 2 + s[1]
-                else
-                    extent = (math.abs(rot[k][1]) * s[1] + math.abs(rot[k][2]) * s[2] + math.abs(rot[k][3]) * s[3]) / 2
-                end
+                local extent = MGE.Shape.halfAlong(s[1], s[2], s[3], shape, axes, MGE.Mat3.IDENTITY[k])
                 min[k] = math.min(min[k], pos[k] - extent)
                 max[k] = math.max(max[k], pos[k] + extent)
             end
@@ -177,9 +137,6 @@ local function propsBounds(objects)
     end
     return any and { min = min, max = max } or nil
 end
-
-
-
 
 local function placeInView(parser)
     local bounds = propsBounds(parser.env_obj)
@@ -196,20 +153,12 @@ local function placeInView(parser)
     end
 end
 
-
-
-
-
-
-
-
 local function fillJointAnchors(parser)
     local byId = {}
     for _, obj in ipairs(parser.env_obj) do byId[obj.id] = obj end
     local filled = 0
     for _, joint in ipairs(parser.env_obj_joint) do
         local a, b = byId[joint.obj1], byId[joint.obj2]
-
         if not joint.props.pos and a and b and readVector(a.props.pos) and readVector(b.props.pos) then
             joint.props.pos = Joints.midpoint(a, b)
             filled = filled + 1
@@ -218,31 +167,15 @@ local function fillJointAnchors(parser)
     return filled
 end
 
-
-
-
-
-
-
-
-
-
-
 local function importObjects(parser, keepTab, inView, jointIds, atmoExcess)
-
     local linkedJoints = Joints.getLinked(Joints.idSet(parser.env_obj), parser.env_obj_joint)
     if not Joints.haveRoom(#linkedJoints) then return false end
     local linkedIds = Joints.getObjectIds(linkedJoints)
-
     local excess = {}
     if atmoExcess and #linkedJoints == 0 then
-        local free = #ModData.freeIds.static + #ModData.freeIds.nonStatic
+        local free = ModData.freeCount()
         if type(atmoExcess) == "number" then free = math.max(0, math.min(free, atmoExcess)) end
         local over = #parser.env_obj - free
-        if over > MGE.AtmoLayer.room() then
-            MGE.say("Not enough room: " .. over .. " objects for the atmo, " .. MGE.AtmoLayer.room() .. " more fit there")
-            return false
-        end
         for _ = 1, over do table.insert(excess, 1, table.remove(parser.env_obj)) end
     end
     local plans = {}
@@ -251,10 +184,8 @@ local function importObjects(parser, keepTab, inView, jointIds, atmoExcess)
     end
     local ids = ModData.allocateIds(plans)
     if not ids then return false end
-    local filled = fillJointAnchors(parser)
-    if filled > 0 then MGE.say("" .. filled .. " joints had no anchor (pos), placed between their objects") end
+    fillJointAnchors(parser)
     if inView then placeInView(parser) end
-
 
     for _, obj in ipairs(ModData.parsed.env_obj) do
         obj.selected = nil
@@ -270,7 +201,7 @@ local function importObjects(parser, keepTab, inView, jointIds, atmoExcess)
             selected = true })
         idMap[assetObj.id] = newId
     end
-    local importedJoints = Joints.copyLinked(parser.env_obj_joint, idMap, jointIds)
+    Joints.copyLinked(parser.env_obj_joint, idMap, jointIds)
     local atmoObjs = {}
     for i, assetObj in ipairs(excess) do
         atmoObjs[i] = { kind = "env_obj", id = 0, props = ModData.copy(assetObj.props) }
@@ -279,16 +210,11 @@ local function importObjects(parser, keepTab, inView, jointIds, atmoExcess)
 
     ModData.sortObjects()
     History.commit()
-
-
     if not keepTab then MGE.Main.setTab("core") end
     MGE.focusAfterReload = true
     MGE.apply()
-    MGE.say("imported " .. #parser.env_obj .. " objects, " .. importedJoints .. " joints" ..
-        (#atmoObjs > 0 and (", " .. #atmoObjs .. " atmo objects") or ""))
     return true
 end
-
 
 local function importAssetFromFile(assetName)
     local path = getImportPath(assetName)
@@ -305,24 +231,16 @@ local function importAssetFromFile(assetName)
     importObjects(parser, false, true)
 end
 
-
-
-
-
 function assetsView.playerParts(playerId)
     return FileHandler.getPlayerLines(ModData.parsed, playerId) or FileHandler.getSharedPlayerLines(ModData.parsed)
 end
-
-
-
-
 
 local function savePlayerToAsset(playerId)
     Main.getPlayerCount()
     playerId = playerId or Main.selectedPlayer
     local parts = assetsView.playerParts(playerId)
     if not parts then
-        MGE.say("Player " .. playerId .. " uses the default body, the mod has no body or joint changes for it")
+        MGE.say("player " .. playerId .. " has the default body: nothing to export")
         return
     end
 
@@ -331,20 +249,14 @@ local function savePlayerToAsset(playerId)
         placeholder = "Enter model name",
         defaultName = selectedAssetName or "",
         sanitize = sanitizeAssetName,
-        validate = function(name)
-            if name == "" then
-                return false, "Enter a model name"
-            end
-            return true
-        end,
+        validate = requireName("Enter a model name"),
         onSave = function(name)
             local path = getAssetPath(name)
             if not path then return false end
-
             local lines = { "player 0" }
             for _, line in ipairs(parts) do table.insert(lines, line) end
             if FileHandler.WriteMod({ env_obj = {}, env_obj_joint = {}, ignores = lines }, path) then
-                MGE.say("player model saved: " .. path)
+                MGE.say("saved")
                 return true
             end
             MGE.say("failed to save player model")
@@ -354,17 +266,12 @@ local function savePlayerToAsset(playerId)
     dofile(MGE.scriptPath .. "ui/save_overlay.lua")
 end
 
-
-
-
 local function replacePlayerFromFile(assetName)
     local path = getImportPath(assetName)
     if not path or not Files.Exists(path) then
         MGE.say("Asset not found")
         return
     end
-
-
     local assetParser = FileHandler.ParseMod(path)
     local parts = FileHandler.getPlayerLines(assetParser) or FileHandler.getSharedPlayerLines(assetParser)
     if not parts then
@@ -382,11 +289,7 @@ local function replacePlayerFromFile(assetName)
     end
     History.commit()
     MGE.apply()
-    MGE.say((#players == 1 and "player " or "players ") .. table.concat(players, ", ") .. " replaced with " .. assetName)
 end
-
-
-
 
 local DEFAULT_OBJECT = {
     { "shape", "box" },
@@ -405,48 +308,25 @@ local DEFAULT_OBJECT = {
     { "hardness", "0.000000" },
 }
 
-
 function assetsView.defaultProps()
     local props = {}
     for _, entry in ipairs(DEFAULT_OBJECT) do props[entry[1]] = entry[2] end
     return props
 end
 
-
-
-
-
-
-
-
-
 function assetsView.addObjects(objects, keepTab, inView, joints, atmoExcess)
     return importObjects({ env_obj = objects, env_obj_joint = joints or {}, ignores = {} }, keepTab, inView, nil, atmoExcess)
 end
-
-
-
-
 
 local ATMO_DIR = ASSET_DIR .. "/atmo"
 local ATMO_ROOTS = {
     { root = "data/script/" .. ATMO_DIR, label = "assets/atmo" },
     { root = "data/atmospheres", label = "data/atmospheres" },
 }
-
 local lastAtmo = nil
-
-
-
-
 
 local function addAtmo(objects, inView)
     if #objects == 0 then return false end
-    local room = MGE.AtmoLayer.room()
-    if #objects > room then
-        MGE.say("" .. #objects .. " atmo objects, room for " .. room .. " (Settings > Max atmo objects)")
-        return false
-    end
     if inView then placeInView({ env_obj = objects, env_obj_joint = {}, ignores = {} }) end
     local layer = ModData.parsed.atmo
     for _, obj in ipairs(layer) do obj.selected = nil end
@@ -456,20 +336,21 @@ local function addAtmo(objects, inView)
         obj.id = #layer
     end
     History.commit()
-    Main.updateWindow()
-    MGE.Camera.followSelection()
+    if MGE.Playable.reloadIfSplitChanged() then
+        MGE.focusAfterReload = true
+    else
+        Main.updateWindow()
+        MGE.Camera.followSelection()
+    end
     return true
 end
 assetsView.addAtmo = addAtmo
 
-
 function assetsView.newAtmo()
     local all = assetsView.defaultProps()
-    local props = { shape = all.shape, pos = all.pos, rot = all.rot, sides = all.sides, color = all.color }
+    local props = { shape = all.shape, pos = all.pos, rot = all.rot, sides = all.sides, color = all.color, mass = all.mass }
     addAtmo({ { kind = "atmo", id = 1, props = props } }, true)
 end
-
-
 
 function assetsView.openAtmoImport()
     MGE.FilePicker.open({
@@ -483,15 +364,12 @@ function assetsView.openAtmoImport()
         onConfirm = function(path, root)
             if path:find("%.%.") then return end
             lastAtmo = path
-
             local filePath = root == ATMO_ROOTS[1].root and (ATMO_DIR .. "/" .. path) or ("../data/atmospheres/" .. path)
-            local file = Files.Open(filePath, FILES_MODE_READONLY)
-            if not file or not file.data then
+            local lines = FileHandler.readLines(filePath)
+            if not lines then
                 MGE.say("couldn't read " .. path)
                 return
             end
-            local lines = file:readAll()
-            file:close()
             local atmo = MGE.Atmo.parse(lines)
             if #atmo.objects == 0 then
                 MGE.say("no objects in " .. path)
@@ -508,7 +386,6 @@ function assetsView.openAtmoImport()
     })
 end
 
-
 function assetsView.exportAtmo()
     local selected = ModData.getSelectedAtmo()
     if #selected == 0 then
@@ -520,37 +397,24 @@ function assetsView.exportAtmo()
         placeholder = "Enter a name",
         defaultName = "",
         sanitize = function(name) return (sanitizeAssetName(name):gsub("%.tbm$", ".atmo")) end,
-        validate = function(name)
-            if name == "" then return false, "Enter a name" end
-            return true
-        end,
+        validate = requireName("Enter a name"),
         onSave = function(name)
             local fileName = sanitizeAssetName(name):gsub("%.tbm$", ""):gsub("%.atmo$", "") .. ".atmo"
-            local path = ATMO_DIR .. "/" .. fileName
-            local file = Files.Open(path, FILES_MODE_WRITE)
-            if not file or not file.data then
+            if not FileHandler.writeText(ATMO_DIR .. "/" .. fileName, MGE.Atmo.text({ objects = selected })) then
                 MGE.say("couldn't write assets/atmo/" .. fileName)
                 return false
             end
-            local text = MGE.Atmo.text({ objects = selected })
-            for line in (text .. "\n"):gmatch("(.-)\n") do file:writeLine(line) end
-            file:close()
             lastAtmo = fileName
-            MGE.say("saved assets/atmo/" .. fileName .. " (" .. #selected .. " atmo objects)")
+            MGE.say("saved")
             return true
         end,
     }
     dofile(MGE.scriptPath .. "ui/save_overlay.lua")
 end
 
-
 function assetsView.newObject()
     assetsView.addObjects({ { kind = "env_obj", id = 1, props = assetsView.defaultProps() } }, false, true)
 end
-
-
-
-
 
 function assetsView.newPair(jointId)
     local objects = {}
@@ -565,25 +429,19 @@ function assetsView.newPair(jointId)
     return importObjects({ env_obj = objects, env_obj_joint = { joint }, ignores = {} }, true, true, { jointId })
 end
 
-
 local function listKind()
     return Main.listTab == "players" and "player" or "obj"
 end
-
 
 function assetsView.export()
     assetKind = listKind()
     if assetKind == "obj" then saveSelectedToAsset() else savePlayerToAsset() end
 end
 
-
-
 function assetsView.exportPlayer(playerId)
     assetKind = "player"
     savePlayerToAsset(playerId)
 end
-
-
 
 function assetsView.openImport()
     assetKind = listKind()
@@ -611,8 +469,6 @@ function assetsView.openImport()
         end,
     })
 end
-
-assetsView.placeInView = placeInView
 
 MGE.Assets = assetsView
 return assetsView

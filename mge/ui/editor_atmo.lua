@@ -1,99 +1,71 @@
-
-
-
-
-
-
-
-
-
 local Rows = MGE.EditorRows
 local ModData = MGE.ModData
 local History = MGE.History
-local inputs = Rows.inputs
 local sharedChoice = Rows.sharedChoice
 
+local Colliders = MGE.AtmoPlay.Colliders
+local Flight = MGE.AtmoPlay.Flight
 
-local EDITED = { shape = true, pos = true, rot = true, sides = true, color = true, no_depth = true,
-    min_level = true, max_level = true }
-
-
-
-
-local function setLine(key, value)
+local function setCollision(which, on)
     local changed = false
     for _, obj in ipairs(ModData.getSelectedAtmo()) do
-        if obj.props[key] ~= value then
-            obj.props[key] = value
+        local t = { Colliders.collision(obj.props) }
+        t[which] = on
+        local line = nil
+        if not (t[1] and t[2] and t[3]) then
+            line = string.format("%d %d %d", t[1] and 1 or 0, t[2] and 1 or 0, t[3] and 1 or 0)
+        end
+        if obj.props.prop_collide ~= line or obj.props.prop_hits or obj.props.prop_real then
+            obj.props.prop_collide, obj.props.prop_hits, obj.props.prop_real = line, nil, nil
             changed = true
         end
     end
     if not changed then return end
     History.commit()
-    Rows.refreshProperties()
+    Rows.afterAtmoEdit()
 end
 
+local function hasThrust(obj)
+    return Flight.parseThrust(obj.props.thrust) ~= nil
+end
 
+local function startsActive(obj)
+    return Colliders.startsActive(obj.props, hasThrust(obj))
+end
 
-local function setLevels()
-    local typed = Rows.readInputs(inputs.atmoLevels)
+local function setActive(on)
     local changed = false
     for _, obj in ipairs(ModData.getSelectedAtmo()) do
-        for i, key in ipairs({ "min_level", "max_level" }) do
-            local value = typed[i]
-            if value then
-                value = math.max(0, math.min(2, math.floor(value + 0.5)))
-                local line = (value ~= (i == 1 and 0 or 2)) and tostring(value) or nil
-                if obj.props[key] ~= line then
-                    obj.props[key] = line
-                    changed = true
-                end
-            end
+        local line = nil
+        if on ~= hasThrust(obj) then line = on and "1" or "0" end
+        if obj.props.prop_motion ~= line then
+            obj.props.prop_motion = line
+            changed = true
         end
     end
     if not changed then return end
     History.commit()
-    Rows.refreshProperties()
+    Rows.afterAtmoEdit()
 end
 
-
-
-
-local function buildAtmoProps(holder, selected)
-    Rows.begin()
-    Rows.createChoiceRow("Depth", holder, {
-        { label = "Normal", value = false },
-        { label = "On top", value = true },
-    }, sharedChoice(selected, function(obj) return obj.props.no_depth == "1" end),
-        function(onTop) setLine("no_depth", onTop and "1" or nil) end,
-        "On top: drawn over everything, even what's in front\n(no_depth 1).")
-    local function level(key, default)
-        return sharedChoice(selected, function(obj) return tostring(tonumber(obj.props[key]) or default) end)
-            or tostring(default)
+local function buildAtmoRows(holder, selected)
+    if not Rows.atmoShown() then return end
+    local items = {}
+    for which, label in ipairs({ "Player", "Dynamic", "Atmo" }) do
+        local lit = sharedChoice(selected, function(obj) return (select(which, Colliders.collision(obj.props))) end)
+            == true
+        items[which] = { label = label, active = lit, onClick = function() setCollision(which, not lit) end }
     end
-    inputs.atmoLevels = Rows.createInputRow("Graphics", holder, setLevels, { level("min_level", 0), level("max_level", 2) },
-        "Lowest and highest graphics level it's drawn at\n(0-2): keeps detail off slower computers.", nil, { whole = true })
-
-    local kept, keys = 0, {}
-    for _, obj in ipairs(selected) do
-        for key in pairs(obj.props) do
-            if not EDITED[key] then
-                kept = kept + 1
-                keys[key] = true
-            end
-        end
-    end
-    local names = {}
-    for key in pairs(keys) do names[#names + 1] = key end
-    table.sort(names)
-    Rows.createToggleButtonRow("Kept", holder, {
-        { label = kept == 0 and "no other lines" or (kept .. " lines: " .. table.concat(names, ", ")), active = false,
-            onClick = function() end },
-    }, "Lines MGE doesn't edit (count, randompos, parent...),\nsaved as they are.")
+    Rows.createToggleButtonRow("Collision", holder, items,
+        "Props in Atmo Play. Player / Dynamic: becomes\nreal near players / dynamic objects (both off:\n" ..
+        "never real). Atmo: hits other flying props.")
+    local active = sharedChoice(selected, startsActive) == true
+    Rows.createToggleButtonRow("Motion", holder, {
+        { label = "Active", active = active, onClick = function() setActive(not active) end },
+    }, "Props in Atmo Play. Active: moves from the first\nframe. Off: still until something reaches it.\n" ..
+        "Default: on with thrust.")
 end
 
+Rows.object.atmo = buildAtmoRows
 
-return {
-    blocks = { { name = "atmoProps", build = buildAtmoProps, panel = "atmo", row = 0, rows = 3 } },
-    inputs = { rebuilt = { "atmoLevels" } },
-}
+return {}

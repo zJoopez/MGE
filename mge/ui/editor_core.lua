@@ -1,16 +1,8 @@
-
-
-
-
-
 local Rows = MGE.EditorRows
 local ModData = MGE.ModData
 local History = MGE.History
-local SHAPE = MGE.SHAPE
 local getSelected = ModData.getEditSelection
-
-
-local function atmoShown() return MGE.Main ~= nil and MGE.Main.listTab == "atmo" end
+local atmoShown = Rows.atmoShown
 local inwuts = Rows.inputs
 local readInputs = Rows.readInputs
 local sharedChoice = Rows.sharedChoice
@@ -20,26 +12,17 @@ local function refreshProperties() Rows.refreshProperties() end
 
 local Transforms = MGE.Transforms
 
-
 local function positionSelected(only) Transforms.positionTo(readInputs(inwuts.position, only)) end
 local function angleSelected(only) Transforms.angleTo(readInputs(inwuts.angle, only)) end
 local function sizeSelected(only) Transforms.sizeTo(readInputs(inwuts.size, only)) end
 local shownPosition, groupAngles, groupExtents = Transforms.shownPosition, Transforms.groupAngles, Transforms.groupExtents
 
-
 local transformLabels, highlightTransformLabels = Rows.gizmoLabels()
 
-
-
-
-
-
 local function buildMeasuredRows(holder, selected)
-    Rows.begin()
     local zeros = { 0, 0, 0 }
     local any = #selected > 0
     local _
-
     inwuts.position, _, transformLabels.move = createInputRow("Pos", holder, function(_, i) positionSelected(i) end,
         any and shownPosition(selected) or zeros,
         "Moves the selection's center to X, Y, Z.")
@@ -53,39 +36,25 @@ local function buildMeasuredRows(holder, selected)
     highlightTransformLabels()
 end
 
-
-
 local COLOR_DEFAULTS = { 0, 0, 0, 255 }
-
-
-
-
 
 local function colorUnits(obj)
     local c = {}
     for n in (obj.props.color or ""):gmatch("%S+") do c[#c + 1] = tonumber(n) end
     if #c < 4 and obj.kind ~= "atmo" then
-
-        local ok, r, g, b, a = pcall(get_obj_color, obj.id - 1)
-        if ok and type(r) == "table" then r, g, b, a = r[1], r[2], r[3], r[4] end
-        if ok then c = { tonumber(r), tonumber(g), tonumber(b), tonumber(a) } end
+        local r, g, b, a = MGE.AtmoLayer.liveColor(obj.id - 1)
+        if r then c = { tonumber(r), tonumber(g), tonumber(b), tonumber(a) } end
     end
     local out = {}
     for i = 1, 4 do out[i] = c[i] or COLOR_DEFAULTS[i] / 255 end
     return out
 end
 
-
-
-
 local function colorOf(obj)
     local out = colorUnits(obj)
     for i = 1, 4 do out[i] = math.floor(out[i] * 255 + 0.5) end
     return out
 end
-
-
-
 
 local function setColors(objects, colorFor)
     for _, v in ipairs(objects) do
@@ -97,8 +66,6 @@ local function setColors(objects, colorFor)
     refreshProperties()
 end
 
-
-
 local function adjustColor()
     local selectedObjects = getSelected()
     if #selectedObjects == 0 then return end
@@ -107,34 +74,29 @@ local function adjustColor()
     setColors(selectedObjects, function(v)
         local current, color = colorOf(v), {}
         for i = 1, 4 do
-
             color[i] = math.max(0, math.min(500, typed[i] or current[i])) / 255
         end
         return color
     end)
 end
 
-
 local colorLabel = nil
-
-
+local colorPicking = false
 
 local function pickFromWorld()
     MGE.WorldSelect.startPick(function(source)
         local color = colorUnits(source)
-
         local now = getSelected()
         if #now == 0 then return end
         setColors(now, function() return color end)
-        MGE.say(string.format("%d objects got object %d's color", #now, source.id))
     end, function()
+        colorPicking = false
         Rows.setHighlighted(colorLabel, false)
     end)
+    colorPicking = true
     Rows.setHighlighted(colorLabel, true)
-    MGE.say("click an object: the selection gets its color (Esc cancels)")
+    MGE.say("click an object to copy its color (Esc cancels)")
 end
-
-
 
 local function pickColor()
     local WorldSelect = MGE.WorldSelect
@@ -158,12 +120,7 @@ local function pickColor()
     })
 end
 
-
-
-
-
-local function buildCoreProps(holder, selected)
-    Rows.begin()
+local function buildColor(holder, selected)
     local colors = {}
     for _, obj in ipairs(selected) do colors[obj] = colorOf(obj) end
     local colorHints = {}
@@ -174,28 +131,16 @@ local function buildCoreProps(holder, selected)
     local _
     inwuts.color, _, colorLabel = createInputRow("Color", holder, function() adjustColor() end, colorHints,
         "RGBA 0-255 (up to 500: brighter), empty fields\nkeep each object's own. Click the name: color picker.",
-        pickColor)
-    Rows.setHighlighted(colorLabel, MGE.WorldSelect.picking ~= nil)
-
-    inwuts.coreProps = atmoShown() and {} or Rows.buildPropertyRows(holder, selected, { { "Mass", "mass" } })
+        pickColor, { whole = true, step = 5 })
+    Rows.setHighlighted(colorLabel, colorPicking)
 end
-
-
-
-
-
-
-local SHAPE_FILE_NAMES = { [SHAPE.SPHERE] = "sphere", [SHAPE.BOX] = "box", [SHAPE.CAPSULE] = "cylinder" }
-
-
 
 local function getShape(obj)
-    local shape = obj.props.shape and obj.props.shape:lower()
-    if shape == "capsule" then shape = "cylinder" end
-    return shape or obj.kind ~= "atmo" and SHAPE_FILE_NAMES[get_obj_shape(obj.id - 1)] or "box"
+    if obj.kind == "atmo" then
+        return MGE.AtmoPlay.Colliders.shapeOf(obj.props.shape) or "custom"
+    end
+    return MGE.Shape.word(obj.props.shape) or MGE.Shape.nameOf(get_obj_shape(obj.id - 1))
 end
-
-
 
 local function isVisible(obj)
     local vis = tonumber(obj.props.visible)
@@ -208,75 +153,128 @@ local function isVisible(obj)
     return vis ~= 0
 end
 
-
-
 local function setVisible(visible)
     local value = visible and "1" or "0"
+    local atmo = atmoShown()
     local changed = false
     for _, v in ipairs(getSelected()) do
         if v.props.visible ~= value then
             v.props.visible = value
-            set_obj_vis(v.id - 1, visible and 1 or 0)
+            if not atmo then set_obj_vis(v.id - 1, visible and 1 or 0) end
             changed = true
         end
     end
     if not changed then return end
     History.commit()
-    refreshProperties()
+    if atmo then Rows.afterAtmoEdit() else refreshProperties() end
 end
 
-
-
-
-local function buildLooks(holder, selected)
+local function buildShape(holder, selected)
     createChoiceRow("Shape", holder, {
         { label = "Box", value = "box" },
         { label = "Sphere", value = "sphere" },
         { label = "Pill", value = "cylinder" },
     }, sharedChoice(selected, getShape), function(shape) Rows.setSelectedProp("shape", shape) end,
         "Sides are kept, so the size may look different.")
-    if atmoShown() then return end
+end
+
+local function buildVisible(holder, selected)
     createChoiceRow("Visible", holder, {
         { label = "Shown", value = true },
         { label = "Hidden", value = false },
     }, sharedChoice(selected, isVisible), setVisible,
-        "Hidden objects still collide.")
+        atmoShown() and "Hidden: solid in Atmo Play but not drawn\n(invisible walls). The game's atmo ignores it."
+            or "Hidden objects still collide.")
 end
 
+local function buildAlign(holder)
+    Rows.createToggleButtonRow("Align", holder, { { label = "Align to object", active = MGE.Align and MGE.Align.picking,
+        onClick = function() MGE.Align.pick() end } }, "Click, then click an object in the world:\na top bar lines the " ..
+        "selection up with it,\npreviewed. Each or Group.")
+end
 
+local function buildPhysics(holder, selected)
+    Rows.buildPropertyRows(holder, selected)
+    Rows.object.flags(holder, selected)
+end
 
+local PHYSICS = { id = "physics", label = "Physics", contents = "Mass, Friction, Bounce, Hardness, Flags",
+    build = buildPhysics }
+local THRUST = { id = "thrust", label = "Thrust", contents = "Frames, Direction, Axes",
+    build = function(holder, selected) Rows.object.thrust(holder, selected) end }
 
+local function buildTransform(holder, selected)
+    buildMeasuredRows(holder, selected)
+    buildColor(holder, selected)
+    buildShape(holder, selected)
+    buildAlign(holder)
+end
 
+local GROUPS = {
+    { id = "transform", label = "Transform", contents = "Pos, Rot, Scale, Color, Shape, Align",
+        build = buildTransform },
+    PHYSICS,
+    { id = "misc", label = "Misc", contents = "Visible, Model, Ids, Layer",
+        build = function(holder, selected)
+            buildVisible(holder, selected)
+            Rows.object.model(holder, selected)
+            Rows.object.ids(holder, selected)
+            Rows.object.layer(holder, selected)
+        end },
+    THRUST,
+}
 
-local function buildLayerRow(holder)
-    if atmoShown() then
-        Rows.createToggleButtonRow("Atmo", holder, {
-            { label = "To objects", active = false, onClick = function() MGE.AtmoLayer.toObjects() end },
-            { label = "Save atmo", active = false, onClick = function() MGE.AtmoLayer.exportAtmo() end },
-        }, "To objects: back into the game (as many as ids are free).\n" ..
-            "Save atmo: writes the atmo now, without the mod.")
-    else
-        Rows.createToggleButtonRow("Atmo", holder, {
-            { label = "To atmo", active = false, onClick = function() MGE.AtmoLayer.toAtmo() end },
-        }, "Moves the selection to the atmo: drawn only, no\ncollisions, ids freed. Objects with joints stay.")
+local ATMO_PLAY_GROUPS = {
+    PHYSICS,
+    { id = "props", label = "Props", contents = "Visible, Collision, Motion",
+        build = function(holder, selected)
+            buildVisible(holder, selected)
+            Rows.object.atmo(holder, selected)
+        end },
+    THRUST,
+    { id = "video", label = "Video", contents = "Add screen, Video, Playback, Sound",
+        build = function(holder, selected) Rows.object.video(holder, selected) end },
+}
+
+local THRUST_INPUTS = { "thrustFrames", "thrustDir" }
+local INPUTS = { "position", "angle", "size", "color" }
+local ATMO_INPUTS = { "position", "angle", "size", "color" }
+local ATMO_PLAY_INPUTS = {}
+for _, list in ipairs({ Rows.PROPERTY_INPUTS, THRUST_INPUTS }) do
+    for _, name in ipairs(list) do
+        INPUTS[#INPUTS + 1] = name
+        ATMO_PLAY_INPUTS[#ATMO_PLAY_INPUTS + 1] = name
     end
 end
+local REBUILT = { "position", "angle", "size", "color" }
+for _, name in ipairs(Rows.PROPERTY_INPUTS) do REBUILT[#REBUILT + 1] = name end
 
-
-
-
-
-local function buildCoreRest(holder, selected)
-    buildCoreProps(holder, selected)
-    buildLooks(holder, selected)
-    buildLayerRow(holder)
+local function buildPage(holder, selected)
+    Rows.begin()
+    if atmoShown() then
+        for _, name in ipairs(ATMO_INPUTS) do inwuts[name] = {} end
+        buildTransform(holder, selected)
+        Rows.object.layer(holder, selected)
+        return
+    end
+    for _, name in ipairs(INPUTS) do inwuts[name] = {} end
+    local Main = MGE.Main
+    Rows.groups(holder, GROUPS, Main.openGroups.core, function(id) Main.toggleGroup("core", id) end, selected)
 end
 
+local function buildAtmoPlayPage(holder, selected)
+    Rows.begin()
+    if not atmoShown() then return end
+    for _, name in ipairs(ATMO_PLAY_INPUTS) do inwuts[name] = {} end
+    local Main = MGE.Main
+    Rows.groups(holder, ATMO_PLAY_GROUPS, Main.openGroups.atmoplay,
+        function(id) Main.toggleGroup("atmoplay", id) end, selected)
+end
 
 return {
     blocks = {
-        { name = "measured", build = buildMeasuredRows, panel = "core", row = 0, rows = 3 },
-        { name = "coreProps", build = buildCoreRest, panel = "core", row = 3, rows = 5 },
+        { name = "core", build = buildPage, panel = "core", row = 0, rows = MGE.Widgets.PANEL_ROWS },
+        { name = "atmoplay", build = buildAtmoPlayPage, panel = "atmoplay", row = 0, rows = MGE.Widgets.PANEL_ROWS },
     },
-    inputs = { rebuilt = { "position", "angle", "size", "color", "coreProps" } },
+    inputs = { rebuilt = REBUILT },
 }

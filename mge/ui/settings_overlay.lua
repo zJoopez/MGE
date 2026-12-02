@@ -1,94 +1,38 @@
-
-
-
-
-
-
-
-
-
-
-
-
-
 if MGE.settingsOverlay and not MGE.settingsOverlay.destroyed then return end
 
 local Widgets = MGE.Widgets
 local Rows = MGE.EditorRows
 local Camera = MGE.Camera
 
-
-
-
-
-
-
-local SETTINGS = {
-    {
-        label = "Camera follow",
-
-        get = function() return Camera.followMoves end,
-        set = function(on) Camera.followMoves = on end,
-    },
-}
-
-
-
-
-
-
-
-
-
-
-
-
-
 local Config = MGE.Config
-
-
-
 local function stepField(label, key, max)
     return { label = label, min = 0, max = max, get = function() return Config[key] end, set = function(v) Config[key] = v end }
 end
-
 
 local SNAP_STEPS = {
     stepField("Step", "wheelStep", 1000),
     stepField("Shift step", "wheelFineStep", 1000),
     stepField("Rotate step", "rotateStep", 180),
 }
-local SNAP_INFO = "Wheel over a number field, or Ctrl while\ndragging the gizmo. Hold Shift for the\n" ..
-    "Shift step (rotation: 1 degree)."
-
-
-
-local AtmoLayer = MGE.AtmoLayer
-
-local ATMO_FIELDS = {
-    { label = "Max atmo objects", min = 0, minInclusive = true, max = 100000, whole = true,
-        get = function() return AtmoLayer.maxAtmo end, set = function(v) AtmoLayer.maxAtmo = v end },
-}
-local ATMO_INFO = "How many objects the atmo holds. MGE draws every one,\n" ..
-    "but the game draws only so many shapes a frame:\nlower graphics settings draw more. Above 256 you may\n" ..
-    "need lower graphics to see them all."
-
+local SNAP_INFO = "Wheel over a number field\nCtrl while gizmo drag\nHold Shift for shift step."
 
 local SHORTCUTS = table.concat({
     "F1: show / hide window",
     "Esc: close the open prompt / popup / settings",
-    "Ctrl + S: save   Ctrl + Shift + S: rename",
+    "Ctrl + S: save (name: World > Name)",
     "Ctrl + A: select / deselect all (of the shown list)",
     "Click object, id, joint or player: select it, Shift + click: add / remove",
     "Ctrl + N / D: new / duplicate selected (of the shown list)",
     "Delete: delete selected, of the shown list (asks first)",
     "Shift + Z / Y: undo / redo",
+    "Ctrl + Shift + Z / Y: selection back / forward (Objects, Atmo)",
     "Number fields apply when you leave them (or Enter), Esc drops the typing",
     "Wheel over a number field: + / - the step, Shift: the Shift step (one undo step a scroll)",
     "Alt + Q / W / E: Move / Rotate / Scale gizmo on / off",
     "Ctrl while dragging the gizmo: snap to the steps, Ctrl + Shift: the Shift step",
+    "Shift while dragging Move: stop against other objects",
     "Drag (off the gizmo) / wheel: orbit / zoom camera",
-    "Shift + drag: box select what shows, Ctrl + Shift + drag: everything inside",
+    "Shift + drag: box select what shows, Ctrl + Shift + drag: everything it touches",
 }, "\n")
 
 local px = Widgets.px
@@ -99,40 +43,30 @@ local ROW_H = Widgets.ROW_H
 local ROW_GAP = px(4)
 local SETTING_H = ROW_H + ROW_GAP
 local SECTION_H = px(26)
-local SNAP_H = SECTION_H + #SNAP_STEPS * SETTING_H
-local ATMO_H = SECTION_H + #ATMO_FIELDS * SETTING_H
+local CHOICE_ROWS = 8
 local SHORTCUTS_H = SECTION_H + px(4)
 local CLOSE_H = Widgets.ROW_H
 local LABEL_W = px(150)
-local panelH = TITLE_H + (#SETTINGS + 1) * SETTING_H + SNAP_H + ATMO_H + SHORTCUTS_H + CLOSE_H + PAD * 2
+local panelH = TITLE_H + CHOICE_ROWS * SETTING_H + 2 * SECTION_H + #SNAP_STEPS * SETTING_H + SHORTCUTS_H + CLOSE_H +
+    PAD * 2
 
 local overlay = TBMenu:spawnWindowOverlay(true)
 MGE.settingsOverlay = overlay
 
-
 local numberInputs = {}
-
-
-
 
 local function formatStep(value)
     return string.format("%g", value)
 end
 
-
-
 local function applySnap(entry)
     local step, input = entry.step, entry.input
-
-
     if not input.textfieldstr then return end
     local value = tonumber(input.textfieldstr[1])
     if value and step.whole then value = math.floor(value) end
     local aboveMin = value and (step.minInclusive and value >= step.min or value > step.min)
     if aboveMin and value <= step.max then step.set(value) end
-    local text = formatStep(step.get())
-    input.textfieldstr[1] = text
-    input.textfieldindex = #text
+    Rows.setText(input, formatStep(step.get()))
 end
 
 local defaultKillAction = overlay.killAction
@@ -159,15 +93,8 @@ local title = panel:addChild({
 })
 title:addAdaptedText(true, "Settings", nil, nil, Widgets.FONT, nil, Widgets.TITLE_SCALE)
 
-
 local HELP_SIZE = ROW_H - px(6)
 local HELP_GAP = px(6)
-
-
-
-
-
-
 
 local function addRow(y, label, help)
     local row = panel:addChild({
@@ -189,14 +116,6 @@ local function addRow(y, label, help)
     })
 end
 
-
-
-
-
-
-
-
-
 local function addHelpHeading(y, text, help)
     local heading = panel:addChild({
         pos = { PAD, y },
@@ -209,65 +128,55 @@ local function addHelpHeading(y, text, help)
         HELP_SIZE, help)
 end
 
+local y = TITLE_H
 
-local toggles = {}
-
-
-local function refresh()
-    for _, t in ipairs(toggles) do
-        local on = t.setting.get()
-        for btn, value in pairs({ [t.on] = true, [t.off] = false }) do
-            if not btn.destroyed then
-                btn.bgColor = on == value and Widgets.ACTIVE_COLOR or Widgets.STYLE.bg
+local function addChoiceRow(label, help, choices, get, set)
+    local content = addRow(y, label, help)
+    local buttons
+    local function show()
+        local current = get()
+        for i, choice in ipairs(choices) do
+            local btn = buttons[i]
+            if btn and not btn.destroyed then
+                btn.bgColor = current == choice.value and Widgets.ACTIVE_COLOR or Widgets.STYLE.bg
             end
         end
     end
-end
-
-local y = TITLE_H
-
-
-
-
-do
-    local content = addRow(y, "UI size")
     local items = {}
-    for i, scale in ipairs(Widgets.UI_SCALES) do
-        items[i] = { label = math.floor(scale * 100 + 0.5) .. "%", onClick = function()
-            if scale == Widgets.UI_SCALE then return end
-            MGE_UI_SCALE = scale
-            MGE.Config.save()
-            local entry = MGE.scriptPath:gsub("mge/$", "") .. "mge.lua"
-            MGE.say("UI size " .. items[i].label .. ", restarting MGE")
-            pcall(MGE.quit)
-
-            add_hook("draw2d", "mge_restart", function()
-                remove_hooks("mge_restart")
-                dofile(entry)
-            end)
+    for i, choice in ipairs(choices) do
+        items[i] = { label = choice.label, onClick = function()
+            set(choice.value)
+            show()
         end }
     end
-    local buttons = Widgets.buttonRow(content, 0, ROW_H, items, Widgets.GAP)
+    buttons = Widgets.buttonRow(content, 0, ROW_H, items, Widgets.GAP)
+    show()
+    y = y + SETTING_H
+end
+
+do
+    local choices = {}
     for i, scale in ipairs(Widgets.UI_SCALES) do
-        if scale == Widgets.UI_SCALE then buttons[i].bgColor = Widgets.ACTIVE_COLOR end
+        choices[i] = { label = math.floor(scale * 100 + 0.5) .. "%", value = scale }
     end
-    y = y + SETTING_H
+    addChoiceRow("UI size", nil, choices, function() return Widgets.UI_SCALE end, function(scale)
+        if scale == Widgets.UI_SCALE then return end
+        MGE_UI_SCALE = scale
+        MGE.Config.save()
+        local entry = MGE.scriptPath:gsub("mge/$", "") .. "mge.lua"
+        MGE.say("restarting MGE")
+        pcall(MGE.quit)
+        add_hook("draw2d", "mge_restart", function()
+            remove_hooks("mge_restart")
+            dofile(entry)
+        end)
+    end)
 end
 
-for _, setting in ipairs(SETTINGS) do
-    local content = addRow(y, setting.label)
-    local created = Widgets.buttonRow(content, 0, ROW_H, {
-        { label = "On", onClick = function() setting.set(true) refresh() end },
-        { label = "Off", onClick = function() setting.set(false) refresh() end },
-    }, Widgets.GAP)
-    table.insert(toggles, { setting = setting, on = created[1], off = created[2] })
-    y = y + SETTING_H
-end
+local ON_OFF = { { label = "On", value = true }, { label = "Off", value = false } }
 
-
-
-
-
+addChoiceRow("Camera follow", nil, ON_OFF, function() return Camera.followMoves end,
+    function(on) Camera.followMoves = on end)
 
 local function addNumberSection(name, fields, infoText)
     if infoText then
@@ -283,7 +192,6 @@ local function addNumberSection(name, fields, infoText)
     for _, step in ipairs(fields) do
         local content = addRow(y, step.label)
         local entry = { step = step }
-
         entry.input = Rows.createInput(content, function() applySnap(entry) end, formatStep(step.get()),
             { mode = "keep", whole = step.whole })
         Widgets.closeOnEscape(entry.input)
@@ -293,14 +201,38 @@ local function addNumberSection(name, fields, infoText)
     end
 end
 
-addNumberSection("Snapping", SNAP_STEPS, SNAP_INFO)
-addNumberSection("Atmo objects", ATMO_FIELDS, ATMO_INFO)
+do
+    local AtmoLayer = MGE.AtmoLayer
+    local choices = {}
+    for i, n in ipairs(AtmoLayer.DRAW_CHOICES) do choices[i] = { label = tostring(n), value = n } end
+    addChoiceRow("Max draws", "Shapes a frame: the mod's objects on screen,\nthe nearest atmo the rest. Lower graphics\nsettings game can draw more", choices,
+        function() return AtmoLayer.maxDraws end, function(n) AtmoLayer.maxDraws = n end)
+    addChoiceRow("Shade", "Atmo fades slightly with distance,\nso walls of one color stay apart.", ON_OFF,
+        function() return AtmoLayer.shade end, function(v) AtmoLayer.shade = v end)
+end
 
+addNumberSection("Snapping", SNAP_STEPS, SNAP_INFO)
+addChoiceRow("Objects", "Align and Shift-drag snapping.\nEach: every selected object by itself.\n" ..
+    "Group: the selection keeps its layout.", { { label = "Each", value = true }, { label = "Group", value = false } },
+    function() return Config.snapEach end, function(v) Config.snapEach = v end)
+addHelpHeading(y, "Dynamic atmo", "Playable atmo options.\nAllows disabling features to handle more dynamic atmos")
+y = y + SECTION_H
+do
+    local LABELS = { simple = "Low", shapes = "Medium", full = "High" }
+    local choices = {}
+    for i, level in ipairs(MGE.AtmoPlay.Dynamics.LEVELS) do choices[i] = { label = LABELS[level] or level, value = level } end
+    addChoiceRow("Detail", "Simulation detail:\nLow: Spheres only.\nMedium: Real shapes.\n" ..
+        "High: Real shapes + atmo collision.", choices,
+        function() return MGE.Playable.flightLevel end, MGE.Playable.setFlightLevel)
+end
+addChoiceRow("Ghosts", "Flying props' ghosts while a turn waits.\nOff saves work with many flying props.", ON_OFF,
+    function() return MGE.Playable.ghosts end, MGE.Playable.setGhosts)
+addChoiceRow("Distant", "Moving props far from every player:\nMove: keep moving. Pause: wait until\n" ..
+    "someone comes near (less work).", { { label = "Move", value = false }, { label = "Pause", value = true } },
+    function() return MGE.Playable.pauseFar end, MGE.Playable.setPauseFar)
 
 addHelpHeading(y, "Shortcuts", SHORTCUTS)
 y = y + SECTION_H
 
 Widgets.button(panel, { x = PAD, y = panelH - PAD - CLOSE_H, w = PANEL_W - PAD * 2, h = CLOSE_H }, "Close",
     function() overlay:kill() end)
-
-refresh()

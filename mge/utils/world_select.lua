@@ -1,37 +1,7 @@
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 require("toriui.uielement3d")
 
 local ModData = MGE.ModData
-local SHAPE = MGE.SHAPE
 local HOOK_SET = MGE.hookname .. "_worldselect"
-
 
 local WorldSelect = {
     clickMoveLimit = 4,
@@ -40,46 +10,21 @@ local WorldSelect = {
     boxGridMax = 40,
 }
 
-
-
 local pressed = nil
-
 local pendingBox = nil
-
 local pendingClick = nil
 
-local function sub(a, b) return { a[1] - b[1], a[2] - b[2], a[3] - b[3] } end
-local function add(a, b) return { a[1] + b[1], a[2] + b[2], a[3] + b[3] } end
-local function scale(a, s) return { a[1] * s, a[2] * s, a[3] * s } end
-local function dot(a, b) return a[1] * b[1] + a[2] * b[2] + a[3] * b[3] end
-local function cross(a, b)
-    return { a[2] * b[3] - a[3] * b[2], a[3] * b[1] - a[1] * b[3], a[1] * b[2] - a[2] * b[1] }
-end
-local function length(a) return math.sqrt(dot(a, a)) end
-local function normalize(a)
-    local l = length(a)
-    if l < 1e-12 then return nil end
-    return scale(a, 1 / l)
-end
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
+local V = MGE.Mat3.vec
+local sub, add, scale, dot, cross, length, normalize = V.sub, V.add, V.scale, V.dot, V.cross, V.length, V.normalize
 
 local MEASURE_SHARES = { 0.25, 0.05 }
+local MEASURE_MIN_DEPTH = 10
 
-
+local function measureDepths(dist)
+    if dist >= MEASURE_MIN_DEPTH then return { dist, MEASURE_MIN_DEPTH } end
+    return { MEASURE_MIN_DEPTH, MEASURE_MIN_DEPTH * 3 }
+end
+WorldSelect.measureDepths = measureDepths
 
 local function screenAt(target, dir, e)
     local x, y, z = get_screen_pos(target[1] + dir[1] * e, target[2] + dir[2] * e, target[3] + dir[3] * e)
@@ -87,17 +32,8 @@ local function screenAt(target, dir, e)
     return x, y
 end
 
-
-
-
-
-
 local frameProjection = nil
 local frameMeasured = nil
-
-
-
-
 
 function WorldSelect.measureProjection()
     local frame = UIElement and UIElement.frameIndex
@@ -105,8 +41,6 @@ function WorldSelect.measureProjection()
     frameProjection, frameMeasured = WorldSelect.measureProjectionNow(), frame
     return frameProjection
 end
-
-
 
 function WorldSelect.measureProjectionNow()
     local info = get_camera_info()
@@ -119,38 +53,31 @@ function WorldSelect.measureProjectionNow()
     local right = normalize(cross(forward, { 0, 0, 1 })) or { 1, 0, 0 }
     local up = cross(right, forward)
 
-
-
-
-
-
-
-    for _, share in ipairs(MEASURE_SHARES) do
-        local e = dist * share
-        local rx1, ry1 = screenAt(target, right, e)
-        local rx2, ry2 = screenAt(target, right, -e)
-        local ux1, uy1 = screenAt(target, up, e)
-        local ux2, uy2 = screenAt(target, up, -e)
-        if rx1 and rx2 and ux1 and ux2 then
-            local k = dist / (2 * e)
-            local m11, m21 = (rx1 - rx2) * k, (ry1 - ry2) * k
-            local m12, m22 = (ux1 - ux2) * k, (uy1 - uy2) * k
-            local det = m11 * m22 - m12 * m21
-            if math.abs(det) < 1e-9 then return nil end
-
-            local cx = (rx1 + rx2 + ux1 + ux2) / 4
-            local cy = (ry1 + ry2 + uy1 + uy2) / 4
-            return { eye = eye, forward = forward, right = right, up = up, cx = cx, cy = cy,
-                m11 = m11, m12 = m12, m21 = m21, m22 = m22, det = det }
+    for _, depth in ipairs(measureDepths(dist)) do
+        local anchor = { eye[1] + forward[1] * depth, eye[2] + forward[2] * depth, eye[3] + forward[3] * depth }
+        for _, share in ipairs(MEASURE_SHARES) do
+            local e = depth * share
+            local rx1, ry1 = screenAt(anchor, right, e)
+            local rx2, ry2 = screenAt(anchor, right, -e)
+            local ux1, uy1 = screenAt(anchor, up, e)
+            local ux2, uy2 = screenAt(anchor, up, -e)
+            local m11, m21, m12, m22, det
+            if rx1 and rx2 and ux1 and ux2 then
+                local k = depth / (2 * e)
+                m11, m21 = (rx1 - rx2) * k, (ry1 - ry2) * k
+                m12, m22 = (ux1 - ux2) * k, (uy1 - uy2) * k
+                det = m11 * m22 - m12 * m21
+            end
+            if det and math.abs(det) >= 1e-9 then
+                local cx = (rx1 + rx2 + ux1 + ux2) / 4
+                local cy = (ry1 + ry2 + uy1 + uy2) / 4
+                return { eye = eye, forward = forward, right = right, up = up, cx = cx, cy = cy,
+                    m11 = m11, m12 = m12, m21 = m21, m22 = m22, det = det, w = WIN_W, h = WIN_H }
+            end
         end
     end
     return nil
 end
-
-
-
-
-
 
 function WorldSelect.rayFrom(p, x, y)
     local ox, oy = x - p.cx, y - p.cy
@@ -158,11 +85,6 @@ function WorldSelect.rayFrom(p, x, y)
     local b = (p.m11 * oy - p.m21 * ox) / p.det
     return p.eye, normalize(add(p.forward, add(scale(p.right, a), scale(p.up, b))))
 end
-
-
-
-
-
 
 function WorldSelect.project(p, point)
     local rel = sub(point, p.eye)
@@ -172,19 +94,11 @@ function WorldSelect.project(p, point)
     return p.cx + p.m11 * a + p.m12 * b, p.cy + p.m21 * a + p.m22 * b
 end
 
-
-
-
-
 function WorldSelect.cameraRay(x, y)
     local p = WorldSelect.measureProjection()
     if not p then return nil end
     return WorldSelect.rayFrom(p, x, y)
 end
-
-
-
-
 
 local function getLocalAxes(id)
     local raw = get_obj_rot(id)
@@ -192,7 +106,6 @@ local function getLocalAxes(id)
     local m = Utils3D.MatrixToMatrixTB(raw)
     return { { m.r0, m.r4, m.r8 }, { m.r1, m.r5, m.r9 }, { m.r2, m.r6, m.r10 } }
 end
-
 
 local function hitSphere(origin, dir, center, radius)
     local oc = sub(origin, center)
@@ -203,7 +116,6 @@ local function hitSphere(origin, dir, center, radius)
     local t = -b - math.sqrt(h)
     return t >= 0 and t or nil
 end
-
 
 local function hitBox(origin, dir, center, axes, half)
     local rel = sub(origin, center)
@@ -222,7 +134,6 @@ local function hitBox(origin, dir, center, axes, half)
     end
     return tmin >= 0 and tmin or nil
 end
-
 
 local function hitCapsule(origin, dir, a, b, radius)
     local ba, oa = sub(b, a), sub(origin, a)
@@ -247,98 +158,44 @@ local function hitCapsule(origin, dir, a, b, radius)
     return best
 end
 
-
 WorldSelect.hitSphere, WorldSelect.hitBox, WorldSelect.hitCapsule = hitSphere, hitBox, hitCapsule
 
+local function rayShape(kind, center, axes, sx, sy, sz, radius)
+    local shape = { kind = kind, center = center, axes = axes, sx = sx, sy = sy, sz = sz }
+    shape.radius = radius or MGE.Shape.radius(sx, sy, sz, kind)
+    if kind == "sphere" then
+        shape.hit = function(o, d) return hitSphere(o, d, center, sx) end
+    elseif kind == "cylinder" then
+        local halfAxis = scale(axes[3], sy / 2)
+        local a, b = sub(center, halfAxis), add(center, halfAxis)
+        shape.hit = function(o, d) return hitCapsule(o, d, a, b, sx) end
+    else
+        local half = { sx / 2, sy / 2, sz / 2 }
+        shape.hit = function(o, d) return hitBox(o, d, center, axes, half) end
+    end
+    return shape
+end
 
-
-
-
-
-
-
+local nameOf = MGE.Shape.nameOf
 
 local function objectShape(id)
     local x, y, z = get_obj_pos(id)
     if x == nil then return nil end
     local sx, sy, sz = get_obj_sides(id)
-    local shape = get_obj_shape(id)
-    local center = { x, y, z }
-    if shape == SHAPE.SPHERE then
-        return { center = center, radius = sx, hit = function(o, d) return hitSphere(o, d, center, sx) end }
-    end
-    local axes = getLocalAxes(id)
-    if shape == SHAPE.CAPSULE then
-        local halfAxis = scale(axes[3], sy / 2)
-        local a, b = sub(center, halfAxis), add(center, halfAxis)
-        return { center = center, radius = sy / 2 + sx, hit = function(o, d) return hitCapsule(o, d, a, b, sx) end }
-    end
-    local half = { sx / 2, sy / 2, sz / 2 }
-    return { center = center, radius = length(half), hit = function(o, d) return hitBox(o, d, center, axes, half) end }
+    local kind = nameOf(get_obj_shape(id))
+    return rayShape(kind, { x, y, z }, kind ~= "sphere" and getLocalAxes(id) or nil, sx, sy, sz)
 end
-
-
-
-
 
 local function ghostShape(obj)
     local g = MGE.AtmoLayer.ghost(obj)
     if not g then return nil end
     local f, s = g.frame, g.sides
-    local center = { g.pos[1], g.pos[2], g.pos[3] }
-    local axes = { { f[1][1], f[2][1], f[3][1] }, { f[1][2], f[2][2], f[3][2] }, { f[1][3], f[2][3], f[3][3] } }
-    local shape
-    if g.shape == "sphere" then
-        shape = { center = center, radius = s[1], hit = function(o, d) return hitSphere(o, d, center, s[1]) end }
-    elseif g.shape == "cylinder" then
-        local halfAxis = scale(axes[3], s[2] / 2)
-        local a, b = sub(center, halfAxis), add(center, halfAxis)
-        shape = { center = center, radius = s[2] / 2 + s[1], hit = function(o, d) return hitCapsule(o, d, a, b, s[1]) end }
-    else
-        local half = { s[1] / 2, s[2] / 2, s[3] / 2 }
-        shape = { center = center, radius = length(half), hit = function(o, d) return hitBox(o, d, center, axes, half) end }
-    end
+    local axes = MGE.Mat3.transpose(f)
+    local shape = rayShape(g.shape, { g.pos[1], g.pos[2], g.pos[3] }, axes, s[1], s[2], s[3],
+        g.radius)
     shape.obj = obj
     return shape
 end
-
-
-
-
-local function atmoListed()
-    local tab = MGE.Main and MGE.Main.listTab
-    return tab == "objects" or tab == "atmo"
-end
-
-
-
-
-
-
-
-function WorldSelect.pickAtmo(x, y)
-    local origin, dir = WorldSelect.cameraRay(x, y)
-    if not origin or not dir then return nil end
-    local best, bestT = nil, math.huge
-    local AtmoLayer = MGE.AtmoLayer
-    for _, obj in ipairs(ModData.parsed.atmo or {}) do
-
-
-        local g = AtmoLayer.ghost(obj)
-        if g then
-            local ox, oy, oz = origin[1] - g.pos[1], origin[2] - g.pos[2], origin[3] - g.pos[3]
-            local c = ox * ox + oy * oy + oz * oz - g.radius * g.radius
-            local b = ox * dir[1] + oy * dir[2] + oz * dir[3]
-            if c <= 0 or (b < 0 and b * b >= c) then
-                local shape = ghostShape(obj)
-                local t = shape and shape.hit(origin, dir)
-                if t and t < bestT then best, bestT = obj, t end
-            end
-        end
-    end
-    return best, best and bestT
-end
-
 
 local function nearSphere(origin, dir, center, radius)
     local ox, oy, oz = origin[1] - center[1], origin[2] - center[2], origin[3] - center[3]
@@ -348,37 +205,57 @@ local function nearSphere(origin, dir, center, radius)
     return b < 0 and b * b >= c
 end
 
+local function byId(a, b) return a.id < b.id end
 
+local function atmoListed()
+    local Main = MGE.Main
+    if not Main then return false end
+    return Main.listTab == "atmo" or (Main.listTab == "objects" and not Main.jointsShown())
+end
 
+function WorldSelect.pickAtmo(x, y)
+    local origin, dir = WorldSelect.cameraRay(x, y)
+    if not origin or not dir then return nil end
+    local best, bestT = nil, math.huge
+    local AtmoLayer = MGE.AtmoLayer
+    for _, obj in ipairs(ModData.parsed.atmo or {}) do
+        local g = AtmoLayer.ghost(obj)
+        if g and nearSphere(origin, dir, g.pos, g.radius) then
+            local shape = ghostShape(obj)
+            local t = shape and shape.hit(origin, dir)
+            if t and t < bestT then best, bestT = obj, t end
+        end
+    end
+    return best, best and bestT
+end
 
 function WorldSelect.hitObject(origin, dir, id)
     local s = objectShape(id)
     return s and s.hit(origin, dir)
 end
 
-
-
-
-
-
 function WorldSelect.pick(x, y)
     local origin, dir = WorldSelect.cameraRay(x, y)
     if not origin or not dir then return nil end
     local best, bestT = nil, math.huge
+    local ox, oy, oz, dx, dy, dz = origin[1], origin[2], origin[3], dir[1], dir[2], dir[3]
     for _, obj in ipairs(ModData.parsed.env_obj) do
-        local t = WorldSelect.hitObject(origin, dir, obj.id - 1)
-        if t and t < bestT then best, bestT = obj, t end
+        local id = obj.id - 1
+        local x, y, z = get_obj_pos(id)
+        if x then
+            local sx, sy, sz = get_obj_sides(id)
+            local r = math.abs(sx or 0) + math.abs(sy or 0) + math.abs(sz or 0)
+            local px, py, pz = ox - x, oy - y, oz - z
+            local c = px * px + py * py + pz * pz - r * r
+            local b = px * dx + py * dy + pz * dz
+            if c <= 0 or (b < 0 and b * b >= c) then
+                local t = WorldSelect.hitObject(origin, dir, id)
+                if t and t < bestT then best, bestT = obj, t end
+            end
+        end
     end
     return best, best and bestT
 end
-
-
-
-
-
-
-
-
 
 function WorldSelect.pickJoint(x, y, visibleOnly)
     local origin, dir = WorldSelect.cameraRay(x, y)
@@ -394,31 +271,17 @@ function WorldSelect.pickJoint(x, y, visibleOnly)
     return best
 end
 
-
-
-local BODY_SPHERE, BODY_CYLINDER = 0, 2
-
-
-
-
-
-local function hitBody(origin, dir, player, id)
+local function bodyShape(player, id)
     local b = get_body_info(player, id)
-    local center, s, r = { b.pos.x, b.pos.y, b.pos.z }, b.sides, b.rot
-    if b.shape == BODY_SPHERE then return hitSphere(origin, dir, center, s.x) end
+    local s, r = b.sides, b.rot
+    local kind = nameOf(b.shape)
     local axes = { { r.r0, r.r4, r.r8 }, { r.r1, r.r5, r.r9 }, { r.r2, r.r6, r.r10 } }
-    if b.shape == BODY_CYLINDER then
-        local halfAxis = scale(axes[3], s.y / 2)
-        return hitCapsule(origin, dir, sub(center, halfAxis), add(center, halfAxis), s.x)
-    end
-    return hitBox(origin, dir, center, axes, { s.x / 2, s.y / 2, s.z / 2 })
+    return rayShape(kind, { b.pos.x, b.pos.y, b.pos.z }, axes, s.x, s.y, s.z)
 end
 
-
-
-
-
-
+local function hitBody(origin, dir, player, id)
+    return bodyShape(player, id).hit(origin, dir)
+end
 
 function WorldSelect.pickPlayer(x, y)
     local origin, dir = WorldSelect.cameraRay(x, y)
@@ -426,11 +289,12 @@ function WorldSelect.pickPlayer(x, y)
     local best, bestT = nil, math.huge
     for player = 0, MGE.Players.count() - 1 do
         if MGE.Players.exists(player) then
-            for _, id in pairs(BODYPARTS) do
-                local t = hitBody(origin, dir, player, id)
+            for _, part in ipairs(MGE.Players.parts(player, "body")) do
+                local t = hitBody(origin, dir, player, part.id)
                 if t and t < bestT then best, bestT = player, t end
             end
-            for _, id in pairs(JOINTS) do
+            for _, part in ipairs(MGE.Players.parts(player, "joint")) do
+                local id = part.id
                 local jx, jy, jz = get_joint_pos(player, id)
                 local t = jx and hitSphere(origin, dir, { jx, jy, jz }, get_joint_radius(player, id) or 0.1)
                 if t and t < bestT then best, bestT = player, t end
@@ -440,17 +304,29 @@ function WorldSelect.pickPlayer(x, y)
     return best, best and bestT
 end
 
-
-
-
-
-
-
-
-
+function WorldSelect.pickPart(x, y, bodiesOnly)
+    local origin, dir = WorldSelect.cameraRay(x, y)
+    if not origin or not dir or not MGE.Players then return nil end
+    local bestPlayer, bestName, bestKind, bestT = nil, nil, nil, math.huge
+    for player = 0, MGE.Players.count() - 1 do
+        if MGE.Players.exists(player) then
+            for _, part in ipairs(MGE.Players.parts(player, "body")) do
+                local t = hitBody(origin, dir, player, part.id)
+                if t and t < bestT then bestPlayer, bestName, bestKind, bestT = player, part.name, "body", t end
+            end
+            for _, part in ipairs(bodiesOnly and {} or MGE.Players.parts(player, "joint")) do
+                local id = part.id
+                local jx, jy, jz = get_joint_pos(player, id)
+                local t = jx and hitSphere(origin, dir, { jx, jy, jz }, get_joint_radius(player, id) or 0.1)
+                if t and t < bestT then bestPlayer, bestName, bestKind, bestT = player, part.name, "joint", t end
+            end
+        end
+    end
+    return bestPlayer, bestName, bestKind
+end
 
 function WorldSelect.pickAny(x, y)
-    local joint = WorldSelect.pickJoint(x, y, MGE.Main.listTab ~= "joints")
+    local joint = WorldSelect.pickJoint(x, y, not MGE.Main.jointsShown())
     if joint then return "joint", joint end
     local obj, objT = WorldSelect.pick(x, y)
     if atmoListed() then
@@ -463,24 +339,14 @@ function WorldSelect.pickAny(x, y)
     return nil
 end
 
-
-
-
 local function projectsInto(p, point, box)
     local x, y = WorldSelect.project(p, point)
     return x ~= nil and x >= box.left and x <= box.right and y >= box.top and y <= box.bottom, x, y
 end
 
-
 local function boxOf(x1, y1, x2, y2)
     return { left = math.min(x1, x2), top = math.min(y1, y2), right = math.max(x1, x2), bottom = math.max(y1, y2) }
 end
-
-
-
-
-
-
 
 local function screenExtent(p, center, radius)
     local rel = sub(center, p.eye)
@@ -493,24 +359,12 @@ local function screenExtent(p, center, radius)
     return x - sr, y - sr, x + sr, y + sr
 end
 
-
-
 local BOX_CELL = 24
-
-
-
-
-
 
 function WorldSelect.pickBox(x1, y1, x2, y2)
     local p = WorldSelect.measureProjection()
     if not p then return {} end
     local box = boxOf(x1, y1, x2, y2)
-
-
-
-
-
     local cellCols = math.max(1, math.ceil((box.right - box.left) / BOX_CELL))
     local cellRows = math.max(1, math.ceil((box.bottom - box.top) / BOX_CELL))
     local cells = {}
@@ -584,13 +438,71 @@ function WorldSelect.pickBox(x1, y1, x2, y2)
             end
         end
     end
-    table.sort(list, function(a, b) return a.id < b.id end)
+    table.sort(list, byId)
     return list
 end
 
+local CORNER_SIGNS = {}
+for i = 0, 7 do
+    CORNER_SIGNS[i + 1] = { i % 2 == 1 and 1 or -1, math.floor(i / 2) % 2 == 1 and 1 or -1, i >= 4 and 1 or -1 }
+end
+local EDGES = { { 1, 2 }, { 3, 4 }, { 5, 6 }, { 7, 8 }, { 1, 3 }, { 2, 4 }, { 5, 7 }, { 6, 8 }, { 1, 5 }, { 2, 6 },
+    { 3, 7 }, { 4, 8 } }
+local NEAR = 0.05
+local WORLD_AXES = { { 1, 0, 0 }, { 0, 1, 0 }, { 0, 0, 1 } }
+local cornerDepth, cornerSide, cornerUp = {}, {}, {}
+local lox, loy, hix, hiy
 
+local function grow(p, d, a, b)
+    local x = p.cx + p.m11 * a / d + p.m12 * b / d
+    local y = p.cy + p.m21 * a / d + p.m22 * b / d
+    if x < lox then lox = x end
+    if x > hix then hix = x end
+    if y < loy then loy = y end
+    if y > hiy then hiy = y end
+end
 
+local function boxBounds(p, c, axes, hx, hy, hz)
+    local e, f, r, u = p.eye, p.forward, p.right, p.up
+    local X, Y, Z = axes[1], axes[2], axes[3]
+    local front = false
+    for i, s in ipairs(CORNER_SIGNS) do
+        local a, b, d = s[1] * hx, s[2] * hy, s[3] * hz
+        local x = c[1] + X[1] * a + Y[1] * b + Z[1] * d - e[1]
+        local y = c[2] + X[2] * a + Y[2] * b + Z[2] * d - e[2]
+        local z = c[3] + X[3] * a + Y[3] * b + Z[3] * d - e[3]
+        local depth = x * f[1] + y * f[2] + z * f[3]
+        cornerDepth[i], cornerSide[i], cornerUp[i] = depth, x * r[1] + y * r[2] + z * r[3], x * u[1] + y * u[2] + z * u[3]
+        if depth >= NEAR then front = true end
+    end
+    if not front then return nil end
+    lox, loy, hix, hiy = math.huge, math.huge, -math.huge, -math.huge
+    for i = 1, 8 do
+        if cornerDepth[i] >= NEAR then grow(p, cornerDepth[i], cornerSide[i], cornerUp[i]) end
+    end
+    for _, edge in ipairs(EDGES) do
+        local i, j = edge[1], edge[2]
+        local di, dj = cornerDepth[i], cornerDepth[j]
+        if (di >= NEAR) ~= (dj >= NEAR) then
+            local t = (di - NEAR) / (di - dj)
+            grow(p, NEAR, cornerSide[i] + (cornerSide[j] - cornerSide[i]) * t,
+                cornerUp[i] + (cornerUp[j] - cornerUp[i]) * t)
+        end
+    end
+    return lox, loy, hix, hiy
+end
 
+local function touchesBox(p, box, kind, center, axes, sx, sy, sz)
+    local l, t, r, b
+    if kind == "sphere" then
+        l, t, r, b = boxBounds(p, center, WORLD_AXES, sx, sx, sx)
+    elseif kind == "cylinder" then
+        l, t, r, b = boxBounds(p, center, axes, sx, sx, sy / 2 + sx)
+    else
+        l, t, r, b = boxBounds(p, center, axes, sx / 2, sy / 2, sz / 2)
+    end
+    return l ~= nil and r >= box.left and l <= box.right and b >= box.top and t <= box.bottom
+end
 
 function WorldSelect.pickBoxThrough(x1, y1, x2, y2)
     local p = WorldSelect.measureProjection()
@@ -598,21 +510,29 @@ function WorldSelect.pickBoxThrough(x1, y1, x2, y2)
     local box = boxOf(x1, y1, x2, y2)
     local list = {}
     for _, obj in ipairs(ModData.parsed.env_obj) do
-        local x, y, z = get_obj_pos(obj.id - 1)
-        if x and projectsInto(p, { x, y, z }, box) then list[#list + 1] = obj end
-    end
-    if atmoListed() then
-        local AtmoLayer = MGE.AtmoLayer
-        for _, obj in ipairs(ModData.parsed.atmo or {}) do
-            local g = AtmoLayer.ghost(obj)
-            if g and projectsInto(p, g.pos, box) then list[#list + 1] = obj end
+        local id = obj.id - 1
+        local x, y, z = get_obj_pos(id)
+        if x then
+            local sx, sy, sz = get_obj_sides(id)
+            local kind = nameOf(get_obj_shape(id))
+            if touchesBox(p, box, kind, { x, y, z }, kind ~= "sphere" and getLocalAxes(id) or nil, sx, sy, sz) then
+                list[#list + 1] = obj
+            end
         end
     end
-    table.sort(list, function(a, b) return a.id < b.id end)
+    if atmoListed() then
+        local AtmoLayer, transpose = MGE.AtmoLayer, MGE.Mat3.transpose
+        for _, obj in ipairs(ModData.parsed.atmo or {}) do
+            local g = AtmoLayer.ghost(obj)
+            local s = g and g.sides
+            if g and touchesBox(p, box, g.shape, g.pos, transpose(g.frame), s[1], s[2], s[3]) then
+                list[#list + 1] = obj
+            end
+        end
+    end
+    table.sort(list, byId)
     return list
 end
-
-
 
 function WorldSelect.pickPlayersBox(x1, y1, x2, y2)
     local p = WorldSelect.measureProjection()
@@ -621,8 +541,8 @@ function WorldSelect.pickPlayersBox(x1, y1, x2, y2)
     local list = {}
     for player = 0, MGE.Players.count() - 1 do
         if MGE.Players.exists(player) then
-            for _, id in pairs(JOINTS) do
-                local jx, jy, jz = get_joint_pos(player, id)
+            for _, part in ipairs(MGE.Players.parts(player, "joint")) do
+                local jx, jy, jz = get_joint_pos(player, part.id)
                 if jx and projectsInto(p, { jx, jy, jz }, box) then
                     list[#list + 1] = player
                     break
@@ -633,8 +553,71 @@ function WorldSelect.pickPlayersBox(x1, y1, x2, y2)
     return list
 end
 
-
-
+function WorldSelect.pickPartsBox(x1, y1, x2, y2, through)
+    local p = WorldSelect.measureProjection()
+    if not p or not MGE.Players then return {} end
+    local box = boxOf(x1, y1, x2, y2)
+    local shapes = {}
+    for player = 0, MGE.Players.count() - 1 do
+        if MGE.Players.exists(player) then
+            for _, part in ipairs(MGE.Players.parts(player, "body")) do
+                local sh = bodyShape(player, part.id)
+                sh.part = { player = player, name = part.name, kind = "body" }
+                shapes[#shapes + 1] = sh
+            end
+            for _, part in ipairs(MGE.Players.parts(player, "joint")) do
+                local jx, jy, jz = get_joint_pos(player, part.id)
+                if jx then
+                    local r = get_joint_radius(player, part.id) or 0.1
+                    local sh = rayShape("sphere", { jx, jy, jz }, nil, r, r, r)
+                    sh.part = { player = player, name = part.name, kind = "joint" }
+                    shapes[#shapes + 1] = sh
+                end
+            end
+        end
+    end
+    local taken, list = {}, {}
+    local function take(part)
+        if taken[part] then return end
+        taken[part] = true
+        list[#list + 1] = part
+    end
+    if through then
+        for _, s in ipairs(shapes) do
+            if touchesBox(p, box, s.kind, s.center, s.axes, s.sx, s.sy, s.sz) then take(s.part) end
+        end
+        return list
+    end
+    local near, points = {}, {}
+    for _, s in ipairs(shapes) do
+        local l, t, r, b = screenExtent(p, s.center, s.radius)
+        if l and not (r < box.left or l > box.right or b < box.top or t > box.bottom) then
+            near[#near + 1] = s
+            local inside, sx, sy = projectsInto(p, s.center, box)
+            if inside then points[#points + 1] = { sx, sy } end
+        end
+    end
+    local w, h = box.right - box.left, box.bottom - box.top
+    local cols = math.max(1, math.min(WorldSelect.boxGridMax, math.ceil(w / WorldSelect.boxGridStep)))
+    local rows = math.max(1, math.min(WorldSelect.boxGridMax, math.ceil(h / WorldSelect.boxGridStep)))
+    for i = 0, cols do
+        for j = 0, rows do points[#points + 1] = { box.left + w * i / cols, box.top + h * j / rows } end
+    end
+    for _, pt in ipairs(points) do
+        local origin, dir = WorldSelect.rayFrom(p, pt[1], pt[2])
+        if dir then
+            local best, bestT = nil, math.huge
+            for _, s in ipairs(near) do
+                if nearSphere(origin, dir, s.center, s.radius) then
+                    local t = s.hit(origin, dir)
+                    if t and t < bestT then best, bestT = s, t end
+                end
+            end
+            if best then take(best.part) end
+        end
+    end
+    return list
+end
 
 function WorldSelect.pickJointsBox(x1, y1, x2, y2)
     local p = WorldSelect.measureProjection()
@@ -654,12 +637,8 @@ end
 
 local function isActive()
     local Main = MGE.Main
-
     return Main and Main.window and (Main.window.displayed or WorldSelect.clicksOff) and not TB_MENU_INPUT_ISACTIVE
 end
-
-
-
 
 add_hook("mouse_button_down", HOOK_SET, function(button, x, y)
     local Gizmo = MGE.Gizmo
@@ -668,9 +647,7 @@ add_hook("mouse_button_down", HOOK_SET, function(button, x, y)
     if button ~= 1 or not isActive() or isOverUI(x, y) then return end
     if Gizmo and Gizmo.press(x, y) then return 1 end
     if WorldSelect.clicksOff then return end
-
     if get_keyboard_shift() ~= 0 and not WorldSelect.picking then
-
         pressed = { x = x, y = y, box = true, endX = x, endY = y, through = get_keyboard_ctrl() ~= 0 }
         return 1
     end
@@ -697,38 +674,29 @@ add_hook("mouse_button_up", HOOK_SET, function(button, x, y)
     if start.box then return 1 end
 end)
 
-
 local pendingHover = nil
-
 WorldSelect.hover = nil
-
 
 local function linkSlot()
     local Main = MGE.Main
     return Main and Main.linkSlot and Main.linkSlot() or nil
 end
 
-
-
-local function linkPick()
-    local slot = linkSlot()
-    return slot and MGE.Joints and MGE.Joints.worldPick and slot or nil
-end
-
-
-
-
 WorldSelect.picking = nil
 
-
-
-
-function WorldSelect.startPick(done, ended)
+function WorldSelect.startPick(done, ended, atmo)
     WorldSelect.cancelPick()
-    WorldSelect.picking = { done = done, ended = ended }
+    WorldSelect.picking = { done = done, ended = ended, atmo = atmo }
 end
 
-
+local function pickTarget(x, y, atmo)
+    local obj, objT = WorldSelect.pick(x, y)
+    if atmo then
+        local ghost, ghostT = WorldSelect.pickAtmo(x, y)
+        if ghost and (not obj or ghostT < objT) then return ghost end
+    end
+    return obj
+end
 
 function WorldSelect.cancelPick()
     local p = WorldSelect.picking
@@ -737,8 +705,6 @@ function WorldSelect.cancelPick()
     return p ~= nil
 end
 
-
-
 add_hook("mouse_move", HOOK_SET, function(x, y)
     local box = pressed and pressed.box and pressed
     if box then
@@ -746,7 +712,7 @@ add_hook("mouse_move", HOOK_SET, function(x, y)
         local limit = WorldSelect.clickMoveLimit
         if math.abs(x - box.x) > limit or math.abs(y - box.y) > limit then box.moved = true end
     end
-    if not linkPick() and not WorldSelect.picking then return end
+    if not linkSlot() and not WorldSelect.picking then return end
     if not isActive() or isOverUI(x, y) then
         pendingHover, WorldSelect.hover = nil, nil
         return
@@ -754,17 +720,9 @@ add_hook("mouse_move", HOOK_SET, function(x, y)
     pendingHover = { x = x, y = y }
 end)
 
-
-
-
-
-
-
 local function clickObject(obj, additive)
     local Main = MGE.Main
     if obj.kind == "atmo" then
-
-
         if Main.listTab == "atmo" then
             local selected = ModData.clickSelect(obj, additive)
             Main.updateWindow()
@@ -777,24 +735,16 @@ local function clickObject(obj, additive)
         end
         return
     end
-    local slot = linkPick()
-    if slot then
-        MGE.Joints.offerDraft(slot, obj.id)
-    elseif Main.listTab == "objects" then
+    if Main.listTab == "objects" and not Main.jointsShown() then
         local selected = ModData.clickSelect(obj, additive)
         Main.updateWindow()
         if selected then Main.selectionMade() end
     else
         for _, other in ipairs(ModData.parsed.env_obj) do other.selected = nil end
         obj.selected = true
-        Main.leaveGenerate("objects")
-        Main.setListTab("objects")
+        Main.show("objects", "core")
     end
 end
-
-
-
-
 
 local function clickPlayer(player, additive)
     local Main = MGE.Main
@@ -806,46 +756,21 @@ local function clickPlayer(player, additive)
     Main.setListTab("players")
 end
 
-
-
-
-
 local function clickJoint(joint, additive)
     local Main = MGE.Main
-    if Main.listTab == "joints" then
+    if Main.jointsShown() then
         Main.selectJoint(joint.id, additive)
         Main.updateWindow()
         return
     end
     Main.selectJointsOnly({ joint.id })
-    Main.setListTab("joints")
+    Main.show("objects", "objJoints")
 end
-
-
-
 
 local function boxSelect(b)
     local Main = MGE.Main
-    if Main.listTab == "objects" or Main.listTab == "atmo" then
-
-        local atmo, any = Main.listTab == "atmo", false
-        local pick = b.through and WorldSelect.pickBoxThrough or WorldSelect.pickBox
-        for _, obj in ipairs(pick(b.x1, b.y1, b.x2, b.y2)) do
-            if (obj.kind == "atmo") == atmo then
-                obj.selected, any = true, true
-            end
-        end
-        if not any then return end
-        Main.updateWindow()
-        Main.selectionMade()
-    elseif Main.listTab == "players" then
-        local players = WorldSelect.pickPlayersBox(b.x1, b.y1, b.x2, b.y2)
-        if not players[1] then return end
-        for _, player in ipairs(players) do Main.selectedPlayers[player] = true end
-        Main.selectedPlayer = players[#players]
-        Main.updateWindow()
-        MGE.Camera.followPlayer(Main.selectedPlayerList())
-    elseif Main.listTab == "joints" and not linkPick() then
+    if Main.jointsShown() then
+        if linkSlot() then return end
         local last
         for _, joint in ipairs(WorldSelect.pickJointsBox(b.x1, b.y1, b.x2, b.y2)) do
             if not Main.selectedJoints[joint.id] then
@@ -856,16 +781,37 @@ local function boxSelect(b)
         if not last then return end
         Main.selectJoint(last, true)
         Main.updateWindow()
+    elseif Main.listTab == "objects" or Main.listTab == "atmo" then
+        local atmo, any = Main.listTab == "atmo", false
+        local pick = b.through and WorldSelect.pickBoxThrough or WorldSelect.pickBox
+        for _, obj in ipairs(pick(b.x1, b.y1, b.x2, b.y2)) do
+            if (obj.kind == "atmo") == atmo then
+                obj.selected, any = true, true
+            end
+        end
+        if not any then return end
+        Main.updateWindow()
+        Main.selectionMade()
+    elseif Main.listTab == "players" and not Main.partsShown() then
+        local players = WorldSelect.pickPlayersBox(b.x1, b.y1, b.x2, b.y2)
+        if not players[1] then return end
+        for _, player in ipairs(players) do Main.selectedPlayers[player] = true end
+        Main.selectedPlayer = players[#players]
+        Main.updateWindow()
+        MGE.Camera.followPlayer(Main.selectedPlayerList())
+    elseif Main.partsShown() then
+        if MGE.PartList.picking() then return end
+        local parts = WorldSelect.pickPartsBox(b.x1, b.y1, b.x2, b.y2, b.through)
+        if not parts[1] then return end
+        MGE.PartList.add(parts)
     end
 end
-
 
 add_hook("draw2d", HOOK_SET, function()
     local b = pressed
     if not b or not b.box or not b.moved then return end
     local l, t = math.min(b.x, b.endX), math.min(b.y, b.endY)
     local r, btm = math.max(b.x, b.endX), math.max(b.y, b.endY)
-
     local through = b.through or get_keyboard_ctrl() ~= 0
     local c = through and { 1, 0.6, 0.2 } or { 0.35, 0.65, 1 }
     set_color(c[1], c[2], c[3], 0.15)
@@ -885,19 +831,12 @@ add_hook("draw3d", HOOK_SET, function()
         if not ok then MGE.say("box select error: " .. tostring(err)) end
     end
     local picking = WorldSelect.picking
-    if not linkPick() and not picking then
+    local linking = linkSlot()
+    if not linking and not picking then
         pendingHover, WorldSelect.hover = nil, nil
     elseif pendingHover then
-
-
-        local ok, kind, hit
-        if picking then
-            ok, hit = pcall(WorldSelect.pick, pendingHover.x, pendingHover.y)
-            kind = hit and "object"
-        else
-            ok, kind, hit = pcall(WorldSelect.pickAny, pendingHover.x, pendingHover.y)
-        end
-        WorldSelect.hover = ok and kind == "object" and hit or nil
+        local ok, hit = pcall(pickTarget, pendingHover.x, pendingHover.y, picking and picking.atmo)
+        WorldSelect.hover = ok and hit or nil
         pendingHover = nil
     end
     local click = pendingClick
@@ -905,7 +844,7 @@ add_hook("draw3d", HOOK_SET, function()
     pendingClick = nil
     if picking then
         WorldSelect.picking, WorldSelect.hover = nil, nil
-        local ok, obj = pcall(WorldSelect.pick, click.x, click.y)
+        local ok, obj = pcall(pickTarget, click.x, click.y, picking.atmo)
         if ok and obj then
             local done, err = pcall(picking.done, obj)
             if not done then MGE.say("pick error: " .. tostring(err)) end
@@ -915,7 +854,26 @@ add_hook("draw3d", HOOK_SET, function()
         if picking.ended then picking.ended() end
         return
     end
-
+    if linking then
+        local ok, obj = pcall(pickTarget, click.x, click.y)
+        if ok and obj then
+            WorldSelect.hover = nil
+            MGE.Joints.pickDraft(linking, obj.id)
+        end
+        return
+    end
+    if MGE.Main.partsShown() then
+        local bodyPick = MGE.PartList.picking()
+        local okPart, player, name, kind = pcall(WorldSelect.pickPart, click.x, click.y, bodyPick)
+        if not okPart then
+            MGE.say("world select error: " .. tostring(player))
+        elseif player and name and bodyPick then
+            MGE.PartList.offerLink(player, name)
+        elseif player and name then
+            MGE.PartList.select(player, name, click.additive, kind)
+        end
+        return
+    end
     local ok, kind, hit = pcall(WorldSelect.pickAny, click.x, click.y)
     if not ok then
         MGE.say("world select error: " .. tostring(kind))
@@ -927,7 +885,6 @@ add_hook("draw3d", HOOK_SET, function()
         clickObject(hit, click.additive)
     end
 end)
-
 
 table.insert(MGE.onQuit, function()
     WorldSelect.picking = nil

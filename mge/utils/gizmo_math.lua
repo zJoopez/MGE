@@ -1,31 +1,15 @@
-
-
-
-
-
-
-
-
-
 local GizmoMath = {}
 MGE.GizmoMath = GizmoMath
 
-local function sub(a, b) return { a[1] - b[1], a[2] - b[2], a[3] - b[3] } end
-local function add(a, b) return { a[1] + b[1], a[2] + b[2], a[3] + b[3] } end
-local function scale(a, s) return { a[1] * s, a[2] * s, a[3] * s } end
-local function dot(a, b) return a[1] * b[1] + a[2] * b[2] + a[3] * b[3] end
-local function length(a) return math.sqrt(dot(a, a)) end
+local V = MGE.Mat3.vec
+local sub, add, scale, dot, length, cross, normalize = V.sub, V.add, V.scale, V.dot, V.length, V.cross, V.normalize
 GizmoMath.sub, GizmoMath.add, GizmoMath.scale, GizmoMath.dot, GizmoMath.length = sub, add, scale, dot, length
+GizmoMath.cross, GizmoMath.normalize = cross, normalize
 
 GizmoMath.AXES = { { 1, 0, 0 }, { 0, 1, 0 }, { 0, 0, 1 } }
 
-
-
 local EDGE_ON_AXIS = math.cos(math.rad(10))
 local EDGE_ON_PLANE = math.sin(math.rad(10))
-
-
-
 
 GizmoMath.SHAPE = {
     tipRadius = 0.072,
@@ -36,22 +20,6 @@ GizmoMath.SHAPE = {
     ringRadius = 0.85,
     uniformOffset = 0.45,
 }
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 
 function GizmoMath.moveHandles(center, size, viewDir)
     local S = GizmoMath.SHAPE
@@ -71,8 +39,6 @@ function GizmoMath.moveHandles(center, size, viewDir)
     return handles
 end
 
-
-
 function GizmoMath.closestOnLine(o, d, p, u)
     local w = sub(p, o)
     local b = dot(u, d)
@@ -80,8 +46,6 @@ function GizmoMath.closestOnLine(o, d, p, u)
     if denom < 1e-9 then return nil end
     return (b * dot(d, w) - dot(u, w)) / denom
 end
-
-
 
 function GizmoMath.rayPlane(o, d, p, n)
     local dn = dot(d, n)
@@ -91,27 +55,14 @@ function GizmoMath.rayPlane(o, d, p, n)
     return add(o, scale(d, t))
 end
 
-
-
-
 function GizmoMath.snap(value, step)
     return math.floor(value / step + 0.5) * step
 end
-
-
-
-
 
 function GizmoMath.dragStart(handle, center, o, d)
     if handle.kind == "axis" then return GizmoMath.closestOnLine(o, d, center, handle.dir) end
     return GizmoMath.rayPlane(o, d, center, handle.normal)
 end
-
-
-
-
-
-
 
 function GizmoMath.dragOffset(handle, center, grab, o, d, step)
     if handle.kind == "axis" then
@@ -134,58 +85,170 @@ function GizmoMath.dragOffset(handle, center, grab, o, d, step)
     return offset
 end
 
+local TOUCH = 1e-5
 
-
-
-
-
-
-
-local function cross(a, b) return { a[2] * b[3] - a[3] * b[2], a[3] * b[1] - a[1] * b[3], a[1] * b[2] - a[2] * b[1] } end
-local function normalize(a)
-    local l = length(a)
-    if l < 1e-12 then return nil end
-    return scale(a, 1 / l)
+local function overlapRange(a, b, offset, dir)
+    local from, to = -math.huge, math.huge
+    for i = 1, 3 do
+        local low, high = b.min[i] - (a.max[i] + offset[i]), b.max[i] - (a.min[i] + offset[i])
+        local d = dir[i]
+        if math.abs(d) < 1e-9 then
+            if low >= -TOUCH or high <= TOUCH then return nil end
+        else
+            local t1, t2 = low / d, high / d
+            if t1 > t2 then t1, t2 = t2, t1 end
+            if t1 > from then from = t1 end
+            if t2 < to then to = t2 end
+        end
+    end
+    if to - from <= TOUCH then return nil end
+    return from, to
 end
-GizmoMath.cross, GizmoMath.normalize = cross, normalize
+
+function GizmoMath.overlaps(a, b, offset)
+    offset = offset or { 0, 0, 0 }
+    for i = 1, 3 do
+        if b.min[i] - (a.max[i] + offset[i]) >= -TOUCH or b.max[i] - (a.min[i] + offset[i]) <= TOUCH then
+            return false
+        end
+    end
+    return true
+end
+
+local PAIR_LIMIT = 20000
+
+function GizmoMath.inTheWay(movers, obstacles, offset, dirs)
+    local hull = GizmoMath.around(movers)
+    local out = {}
+    for _, b in ipairs(obstacles) do
+        for _, dir in ipairs(dirs) do
+            if overlapRange(hull, b, offset, dir) then out[#out + 1] = b break end
+        end
+    end
+    return out
+end
+
+function GizmoMath.around(boxes)
+    local min, max = { math.huge, math.huge, math.huge }, { -math.huge, -math.huge, -math.huge }
+    local skip = {}
+    for _, b in ipairs(boxes) do
+        for other in pairs(b.skip or {}) do skip[other] = true end
+        for i = 1, 3 do
+            if b.min[i] < min[i] then min[i] = b.min[i] end
+            if b.max[i] > max[i] then max[i] = b.max[i] end
+        end
+    end
+    return { min = min, max = max, skip = skip }
+end
+
+local function runAround0(ranges)
+    table.sort(ranges, function(x, y) return x[1] < y[1] end)
+    local from, to = nil, nil
+    for _, r in ipairs(ranges) do
+        if from and r[1] <= to + TOUCH then
+            if r[2] > to then to = r[2] end
+        else
+            if from and from < -TOUCH and to > TOUCH then break end
+            from, to = r[1], r[2]
+        end
+    end
+    if from and from < -TOUCH and to > TOUCH then return from, to end
+    return nil
+end
+
+GizmoMath.EXACT_BUDGET = 300
+
+local function realRun(ranges, offset, dir, budget)
+    local lo, hi = 0, 0
+    local tested = {}
+    local grew = true
+    while grew do
+        grew = false
+        for i, r in ipairs(ranges) do
+            if not tested[i] and r[1] <= hi + TOUCH and r[2] >= lo - TOUCH then
+                if budget.left <= 0 then return false end
+                budget.left = budget.left - 1
+                tested[i] = true
+                local f, t = MGE.Contact.range(r[3], r[4], offset, dir, r[1], r[2])
+                if f then tested[i] = { f, t } end
+                grew = true
+            end
+        end
+        for i, real in pairs(tested) do
+            if type(real) == "table" then
+                local f, t = real[1], real[2]
+                local holds = (f < -TOUCH and t > TOUCH) or (lo < hi and f <= hi + TOUCH and t >= lo - TOUCH)
+                if holds and (f < lo or t > hi) then
+                    lo, hi = math.min(lo, f), math.max(hi, t)
+                    grew = true
+                end
+            end
+        end
+    end
+    if lo < -TOUCH and hi > TOUCH then return lo, hi end
+    return nil
+end
+
+function GizmoMath.pushOut(movers, obstacles, offset, dirs, budget)
+    budget = budget or { left = GizmoMath.EXACT_BUDGET }
+    local best, bestDir = nil, nil
+    if #movers == 0 then return offset end
+    local hull = GizmoMath.around(movers)
+    for _, dir in ipairs(dirs) do
+        local near = {}
+        for _, b in ipairs(obstacles) do
+            if overlapRange(hull, b, offset, dir) then near[#near + 1] = b end
+        end
+        local ranges = {}
+        for _, a in ipairs(#movers * #near > PAIR_LIMIT and { hull } or movers) do
+            for _, b in ipairs(near) do
+                if not (a.skip and a.skip[b]) then
+                    local from, to = overlapRange(a, b, offset, dir)
+                    if from then ranges[#ranges + 1] = { from, to, a, b } end
+                end
+            end
+        end
+        local from, to = runAround0(ranges)
+        if from then
+            local realFrom, realTo = realRun(ranges, offset, dir, budget)
+            if realFrom ~= false then from, to = realFrom or nil, realTo end
+        end
+        if from then
+            local t = -from < to and from or to
+            if t > -math.huge and t < math.huge and (not best or math.abs(t) < math.abs(best)) then
+                best, bestDir = t, dir
+            end
+        end
+    end
+    if not best then return offset end
+    return { offset[1] + bestDir[1] * best, offset[2] + bestDir[2] * best, offset[3] + bestDir[3] * best }
+end
+
+function GizmoMath.firstContact(a, b, offset, dir)
+    local from, to = overlapRange(a, b, offset, dir)
+    if not from then return nil end
+    from = MGE.Contact.range(a, b, offset, dir, from, to)
+    return from
+end
+
+function GizmoMath.dragDirs(handle)
+    if handle.kind == "axis" then return { handle.dir } end
+    local out = {}
+    for k = 1, 3 do
+        if k ~= handle.index then out[#out + 1] = { k == 1 and 1 or 0, k == 2 and 1 or 0, k == 3 and 1 or 0 } end
+    end
+    return out
+end
+
 local atan2 = math.atan2 or math.atan
 
 GizmoMath.RING_SEGMENTS = 64
-
 GizmoMath.RING_PLANE_LIMIT = 0.3
 
-
-
-
-
-function GizmoMath.rotationAbout(u, t)
-    local c, s = math.cos(t), math.sin(t)
-    local k = 1 - c
-    local x, y, z = u[1], u[2], u[3]
-    return {
-        { c + x * x * k, x * y * k - z * s, x * z * k + y * s },
-        { y * x * k + z * s, c + y * y * k, y * z * k - x * s },
-        { z * x * k - y * s, z * y * k + x * s, c + z * z * k },
-    }
-end
-
-
-
-
-
-
-
-
-
-
-
+GizmoMath.rotationAbout = MGE.Mat3.rotationAbout
 
 function GizmoMath.ringHandles(center, frame, radius)
-    local cols = {
-        { frame[1][1], frame[2][1], frame[3][1] },
-        { frame[1][2], frame[2][2], frame[3][2] },
-        { frame[1][3], frame[2][3], frame[3][3] },
-    }
+    local cols = MGE.Mat3.transpose(frame)
     local handles = {}
     for i = 1, 3 do
         local u, v = cols[i % 3 + 1], cols[(i + 1) % 3 + 1]
@@ -199,22 +262,6 @@ function GizmoMath.ringHandles(center, frame, radius)
     end
     return handles
 end
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 
 function GizmoMath.ringGrab(ring, o, d, t, viewDir)
     local n, c = ring.normal, ring.center
@@ -236,18 +283,12 @@ function GizmoMath.ringGrab(ring, o, d, t, viewDir)
     return { method = "tangent", point = point, tangent = tangent, s0 = s0, angle = 0 }
 end
 
-
-
-
-
-
 function GizmoMath.ringAngle(ring, grab, o, d, step)
     if grab.method == "plane" then
         local hit = GizmoMath.rayPlane(o, d, ring.center, ring.normal)
         local to = hit and sub(hit, ring.center)
         if not to or length(to) < 1e-9 then return nil end
         local raw = atan2(dot(ring.normal, cross(grab.from, to)), dot(grab.from, to))
-
         local delta = raw - grab.raw
         if delta > math.pi then delta = delta - 2 * math.pi elseif delta < -math.pi then delta = delta + 2 * math.pi end
         grab.raw, grab.angle = raw, grab.angle + delta
@@ -260,30 +301,8 @@ function GizmoMath.ringAngle(ring, grab, o, d, step)
     return grab.angle
 end
 
-
-
-
-
-
-
-
-
 GizmoMath.SCALE_PER_SIZE = 5
 GizmoMath.MIN_FACTOR, GizmoMath.MAX_FACTOR = 1e-3, 1e4
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 
 function GizmoMath.scaleHandles(center, axes, tips, corner, viewDir)
     local handles = {}
@@ -300,17 +319,9 @@ function GizmoMath.scaleHandles(center, axes, tips, corner, viewDir)
     return handles
 end
 
-
-
-
 function GizmoMath.scaleStart(handle, o, d)
     return GizmoMath.closestOnLine(o, d, handle.from, handle.dir)
 end
-
-
-
-
-
 
 function GizmoMath.scaleFactor(travel, size, step)
     local f = GizmoMath.SCALE_PER_SIZE ^ (travel / size)
@@ -318,19 +329,11 @@ function GizmoMath.scaleFactor(travel, size, step)
     return math.min(math.max(f, GizmoMath.MIN_FACTOR), GizmoMath.MAX_FACTOR)
 end
 
-
-
-
-
-
-
-
 function GizmoMath.scaleFactors(handle, s0, o, d, size, step)
     local s = GizmoMath.closestOnLine(o, d, handle.from, handle.dir)
     if not s then return nil end
     local f = GizmoMath.scaleFactor(s - s0, size, step)
     if handle.kind == "uniform" then return { f, f, f }, s - s0 end
-
     local factors = { 1, 1, 1 }
     factors[handle.index] = f
     return factors, s - s0

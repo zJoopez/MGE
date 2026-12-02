@@ -1,29 +1,11 @@
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 local MapConv = MGE.MapConv
 local Mat3 = MGE.Mat3
 local Vec = MapConv.Vec
 local Widgets = MGE.Widgets
 local Highlight = MGE.Highlight
 
-
 local MapPlace = {
     active = false,
-
-
-
     maxDraws = 512,
     contextLimit = 250,
     contextMargin = 0.5,
@@ -38,72 +20,32 @@ local COLORS = {
     region = { 0.2, 0.85, 1.0 },
 }
 
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 local session = nil
-
 local editing = "region"
-
 local kept, cut, context = {}, {}, {}
-
 local allContext = {}
-
 local contextCache = nil
-
 local shown = { kept = 0, cut = 0, context = 0, outlines = 0, trimmed = false }
-
 local world = nil
-
-
 local live = {}
-
 local bar = nil
-
 local windowWasShown = false
-
 local modeBefore = nil
-
 local refreshBar = nil
-
 local info = nil
-
 
 local function placement()
     return { scale = session.options.scale, yaw = session.options.yaw }
 end
 
-
 local function mapFrame()
     return Mat3.rotZ(math.rad(session.options.yaw))
 end
-
 
 local function regionCenter()
     local r = session.region
     return { (r.min[1] + r.max[1]) / 2, (r.min[2] + r.max[2]) / 2, (r.min[3] + r.max[3]) / 2 }
 end
-
 
 local function regionBox()
     local r = session.region
@@ -112,13 +54,10 @@ local function regionBox()
     return { pos = pos, frame = frame, sides = sides }
 end
 
-
-
 local function objectCount()
-    local free = #MGE.ModData.freeIds.static + #MGE.ModData.freeIds.nonStatic
+    local free = MGE.ModData.freeCount()
     return math.min(free, session.options.objectBudget or free)
 end
-
 
 local function setInfo(message)
     if not info or info.destroyed then return end
@@ -129,7 +68,6 @@ local function setInfo(message)
         .. (shown.trimmed and ", preview trimmed" or "")
         .. "   Move / Scale: Alt + Q / E, Rotate (the map): Alt + W"))
 end
-
 
 local function pickContext()
     local r = session.region
@@ -150,10 +88,6 @@ local function pickContext()
     end
 end
 
-
-
-
-
 local function plan()
     shown.kept = #kept
     local left = MapPlace.maxDraws - 2
@@ -165,8 +99,6 @@ local function plan()
     shown.trimmed = shown.kept < #kept or shown.cut < #cut or shown.context < #context
 end
 
-
-
 local function ground()
     local lowest = math.huge
     for _, box in ipairs(kept) do
@@ -177,14 +109,11 @@ local function ground()
     world = nil
 end
 
-
-
 local function follow()
     if not MGE.Camera.followMoves then return end
     local box = regionBox()
-    MGE.Camera.focusOn(box.pos, Vec.length(box.sides) / 2)
+    MGE.Camera.focusOn(box.pos, Vec.length(box.sides) / 2, true)
 end
-
 
 local function reselect()
     local options = MapConv.withDefaults(session.options)
@@ -196,7 +125,6 @@ local function reselect()
     world = nil
     setInfo()
 end
-
 
 local function worldBoxes()
     local p = placement()
@@ -216,11 +144,6 @@ local function worldBoxes()
     return world
 end
 
-
-
-
-
-
 local function withLive(box, isRegion)
     if not (live.offset or live.factors or live.rotation) then return box end
     if editing == "region" then
@@ -236,18 +159,14 @@ local function withLive(box, isRegion)
     local f = live.factors and live.factors[1] or 1
     local pos = Vec.add(pivot, Vec.scale(Mat3.apply(turn, Vec.sub(box.pos, pivot)), f))
     if live.offset then pos = Vec.add(pos, live.offset) end
-
     return { pos = pos, frame = live.rotation and Mat3.mul(turn, box.frame) or box.frame, sides = Vec.scale(box.sides, f) }
 end
-
 
 local function draw()
     if not session then return end
     local boxes = worldBoxes()
-
     for _, box in ipairs(boxes.context) do Highlight.drawBox(withLive(box, false), COLORS.context, 0.08, false) end
     for _, box in ipairs(boxes.cut) do Highlight.drawBox(withLive(box, false), COLORS.cut, 0.3, false) end
-
     local free = objectCount()
     for i, box in ipairs(boxes.kept) do
         Highlight.drawBox(withLive(box, false), i > free and MGE.AtmoLayer.color or COLORS.kept, Highlight.previewAlpha,
@@ -255,8 +174,6 @@ local function draw()
     end
     Highlight.drawBox(withLive(regionBox(), true), COLORS.region, editing == "region" and 0.06 or 0.02, true)
 end
-
-
 
 local function regionTarget()
     return {
@@ -291,18 +208,9 @@ local function regionTarget()
     }
 end
 
-
-
-
-
-
 local function anchorAroundRegion(turn, factor)
     return MapConv.anchorAround(session.anchor, placement(), regionBox().pos, turn, factor)
 end
-
-
-
-
 
 local function mapTarget()
     return {
@@ -311,7 +219,6 @@ local function mapTarget()
         ringsOnly = 3,
         pivot = function() return regionBox().pos end,
         frame = mapFrame,
-
         previewMove = function(offset) live = { offset = { offset[1], offset[2], math.max(offset[3], -session.lift) } } end,
         previewRotate = function(rotation) live = { rotation = rotation } end,
         previewScale = function(factors) live = { factors = factors } end,
@@ -319,7 +226,6 @@ local function mapTarget()
         restoreLive = function() live = {} end,
         moveBy = function(offset)
             live = {}
-
             local back = Vec.scale(Mat3.apply(Mat3.transpose(mapFrame()), { offset[1], offset[2], 0 }), 1 / session.options.scale)
             session.anchor = { session.anchor[1] - back[1], session.anchor[2] - back[2], session.anchor[3] }
             session.lift = math.max(0, session.lift + offset[3])
@@ -348,21 +254,15 @@ local function mapTarget()
     }
 end
 
-
-
 local function gizmoTarget(mode)
     if not session then return nil end
     if editing == "region" then
         if mode ~= "rotate" then return regionTarget() end
-
-
         editing = "map"
         if refreshBar then refreshBar() end
     end
     return mapTarget()
 end
-
-
 
 local function placed(s)
     return {
@@ -376,7 +276,6 @@ local function placed(s)
     }
 end
 
-
 local function stop()
     MGE.Gizmo.cancel()
     MGE.Gizmo.targetOverride = nil
@@ -387,10 +286,8 @@ local function stop()
     end
     refreshBar = nil
     if bar and not bar.destroyed then bar:kill() end
-
     if modeBefore and not MGE.quitting then MGE.Gizmo.setMode(modeBefore) end
     modeBefore = nil
-
     local window = MGE.Main and MGE.Main.window
     if windowWasShown and window and not window.destroyed and not MGE.quitting then
         window:show(false)
@@ -404,7 +301,6 @@ local function stop()
     MapPlace.active = false
 end
 
-
 function MapPlace.settings()
     if not session then return end
     local s = session
@@ -413,15 +309,12 @@ function MapPlace.settings()
 end
 MapPlace.cancel = MapPlace.settings
 
-
 function MapPlace.convert()
     if not session then return end
     MGE.Gizmo.cancel()
     local s = session
     local finish, err = s.onConvert(placed(s))
     if finish then
-
-
         stop()
         finish()
     else
@@ -429,17 +322,9 @@ function MapPlace.convert()
     end
 end
 
-
-
-
 local function light(button, on)
     if not button.destroyed then button.bgColor = on and Widgets.ACTIVE_COLOR or Widgets.STYLE.bg end
 end
-
-
-
-
-
 
 local function buildBar()
     local px = Widgets.px
@@ -476,7 +361,6 @@ local function buildBar()
     local function pick(what)
         Gizmo.cancel()
         editing = what
-
         if what == "region" and Gizmo.mode == "rotate" then Gizmo.setMode("move") end
         refresh()
     end
@@ -515,8 +399,6 @@ local function buildBar()
     refresh()
 end
 
-
-
 function MapPlace.start(s)
     if MapPlace.active then stop() end
     session = s
@@ -524,13 +406,9 @@ function MapPlace.start(s)
     MapPlace.active = true
     editing = "region"
     live = {}
-
     local all = MapConv.withDefaults(s.options)
-
     all.region, all.budget, all.simplify = nil, math.huge, false
     all.dropHidden, all.dropCovered = false, false
-
-
     local key = table.concat({ tostring(all.merge), all.minSize }, "|")
     if contextCache and contextCache.pieces == s.pieces and contextCache.key == key then
         allContext = contextCache.boxes
@@ -544,13 +422,12 @@ function MapPlace.start(s)
     if MGE.Gizmo.mode == "none" then MGE.Gizmo.setMode("move") end
     Highlight.placement = draw
     MGE.WorldSelect.clicksOff = true
-
     local window = MGE.Main.window
     windowWasShown = window.displayed == true
     if windowWasShown then window:hide(false) end
     buildBar()
     local box = regionBox()
-    MGE.Camera.focusOn(box.pos, Vec.length(box.sides) / 2)
+    MGE.Camera.focusOn(box.pos, Vec.length(box.sides) / 2, true)
 end
 
 table.insert(MGE.onQuit, function() if MapPlace.active then stop() end end)

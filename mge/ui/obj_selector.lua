@@ -9,14 +9,10 @@ local Widgets = MGE.Widgets
 local GRID_COLUMNS = 6
 local GRID_GAP = MGE.Widgets.GAP
 
-
 local CELL_TEXT = { 1, 1, 1, 1 }
 local CELL_SELECTED_TEXT = CELL_TEXT
 local CELL_DIMMED_TEXT = { 1, 1, 1, 0.35 }
 local CELL_DIMMED_BG = { 0, 0, 0, 0.15 }
-
-
-
 
 local function styleCell(cell, selected, dimmed)
     if selected then
@@ -31,25 +27,6 @@ local function styleCell(cell, selected, dimmed)
     cell.pressedColor = TB_MENU_DEFAULT_DARKEST_COLOR
 end
 
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 function obj_selector.grid(view, rect, items, opts, toReload)
     local columns = opts.columns or GRID_COLUMNS
     local gridRows = {}
@@ -62,7 +39,6 @@ function obj_selector.grid(view, rect, items, opts, toReload)
         styleCell(cell, opts.isSelected(item), opts.isDimmed and opts.isDimmed(item))
     end
 
-
     local cells = {}
     local function restyleAll()
         for item, cell in pairs(cells) do
@@ -73,11 +49,9 @@ function obj_selector.grid(view, rect, items, opts, toReload)
         local cellW = (rowElement.size.w - GRID_GAP * (columns + 1)) / columns
         for c, item in ipairs(rowItems) do
             local cell = rowElement:addChild({
-
                 pos = { GRID_GAP + (c - 1) * (cellW + GRID_GAP), GRID_GAP / 2 },
                 size = { cellW, rowElement.size.h - GRID_GAP },
                 interactive = true,
-
                 bgColor = TB_MENU_DEFAULT_BG_COLOR,
                 hoverColor = Widgets.HOVER_COLOR,
                 pressedColor = TB_MENU_DEFAULT_DARKEST_COLOR,
@@ -96,42 +70,26 @@ function obj_selector.grid(view, rect, items, opts, toReload)
     return restyleAll
 end
 
-
-
-
-
+function obj_selector.pagedGrid(view, items, page, pageSize, onPage, opts)
+    local list, shown, pageCount = ScrollList.paginate(items, page, pageSize)
+    local pagerH = pageCount > 1 and ScrollList.rowHeight or 0
+    if pageCount > 1 then
+        local pagerRow = view:addChild({ pos = { 0, 0 }, size = { view.size.w, pagerH } })
+        ScrollList.createPager(pagerRow, { x = 0, y = 0, w = view.size.w, h = pagerH }, shown, pageCount, onPage)
+    end
+    obj_selector.grid(view, { x = 0, y = pagerH, w = view.size.w, h = view.size.h - pagerH }, list, opts)
+    return shown
+end
 
 local function create(view, fullList, mode)
     local atmo = mode == "atmo"
 
-    local list, page, pageCount = ScrollList.paginate(fullList, Main.page, Main.pageSize)
-    Main.page = page
-    local listElementHeight = ScrollList.rowHeight
-
-
-    local pagerH = pageCount > 1 and listElementHeight or 0
-    if pageCount > 1 then
-        local pagerRow = view:addChild({
-            pos = { 0, 0 },
-            size = { view.size.w, pagerH },
-        })
-        ScrollList.createPager(pagerRow, { x = 0, y = 0, w = pagerRow.size.w, h = pagerRow.size.h }, page, pageCount,
-            function(newPage)
-                Main.page = newPage
-                Main.updateWindow()
-            end)
-    end
-
-
-
-    obj_selector.grid(view, {
-        x = 0,
-        y = pagerH,
-        w = view.size.w,
-        h = view.size.h - pagerH
-    }, list, {
+    local list = atmo and "atmo" or "objects"
+    Main.pages[list] = obj_selector.pagedGrid(view, fullList, Main.pages[list], Main.pageSize, function(page)
+        Main.pages[list] = page
+        Main.updateWindow()
+    end, {
         label = function(obj) return (atmo and "A" or "") .. tostring(obj.id) end,
-
         emptyText = atmo and "Atmo has no objects\nTry adding some"
             or "Mod has no objects\nTry adding some",
         isSelected = function(obj) return obj.selected end,
@@ -142,22 +100,21 @@ local function create(view, fullList, mode)
         end,
     })
 
-
+    local RECHECK_FRAMES, LONG_LIST = 10, 500
+    local lit, sinceCheck = false, RECHECK_FRAMES
     local function allSelected()
         if #fullList == 0 then return false end
+        sinceCheck = sinceCheck + 1
+        if #fullList > LONG_LIST and sinceCheck < RECHECK_FRAMES then return lit end
+        sinceCheck = 0
+        lit = true
         for _, obj in ipairs(fullList) do
-            if not obj.selected then return false end
+            if not obj.selected then lit = false break end
         end
-        return true
+        return lit
     end
 
-
-
-
-
-
     local barIcons = Main.setListActions({
-
         { label = "Select / deselect all (Ctrl + A)", icon = MGE.scriptPath .. "textures/selectall.tga", wide = true,
             onClick = function() if atmo then Main.toggleSelectAllAtmo() else Main.toggleSelectAll() end end },
         { label = atmo and "New atmo box (Ctrl + N)" or "New (Ctrl + N)", icon = "../textures/menu/general/buttons/addsign.tga",
@@ -168,17 +125,10 @@ local function create(view, fullList, mode)
             onClick = function() if atmo then MGE.Assets.openAtmoImport() else MGE.Assets.openImport() end end },
         { label = atmo and "Export the selected as an .atmo" or "Export", icon = MGE.scriptPath .. "textures/export.tga",
             wide = true, onClick = function() if atmo then MGE.Assets.exportAtmo() else MGE.Assets.export() end end },
-
         { label = "Delete (Del)", icon = "../textures/menu/general/buttons/trash.tga", wide = true,
             onClick = function() MGE.Editor.deleteSelected() end },
     })
-
-
-
-    local selectAllButton = barIcons[1]
-    Widgets.addDrawBefore(selectAllButton, function()
-        selectAllButton.bgColor = allSelected() and MGE.Widgets.ACTIVE_COLOR or Main.ACTIONS_BG
-    end)
+    Main.lightWhile(barIcons[1], allSelected)
 end
 
 obj_selector.create = create

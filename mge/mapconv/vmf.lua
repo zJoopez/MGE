@@ -1,19 +1,8 @@
-
-
-
 MGE.MapConv = MGE.MapConv or {}
 local MapConv = MGE.MapConv
 
 local Vmf = {}
 MapConv.Vmf = Vmf
-
-
-
-
-
-
-
-
 
 function Vmf.parseTree(text)
     local root = { name = "", props = {}, children = {} }
@@ -62,42 +51,12 @@ function Vmf.parseTree(text)
     return root
 end
 
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 local function readVector(s)
     local x, y, z = tostring(s or ""):match("^%s*(%S+)%s+(%S+)%s+(%S+)")
     x, y, z = tonumber(x), tonumber(y), tonumber(z)
     if x and y and z then return { x, y, z } end
 end
 Vmf.readVector = readVector
-
-
 
 local function readPlane(s)
     local points = {}
@@ -109,18 +68,12 @@ local function readPlane(s)
     if #points == 3 then return points end
 end
 
-
-
-
 local function hasChild(node, name)
     for _, child in ipairs(node.children) do
         if child.name == name then return true end
     end
     return false
 end
-
-
-
 
 local function readSolid(node, entity)
     local brush = { id = node.props.id or "?", entity = entity, sides = {} }
@@ -139,21 +92,10 @@ local function readSolid(node, entity)
     return brush
 end
 
-
-
-
-
-
 function Vmf.nonSolidEntity(props)
     if tonumber(props.StartDisabled or props.startdisabled) == 1 then return true end
     return props.classname == "func_brush" and tonumber(props.Solidity or props.solidity) == 1
 end
-
-
-
-
-
-
 
 local function collectSolids(node, entity, brushes, nonSolid)
     for _, child in ipairs(node.children) do
@@ -166,8 +108,6 @@ local function collectSolids(node, entity, brushes, nonSolid)
         end
     end
 end
-
-
 
 local function readBlocks(node, map)
     for _, child in ipairs(node.children) do
@@ -182,8 +122,6 @@ local function readBlocks(node, map)
         end
     end
 end
-
-
 
 function Vmf.parse(text)
     local map = { brushes = {}, entities = {} }

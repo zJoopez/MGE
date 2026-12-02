@@ -1,34 +1,10 @@
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-local SHAPE = MGE.SHAPE
 local HOOK_SET = MGE.hookname .. "_camera"
 local atan2 = math.atan2 or math.atan
-
-
 
 local Camera = {
     fitFactor = 2.5,
     margin = 1,
-
-
-
-
     minDistance = 6,
-
-
-
     maxObjectRadius = 10,
     zoomStep = 1.15,
     zoomMin = 6,
@@ -36,21 +12,13 @@ local Camera = {
     orbitSpeed = 0.008,
     maxPitch = math.rad(85),
     dragThreshold = 4,
-
-
-
-
-
     orbitButtons = { [1] = true },
-
     distance = nil,
     followMoves = true,
-
     target = nil,
-    yaw = 0,
+    yaw = 0.0,
     pitch = 0.0,
 }
-
 
 local drag = nil
 
@@ -58,36 +26,19 @@ local function gizmoBusy()
     return MGE.Gizmo ~= nil and MGE.Gizmo.isDragging()
 end
 
-
-
-
 local function objectRadius(id)
     local sx, sy, sz = get_obj_sides(id)
-    local shape = get_obj_shape(id)
-    if shape == SHAPE.SPHERE then return sx end
-    if shape == SHAPE.CAPSULE then return sy / 2 + sx end
-    return math.sqrt(sx * sx + sy * sy + sz * sz) / 2
+    return MGE.Shape.radius(sx, sy, sz, MGE.Shape.nameOf(get_obj_shape(id)))
 end
-
-
-
-
-
-
-
 
 function Camera.bounds(objects)
     local Transforms = MGE.Transforms
     local positions = {}
     for _, obj in ipairs(objects) do
         if obj.kind == "atmo" then
-
             local g = MGE.AtmoLayer.ghost(obj)
             if g then
-                local s = g.sides
-                local r = g.shape == "sphere" and s[1] or g.shape == "cylinder" and s[2] / 2 + s[1]
-                    or math.sqrt(s[1] * s[1] + s[2] * s[2] + s[3] * s[3]) / 2
-                table.insert(positions, { pos = g.pos, radius = math.min(r, Camera.maxObjectRadius) })
+                table.insert(positions, { pos = g.pos, radius = math.min(g.radius, Camera.maxObjectRadius) })
             end
         elseif get_obj_pos(obj.id - 1) ~= nil then
             local radius = math.min(objectRadius(obj.id - 1), Camera.maxObjectRadius)
@@ -105,23 +56,20 @@ function Camera.bounds(objects)
     return center, radius
 end
 
-
-
-
 function Camera.fitDistance(radius)
     return math.min(math.max(radius * Camera.fitFactor + Camera.margin, Camera.minDistance), Camera.zoomMax)
 end
 
-
-
+local function orbitPos()
+    local t, d, cp = Camera.target, Camera.distance, math.cos(Camera.pitch)
+    return t[1] + math.cos(Camera.yaw) * cp * d, t[2] + math.sin(Camera.yaw) * cp * d, t[3] + math.sin(Camera.pitch) * d
+end
 
 function Camera.viewRay()
     local origin, lookat, lookDistance
     if Camera.distance and Camera.target then
-        local t, d, cp = Camera.target, Camera.distance, math.cos(Camera.pitch)
-        origin = { t[1] + math.cos(Camera.yaw) * cp * d, t[2] + math.sin(Camera.yaw) * cp * d,
-            t[3] + math.sin(Camera.pitch) * d }
-        lookat, lookDistance = t, d
+        origin = { orbitPos() }
+        lookat, lookDistance = Camera.target, Camera.distance
     else
         local c = get_camera_info()
         origin, lookat = { c.pos.x, c.pos.y, c.pos.z }, { c.lookat.x, c.lookat.y, c.lookat.z }
@@ -132,30 +80,10 @@ function Camera.viewRay()
     return origin, { dir[1] / len, dir[2] / len, dir[3] / len }, lookDistance
 end
 
-
-
 Camera.GROUND_Z = 0
 Camera.GROUND_NEAR = 1
-
 Camera.GROUND_FAR = 1.6
 Camera.GROUND_MAX = 25
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 
 function Camera.spawnPoint(bounds, origin, dir, lookDistance)
     if not origin or not dir then origin, dir, lookDistance = Camera.viewRay() end
@@ -179,10 +107,6 @@ function Camera.spawnPoint(bounds, origin, dir, lookDistance)
     return { p[1], p[2], math.max(groundZ, p[3] - size[3] / 2) }
 end
 
-
-
-
-
 function Camera.spawnShift(bounds, point)
     return {
         point[1] - (bounds.min[1] + bounds.max[1]) / 2,
@@ -191,16 +115,7 @@ function Camera.spawnShift(bounds, point)
     }
 end
 
-
-
-
-
 Camera.minHeight =  0
-
-
-
-
-
 
 function Camera.minPitch(target, distance)
     if distance <= 1e-6 then return -Camera.maxPitch end
@@ -210,30 +125,45 @@ function Camera.minPitch(target, distance)
     return math.min(math.max(math.asin(s), -Camera.maxPitch), Camera.maxPitch)
 end
 
-
-
-local function place()
-    local t, d = Camera.target, Camera.distance
-    Camera.pitch = math.max(Camera.pitch, Camera.minPitch(t, d))
-    local cp = math.cos(Camera.pitch)
-    set_camera_lookat(t[1], t[2], t[3])
-    set_camera_pos(t[1] + math.cos(Camera.yaw) * cp * d, t[2] + math.sin(Camera.yaw) * cp * d,
-        t[3] + math.sin(Camera.pitch) * d)
+local function finite(x)
+    return type(x) == "number" and x > -math.huge and x < math.huge
 end
 
+local function finiteVec(v)
+    return type(v) == "table" and finite(v[1]) and finite(v[2]) and finite(v[3])
+end
 
+local RESET_YAW = atan2(-1, 1)
+local RESET_PITCH = math.asin(0.6 / math.sqrt(2.36))
+Camera.resetDistance = 12
+
+local lastTarget = nil
+
+local function warnBad(what, ignored)
+    echo("^04[MGE] camera " .. what .. " not a number, " .. (ignored and "ignored" or "reset"))
+end
+
+local function place()
+    if not (finite(Camera.yaw) and finite(Camera.pitch) and finite(Camera.distance) and finiteVec(Camera.target)) then
+        warnBad("view")
+        if not finiteVec(Camera.target) then Camera.target = lastTarget or { 0, 0, 1 } end
+        Camera.yaw, Camera.pitch, Camera.distance = RESET_YAW, RESET_PITCH, Camera.resetDistance
+    end
+    local t = Camera.target
+    lastTarget = t
+    Camera.pitch = math.max(Camera.pitch, Camera.minPitch(t, Camera.distance))
+    set_camera_lookat(t[1], t[2], t[3])
+    set_camera_pos(orbitPos())
+end
 
 function Camera.isControlling()
     return Camera.distance ~= nil
 end
 
-
 function Camera.release()
     Camera.distance, Camera.target, drag = nil, nil, nil
     remove_hooks(HOOK_SET)
 end
-
-
 
 local function windowShown()
     local Main = MGE.Main
@@ -257,21 +187,17 @@ local function takeControl()
     end)
     add_hook("mouse_button_down", HOOK_SET, function(button, x, y)
         if button == 4 or button == 5 then
-
-
             if overUI(MOUSE_X or x, MOUSE_Y or y) or (MGE.overlayOpen and MGE.overlayOpen()) then return end
             local factor = button == 4 and 1 / Camera.zoomStep or Camera.zoomStep
             Camera.distance = math.min(math.max(Camera.distance * factor, Camera.zoomMin), Camera.zoomMax)
         elseif overUI(x, y) then
             return
         elseif Camera.orbitButtons[button] and not gizmoBusy() then
-
             drag = { x = x, y = y, dragging = false, button = button }
         end
     end)
     add_hook("mouse_move", HOOK_SET, function(x, y)
         if not drag then return end
-
         if gizmoBusy() then
             drag = nil
             return
@@ -290,32 +216,30 @@ local function takeControl()
     end)
 end
 
-
-
 function Camera.focus(objects)
     local center, radius = Camera.bounds(objects)
     if not center then return end
     Camera.focusOn(center, radius)
 end
 
-
-
-
-
-
-function Camera.focusOn(center, radius)
+function Camera.focusOn(center, radius, fit)
+    if not finiteVec(center) or not finite(radius) then
+        warnBad("target", true)
+        return
+    end
     local c = get_camera_info()
     if not Camera.isControlling() then
-
         local dx, dy, dz = c.pos.x - c.lookat.x, c.pos.y - c.lookat.y, c.pos.z - c.lookat.z
         local len = math.sqrt(dx * dx + dy * dy + dz * dz)
-        if len < 1e-6 then dx, dy, dz, len = 1, -1, 0.6, math.sqrt(2.36) end
+        if not finite(len) then warnBad("game") end
+        if not (len >= 1e-6 and finite(len)) then dx, dy, dz, len = 1, -1, 0.6, math.sqrt(2.36) end
         Camera.yaw = atan2(dy, dx)
         Camera.pitch = math.min(math.max(math.asin(dz / len), -Camera.maxPitch), Camera.maxPitch)
         Camera.distance = len
     end
 
-    local distance = math.max(Camera.fitDistance(radius), Camera.distance)
+    local distance = math.min(math.max(Camera.distance or Camera.zoomMin, Camera.zoomMin), Camera.zoomMax)
+    if fit then distance = math.max(Camera.fitDistance(radius), distance) end
 
     set_camera_mode(4)
     MGE.cameraChanged = true
@@ -325,24 +249,11 @@ function Camera.focusOn(center, radius)
     place()
 end
 
-
-
-
 function Camera.followSelection()
     if not Camera.followMoves then return end
     local selected = MGE.ModData.getEditSelection()
     if #selected > 0 then Camera.focus(selected) end
 end
-
-
-
-
-
-
-
-
-
-
 
 function Camera.followPlayer(players, after)
     if not Camera.followMoves then return end
@@ -355,8 +266,8 @@ function Camera.followPlayer(players, after)
     if #list == 0 then return end
     local center, radius = Players.groupCenter(list), 0
     for _, player in ipairs(list) do
-        for _, id in pairs(BODYPARTS) do
-            local p = get_body_info(player, id).pos
+        for _, part in ipairs(Players.parts(player, "body")) do
+            local p = get_body_info(player, part.id).pos
             radius = math.max(radius, math.sqrt((p.x - center[1]) ^ 2 + (p.y - center[2]) ^ 2 + (p.z - center[3]) ^ 2))
         end
     end
@@ -368,7 +279,6 @@ function Camera.followPlayer(players, after)
         for k = 1, 3 do center[k] = pivot[k] + (center[k] - pivot[k]) * after.factor end
         radius = radius * after.factor
     end
-
     Camera.focusOn(center, math.min(radius + 0.5, Camera.maxObjectRadius))
 end
 

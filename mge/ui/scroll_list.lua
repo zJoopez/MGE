@@ -1,37 +1,13 @@
-
-
-
-
-
 local ScrollList = {
-
     rowHeight = MGE.Widgets and MGE.Widgets.LIST_ROW_H or 20,
     scrollBarWidth = MGE.Widgets and MGE.Widgets.px(18) or 18,
-
     bgColor = TB_MENU_DEFAULT_DARKER_COLOR,
-
     selectedColor = MGE.Widgets and MGE.Widgets.SELECTED_COLOR or TB_MENU_DEFAULT_LIGHTER_COLOR,
 }
-
-
-
 
 function ScrollList.getRowColor(index)
     return { 0, 0, 0, index % 2 == 0 and 0 or 0.1 }
 end
-
-
-
-
-
-
-
-
-
-
-
-
-
 
 function ScrollList.paginate(items, page, pageSize)
     local pageCount = math.max(math.ceil(#items / pageSize), 1)
@@ -58,13 +34,6 @@ local function createPagerButton(parent, x, size, label, enabled, onClick)
     return btn
 end
 
-
-
-
-
-
-
-
 function ScrollList.createPager(parent, rect, page, pageCount, onPageChange)
     local pager = parent:addChild({
         pos = { rect.x, rect.y },
@@ -89,17 +58,6 @@ function ScrollList.createPager(parent, rect, page, pageCount, onPageChange)
     return pager
 end
 
-
-
-
-
-
-
-
-
-
-
-
 function ScrollList.create(parent, rect, items, buildRow, toReload, emptyText, plainRows)
     local rowHeight = ScrollList.rowHeight
 
@@ -108,11 +66,6 @@ function ScrollList.create(parent, rect, items, buildRow, toReload, emptyText, p
         size = { rect.w, rect.h },
         bgColor = ScrollList.bgColor,
     })
-
-
-
-
-
     listMainView.reloadListElements = function(view, holder, elements, reloadElement, enabled, orientation)
         UIElement.reloadListElements(view, holder, elements, reloadElement, enabled, orientation)
         local top = holder.shift.y + holder.size.h
@@ -122,19 +75,15 @@ function ScrollList.create(parent, rect, items, buildRow, toReload, emptyText, p
         end
     end
 
-
     local scrollableListHolder = listMainView:addChild({
         pos = { 0, 0 },
         size = { listMainView.size.w - ScrollList.scrollBarWidth, listMainView.size.h },
     })
-
-
     toReload = toReload or listMainView:addChild({ pos = { 0, 0 }, size = { 1, 1 } })
 
     local rows = {}
     if #items == 0 then
         if emptyText then
-
             local empty = listMainView:addChild({
                 pos = { 5, 0 },
                 size = { listMainView.size.w - 10, listMainView.size.h },

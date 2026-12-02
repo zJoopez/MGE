@@ -1,16 +1,3 @@
-
-
-
-
-
-
-
-
-
-
-
-
-
 local Rows = MGE.EditorRows
 local inwuts = Rows.inputs
 local readInputs = Rows.readInputs
@@ -18,24 +5,9 @@ local createInputRow = Rows.createInputRow
 
 local NOT_SET = { "-", "-", "-" }
 
-
-
-
-local function hint(v)
-    return string.format("%.3g", v)
-end
-
-
-
-
 local function wholeHints(values)
-    local hints = {}
-    for i = 1, 3 do hints[i] = tostring(MGE.Players.wholeDegrees(values[i])) end
-    return hints
+    return { Rows.degreeHint(values[1]), Rows.degreeHint(values[2]), Rows.degreeHint(values[3]) }
 end
-
-
-
 
 local function panelPlayers()
     local Main, Players = MGE.Main, MGE.Players
@@ -50,36 +22,23 @@ local function panelPlayers()
     return list
 end
 
-
-
-
 local function whom(list)
     if #list == 1 then return "player " .. list[1] end
     return "the " .. #list .. " selected players"
 end
 
-
-
-
-
-
-
 local function applyTyped(inputs, key, list, current)
     local typed = tonumber(inputs[1].textfieldstr[1])
-    if not typed or typed < 0 or #list == 0 then return end
+    if not typed or (typed < 0 and key ~= "friction") or #list == 0 then return end
     local Players = MGE.Players
-    if current <= 1e-9 then
+    if math.abs(current) <= 1e-9 then
         Players.setParts(list, key, typed)
     else
         Players.multiplyParts(list, key, typed / current)
     end
 end
 
-
 local gizmoLabels, highlightGizmoLabels = Rows.gizmoLabels()
-
-
-
 
 local function buildPlayer(holder)
     Rows.begin()
@@ -102,8 +61,6 @@ local function buildPlayer(holder)
     inwuts.playerRot, _, gizmoLabels.rotate = createInputRow("Rot", holder, function(_, i)
         if #list > 0 then Players.setShownRot(list, readInputs(inwuts.playerRot, i)) end
     end, rot and wholeHints(rot) or NOT_SET, rotHelp, nil, { whole = true, angle = true })
-
-
     local size = #list > 0 and Players.groupSize(list) or nil
     inwuts.playerScale, _, gizmoLabels.scale = createInputRow("Scale", holder, function()
         local typed = tonumber(inwuts.playerScale[1].textfieldstr[1])
@@ -112,7 +69,6 @@ local function buildPlayer(holder)
     end, { size or "-" }, "Size of " .. whom(list) .. " (default body 1).\nBigger is heavier.")
     highlightGizmoLabels()
 end
-
 
 local PART_ROWS = {
     { "playerDensity", "Density", "density",
@@ -125,9 +81,6 @@ local PART_ROWS = {
         "Average bounce of parts and joints\n(default 0.1), all scaled together." },
 }
 
-
-
-
 local function buildParts(holder)
     Rows.begin()
     local list = panelPlayers()
@@ -136,12 +89,9 @@ local function buildParts(holder)
         local current = MGE.Players.groupPartAverage(list, key)
         inwuts[name] = createInputRow(row[2], holder, function()
             applyTyped(inwuts[name], key, list, current)
-
-        end, { #list > 0 and { text = hint(current), value = current } or "-" }, row[4])
+        end, { #list > 0 and Rows.numberHint(current) or "-" }, row[4])
     end
 end
-
-
 
 local function buildModel(holder)
     Rows.begin()
@@ -149,7 +99,6 @@ local function buildModel(holder)
         { label = "Reset", active = false, onClick = function() MGE.PlayerList.resetModels(panelPlayers()) end },
     }, "Back to the default body (one undo step).")
 end
-
 
 return {
     fixed = {

@@ -1,45 +1,13 @@
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 local editor = {}
 local ModData = MGE.ModData
 local History = MGE.History
 local Joints = MGE.Joints
 local Widgets = MGE.Widgets
 local getSelected = ModData.getSelected
-
 local getEditSelection = ModData.getEditSelection
 
 local Rows = dofile(MGE.scriptPath .. "ui/editor_rows.lua")
 local inwuts = Rows.inputs
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 
 local Core = dofile(MGE.scriptPath .. "ui/editor_core.lua")
 local MODULES = {
@@ -48,36 +16,23 @@ local MODULES = {
     dofile(MGE.scriptPath .. "ui/editor_thrust.lua"),
     dofile(MGE.scriptPath .. "ui/editor_generate.lua"),
     dofile(MGE.scriptPath .. "ui/editor_player.lua"),
-    dofile(MGE.scriptPath .. "ui/editor_link.lua"),
-    dofile(MGE.scriptPath .. "ui/editor_joint.lua"),
+    dofile(MGE.scriptPath .. "ui/editor_parts.lua"),
+    dofile(MGE.scriptPath .. "ui/editor_joints.lua"),
     dofile(MGE.scriptPath .. "ui/editor_atmo.lua"),
+    dofile(MGE.scriptPath .. "ui/editor_video.lua"),
     dofile(MGE.scriptPath .. "ui/editor_misc.lua"),
 }
 
 local ROW_H = MGE.Widgets.ROW_H
-
-
 local PANEL_H = MGE.Widgets.PANEL_ROWS * ROW_H
-local PANELS = {
-    core = { height = PANEL_H },
-    advanced = { height = PANEL_H },
-    thrust = { height = PANEL_H },
-    generate = { height = PANEL_H },
-    player = { height = PANEL_H },
-    jointLink = { height = PANEL_H },
-    joint = { height = PANEL_H },
-    atmo = { height = PANEL_H },
-    misc = { height = PANEL_H },
-}
-
-
+local PANELS = {}
+for _, id in ipairs({ "core", "objJoints", "generate", "atmoplay", "player", "parts", "partsJoints", "misc" }) do
+    PANELS[id] = { height = PANEL_H }
+end
 
 local FIXED = {}
-
 local BLOCKS = {}
-
 local BLOCK_ORDER = {}
-
 local REBUILT_INPUTS = {}
 for _, module in ipairs(MODULES) do
     for _, block in ipairs(module.fixed or {}) do table.insert(FIXED, block) end
@@ -89,22 +44,11 @@ for _, module in ipairs(MODULES) do
     for _, key in ipairs(inputs.rebuilt or {}) do table.insert(REBUILT_INPUTS, key) end
 end
 
-
 local panels = {}
-
 local blocks = {}
-
-
-
-
-
 local shownPanel = nil
-
 local dirty = {}
-
 local rebuildBlocks
-
-
 
 function editor.applyPanel(id)
     local panel = PANELS[id]
@@ -115,8 +59,6 @@ function editor.applyPanel(id)
             if panelId == id then element:show(true) else element:hide(true) end
         end
     end
-
-
     local stale = {}
     for _, name in ipairs(BLOCK_ORDER) do
         if dirty[name] and BLOCKS[name].panel == id then stale[#stale + 1] = name end
@@ -124,51 +66,40 @@ function editor.applyPanel(id)
     if #stale > 0 then rebuildBlocks(stale) end
 end
 
-
 local function reapplyTabs()
     if MGE.Main and MGE.Main.applyTab then MGE.Main.applyTab() end
 end
-
-
 
 local function saveTypedProperties()
     local saved = {}
     for _, key in ipairs(REBUILT_INPUTS) do
         saved[key] = {}
         for i, input in ipairs(inwuts[key] or {}) do
-
             saved[key][i] = input ~= Rows.applying and input.textfieldstr[1] or nil
         end
     end
     return saved
 end
 
-
 local function restoreTypedProperties(saved)
     for key, texts in pairs(saved) do
         for i, input in ipairs(inwuts[key] or {}) do
             local text = texts[i]
             if text and text ~= "" then
-                input.textfieldstr[1] = text
-                input.textfieldindex = #text
+                Rows.setText(input, text)
             end
         end
     end
 end
 
-
-
 local function findFocusedInput()
     for _, key in ipairs(REBUILT_INPUTS) do
         for i, input in ipairs(inwuts[key] or {}) do
-
             if input.keyboard and input.displayed and not input.destroyed then return key, i end
         end
     end
     return nil, nil
 end
-
-
 
 local function focusInput(input)
     for _, v in ipairs(UIKeyboardHandler) do v.keyboard = v.permanentListener end
@@ -177,12 +108,8 @@ local function focusInput(input)
     disable_camera_movement()
 end
 
-
-
-
 rebuildBlocks = function(names)
-    if not blocks.measured or blocks.measured.destroyed then return end
-
+    if not blocks.core or blocks.core.destroyed then return end
     local now = {}
     for _, name in ipairs(names) do
         if shownPanel and BLOCKS[name].panel ~= shownPanel then
@@ -199,14 +126,11 @@ rebuildBlocks = function(names)
     local focusKey, focusIndex = findFocusedInput()
     for _, name in ipairs(names) do
         Widgets.clearChildren(blocks[name])
-
-
         local ok, err = pcall(BLOCKS[name].build, blocks[name], selected)
         if not ok then MGE.say("editor panel error (" .. name .. "): " .. tostring(err)) end
     end
     restoreTypedProperties(typed)
     reapplyTabs()
-
 
     local refocus = focusKey and focusIndex and (inwuts[focusKey] or {})[focusIndex] or nil
     if refocus and not refocus.destroyed and refocus.displayed then focusInput(refocus) end
@@ -214,23 +138,19 @@ end
 
 Rows.refreshBlocks = rebuildBlocks
 Rows.refreshProperties = function() rebuildBlocks(BLOCK_ORDER) end
-
-Rows.refreshMeasured = function() rebuildBlocks({ "measured" }) end
+Rows.refreshMeasured = function()
+    local Main = MGE.Main
+    if Main and (Main.openGroups.core == "transform" or Main.listTab == "atmo") then rebuildBlocks({ "core" }) end
+end
 MGE.Transforms.onChanged = Rows.refreshMeasured
-
 
 function editor.onSelectionChanged()
     Rows.refreshProperties()
 end
 
-
 local function duplicateAtmo()
     local selected = ModData.getSelectedAtmo()
     if #selected == 0 then return end
-    if #selected > MGE.AtmoLayer.room() then
-        MGE.say("no room for " .. #selected .. " more atmo objects (Settings > Max atmo objects)")
-        return
-    end
     local atmoObjs = ModData.parsed.atmo
     for _, obj in ipairs(selected) do
         local copy = { kind = "atmo", props = ModData.copy(obj.props), lines = obj.lines, selected = true }
@@ -239,14 +159,13 @@ local function duplicateAtmo()
         copy.id = #atmoObjs
     end
     History.commit()
-    MGE.Main.updateWindow()
+    if not MGE.Playable.reloadIfSplitChanged() then MGE.Main.updateWindow() end
 end
 
 local function duplicate()
     if MGE.Main.listTab == "atmo" then return duplicateAtmo() end
     local selected = getSelected()
     if #selected == 0 then return end
-
     local linkedJoints = Joints.getLinked(Joints.idSet(selected))
     if not Joints.haveRoom(#linkedJoints) then return end
     local linkedIds = Joints.getObjectIds(linkedJoints)
@@ -262,8 +181,6 @@ local function duplicate()
         local copy = ModData.copy(obj)
         copy.id = ids[i]
         copy.props = ModData.copy(obj.props)
-
-
         copy.props.flag = copy.props.flag or tostring(get_obj_flag(obj.id - 1) or 0)
         table.insert(ModData.parsed.env_obj, copy)
         idMap[obj.id] = copy.id
@@ -279,7 +196,7 @@ local function delete()
     if MGE.Main.listTab == "atmo" then
         MGE.AtmoLayer.removeSelected()
         History.commit()
-        MGE.Main.updateWindow()
+        if not MGE.Playable.reloadIfSplitChanged() then MGE.Main.updateWindow() end
         return
     end
     local deleted = {}
@@ -296,8 +213,6 @@ local function delete()
     MGE.apply()
 end
 
-
-
 local function onDeleteClick()
     local atmo = MGE.Main.listTab == "atmo"
     local count = #getEditSelection()
@@ -307,9 +222,6 @@ local function onDeleteClick()
     MGE.confirm(message, delete)
 end
 
-
-
-
 local function addHolder(parent, block)
     return panels[block.panel]:addChild({
         pos = { 0, block.row * ROW_H },
@@ -317,10 +229,8 @@ local function addHolder(parent, block)
     })
 end
 
-
 function editor.create(parent)
     dirty = {}
-
     panels = {}
     for id, panel in pairs(PANELS) do
         panels[id] = parent:addChild({
@@ -329,7 +239,6 @@ function editor.create(parent)
         })
     end
     local selected = getEditSelection()
-
     for _, block in ipairs(FIXED) do
         block.build(addHolder(parent, block), selected)
     end
@@ -340,10 +249,7 @@ function editor.create(parent)
         block.build(blocks[name], selected)
     end
 
-
-
 end
-
 
 editor.duplicate = duplicate
 editor.deleteSelected = onDeleteClick

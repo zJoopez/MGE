@@ -1,29 +1,11 @@
-
-
 MGE.MapConv = MGE.MapConv or {}
 local MapConv = MGE.MapConv
 
 local Brush = {}
 MapConv.Brush = Brush
 
-
-local Vec = {}
+local Vec = MGE.Mat3.vec
 MapConv.Vec = Vec
-
-function Vec.add(a, b) return { a[1] + b[1], a[2] + b[2], a[3] + b[3] } end
-function Vec.sub(a, b) return { a[1] - b[1], a[2] - b[2], a[3] - b[3] } end
-function Vec.scale(a, s) return { a[1] * s, a[2] * s, a[3] * s } end
-function Vec.dot(a, b) return a[1] * b[1] + a[2] * b[2] + a[3] * b[3] end
-function Vec.cross(a, b)
-    return { a[2] * b[3] - a[3] * b[2], a[3] * b[1] - a[1] * b[3], a[1] * b[2] - a[2] * b[1] }
-end
-function Vec.length(a) return math.sqrt(Vec.dot(a, a)) end
-
-function Vec.normalize(a)
-    local l = Vec.length(a)
-    if l < 1e-12 then return nil end
-    return { a[1] / l, a[2] / l, a[3] / l }
-end
 
 local sub, scale, dot, cross = Vec.sub, Vec.scale, Vec.dot, Vec.cross
 local atan2 = math.atan2 or math.atan
@@ -31,27 +13,12 @@ local atan2 = math.atan2 or math.atan
 local INSIDE_EPS = 0.02
 local SAME_EPS = 0.05
 
-
-
-
-
-
-
-
-
-
-
 function Brush.planeFromPoints(points)
     local p1, p2, p3 = points[1], points[2], points[3]
     local n = Vec.normalize(cross(sub(p3, p1), sub(p2, p1)))
     if not n then return nil end
     return { n = n, d = dot(n, p1) }
 end
-
-
-
-
-
 
 local function corners(planes)
     local verts = {}
@@ -63,7 +30,6 @@ local function corners(planes)
         for j = i + 1, count - 1 do
             local b = planes[j]
             local b1, b2, b3, bd = b.n[1], b.n[2], b.n[3], b.d
-
             local ab1, ab2, ab3 = a2 * b3 - a3 * b2, a3 * b1 - a1 * b3, a1 * b2 - a2 * b1
             for k = j + 1, count do
                 local c = planes[k]
@@ -104,24 +70,6 @@ local function corners(planes)
     return verts
 end
 
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 local function polygonArea(verts, idx)
     local tx, ty, tz = 0, 0, 0
     local v0 = verts[idx[1]]
@@ -136,11 +84,6 @@ local function polygonArea(verts, idx)
     end
     return math.sqrt(tx * tx + ty * ty + tz * tz) / 2
 end
-
-
-
-
-
 
 local function buildFaces(planes, verts)
     local faces = {}
@@ -172,7 +115,6 @@ local function buildFaces(planes, verts)
             else
                 u1, u2, u3 = u1 / l, u2 / l, u3 / l
             end
-
             local w1, w2, w3 = n2 * u3 - n3 * u2, n3 * u1 - n1 * u3, n1 * u2 - n2 * u1
             for _, i in ipairs(idx) do
                 local v = verts[i]
@@ -185,9 +127,6 @@ local function buildFaces(planes, verts)
     end
     return faces
 end
-
-
-
 
 local function volumeOf(verts, faces)
     local cx, cy, cz = 0, 0, 0
@@ -209,8 +148,6 @@ local function volumeOf(verts, faces)
     return math.abs(total)
 end
 
-
-
 local function flipped(planes)
     local out = {}
     for i, p in ipairs(planes) do
@@ -219,13 +156,9 @@ local function flipped(planes)
     return out
 end
 
-
-
-
 function Brush.build(sides)
     local planes = {}
     for _, side in ipairs(sides) do
-
         local plane = side.plane and { n = side.plane.n, d = side.plane.d } or Brush.planeFromPoints(side.points)
         if plane then
             plane.material = side.material

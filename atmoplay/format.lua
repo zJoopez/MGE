@@ -1,0 +1,351 @@
+local NS = ATMOPLAY_LOADING
+
+local Format = {
+    VERSION = 1,
+    POOL_MARKER = "#atmoplay pool",
+    DYNAMIC_MARKER = "#atmoplay dynamic",
+    PARK_MARKER = "#atmoplay park",
+    NOTE = "#atmoplay note: a playable atmo map, needs the Atmo Play script (without it nothing in the atmo is solid)",
+    DRAW_NOTE = "#atmoplay note: this mod's atmo is in its #@ lines, drawn by the Atmo Play script (MGE exports it as an .atmo file)",
+    DRAW_MODE = "draw",
+    ATMO_PREFIX = "#@ ",
+}
+
+local SECTION_WORDS = {
+    gamerule = true,
+    body = true,
+    joint = true,
+    player = true,
+    env_obj = true,
+    env_obj_joint = true,
+}
+
+function Format.isSectionStart(line)
+    local word = line:match("^%s*(%S+)")
+    return word ~= nil and SECTION_WORDS[word] == true
+end
+
+local CHUNK = 1024 * 1024
+local OVERLAP = 256
+local MARKS = { "\n#atmovideo ", "\n#vf", "\n#va" }
+
+function Format.reader(text)
+    return function(first, count) return text:sub(first, first + count - 1) end, #text
+end
+
+local batches = setmetatable({}, { __mode = "k" })
+
+function Format.fileReader(path)
+    local file = io.open(path, "rb", true)
+    if not file then return nil end
+    local size = file:seek("end")
+    file:close()
+    if not size then return nil end
+    local held = nil
+    local function read(first, count)
+        local handle = held or io.open(path, "rb", true)
+        if not handle then error("can't read " .. path, 0) end
+        handle:seek("set", first - 1)
+        local bytes = handle:read(count)
+        if handle ~= held then handle:close() end
+        return bytes or ""
+    end
+    batches[read] = function(fn)
+        if held then return fn() end
+        held = io.open(path, "rb", true)
+        local results = { pcall(fn) }
+        if held then held:close() end
+        held = nil
+        if not results[1] then error(results[2], 0) end
+        return unpack(results, 2, table.maxn(results))
+    end
+    return read, size
+end
+
+function Format.batch(read, fn)
+    local batch = batches[read]
+    if batch then return batch(fn) end
+    return fn()
+end
+
+function Format.textureDiv(line)
+    if line == "#vf" then return 1 end
+    local div, length = line:match("^#vf (%d+) ?(%d*)$")
+    div = tonumber(div)
+    if not div then return nil end
+    if length == "" then return div >= 2 and div or nil end
+    return div >= 1 and div or nil
+end
+
+function Format.itemLength(line)
+    return tonumber(line:match("^#vf %d+ (%d+)$") or line:match("^#va (%d+)$"))
+end
+
+local function isAudio(line) return line == "#va" or line:match("^#va %d+$") ~= nil end
+
+local function indexOf(block, items, finish)
+    local header = block.header
+    local fps, frames = tonumber(header:match("fps=(%d+)")), tonumber(header:match(" frames=(%d+)"))
+    if not header:match("^#atmovideo 2 .* per=4 ") or not block.name or not fps or fps < 1 or not frames then
+        return nil
+    end
+    local index = { name = block.name, fps = fps, frames = frames, sizes = {},
+        height = tonumber(header:match(" frame=%d+x(%d+)")) }
+    local byDiv = {}
+    for k, item in ipairs(items) do
+        local first, last = item.after, (items[k + 1] and items[k + 1].at or finish) - 2
+        local div = Format.textureDiv(item.line)
+        if div then
+            local size = byDiv[div]
+            if not size then
+                size = { div = div, first = {}, last = {} }
+                byDiv[div] = size
+                index.sizes[#index.sizes + 1] = size
+            end
+            size.first[#size.first + 1], size.last[#size.last + 1] = first, last
+        else
+            index.audio = { first, last }
+        end
+    end
+    local full = byDiv[1]
+    if not full or #full.first == 0 then return nil end
+    local sizes = { full }
+    for _, size in ipairs(index.sizes) do
+        if size.div > 1 and #size.first == #full.first then sizes[#sizes + 1] = size end
+    end
+    table.sort(sizes, function(a, b) return a.div < b.div end)
+    index.sizes, index.first, index.last = sizes, full.first, full.last
+    return index
+end
+
+function Format.scanVideos(read, size, chunk)
+    chunk = chunk or CHUNK
+    local marks = {}
+    local function markOf(text, i, base)
+        local line = text:match("^[^\r\n]*", i)
+        local brk = text:match("^\r?\n", i + #line)
+        return { at = base + i - 1, line = line, after = base + i - 1 + #line + (brk and #brk or 0) }
+    end
+    local function follow(header)
+        local found, pos = {}, header.after
+        while pos <= size do
+            local m = markOf(read(pos, OVERLAP), 1, pos)
+            found[#found + 1] = m
+            if m.line:match("^#atmovideo end") then return found, m.after end
+            local length = Format.itemLength(m.line)
+            if not length then return nil end
+            pos = m.after + length
+        end
+        return nil
+    end
+    local pos, lineStart = 1, true
+    while pos <= size do
+        local text = read(pos, chunk + OVERLAP)
+        local starts = {}
+        if lineStart and text:sub(1, 11) == "#atmovideo " then starts[1] = 1 end
+        for _, pattern in ipairs(MARKS) do
+            local i = text:find(pattern, 1, true)
+            while i and i <= chunk do
+                starts[#starts + 1] = i + 1
+                i = text:find(pattern, i + 1, true)
+            end
+        end
+        table.sort(starts)
+        local jumped = nil
+        for _, i in ipairs(starts) do
+            local m = markOf(text, i, pos)
+            marks[#marks + 1] = m
+            if m.line:match("^#atmovideo %d") then
+                local items, after = follow(m)
+                if items then
+                    for _, item in ipairs(items) do marks[#marks + 1] = item end
+                    jumped = after
+                    break
+                end
+            end
+        end
+        pos, lineStart = jumped or pos + chunk, jumped ~= nil
+    end
+    table.sort(marks, function(a, b) return a.at < b.at end)
+
+    local videos, open, items = {}, nil, nil
+    for _, m in ipairs(marks) do
+        if m.line:match("^#atmovideo %d") then
+            open = { from = m.at, header = m.line, name = m.line:match("name=([%w_-]+)") }
+            items = {}
+            videos[#videos + 1] = open
+        elseif open and m.line:match("^#atmovideo end") then
+            open.to = m.after - 1
+            open.index = indexOf(open, items, m.at)
+            open = nil
+        elseif open and (Format.textureDiv(m.line) or isAudio(m.line)) then
+            items[#items + 1] = m
+        end
+    end
+    return videos
+end
+
+function Format.videoRanges(text)
+    return Format.scanVideos(Format.reader(text))
+end
+
+function Format.withoutVideos(read, size, videos)
+    local parts = {}
+    for _, gap in ipairs(Format.videoGaps(size, videos)) do parts[#parts + 1] = read(gap.from, gap.length) end
+    return table.concat(parts)
+end
+
+function Format.videoGaps(size, videos)
+    local gaps, at = {}, 1
+    for _, video in ipairs(videos) do
+        if video.from > at then gaps[#gaps + 1] = { from = at, length = video.from - at } end
+        at = video.to and video.to + 1 or size + 1
+    end
+    if at <= size then gaps[#gaps + 1] = { from = at, length = size - at + 1 } end
+    return gaps
+end
+
+function Format.extractVideos(raw)
+    local videos, blocks = Format.videoRanges(raw), {}
+    for _, video in ipairs(videos) do
+        if video.to then blocks[#blocks + 1] = raw:sub(video.from, video.to) end
+    end
+    local read, size = Format.reader(raw)
+    return Format.withoutVideos(read, size, videos), blocks
+end
+
+function Format.isOwnLine(line)
+    return line:match("^%s*#atmoplay") ~= nil or line:match("^#@") ~= nil
+end
+
+function Format.headerLine(params)
+    local parts = { "#atmoplay v" .. Format.VERSION }
+    if params.mode then parts[#parts + 1] = "mode=" .. params.mode end
+    if params.rule then parts[#parts + 1] = "rule=" .. params.rule end
+    if params.radius then parts[#parts + 1] = "radius=" .. params.radius end
+    if params.dradius then parts[#parts + 1] = "dradius=" .. params.dradius end
+    return table.concat(parts, " ")
+end
+
+function Format.isDrawOnly(header)
+    return header ~= nil and header.mode == Format.DRAW_MODE
+end
+
+local function markerOf(line)
+    if line == Format.POOL_MARKER then return "pool" end
+    if line == Format.DYNAMIC_MARKER then return "dynamic" end
+    if line == Format.PARK_MARKER then return "park" end
+    return nil
+end
+
+local function atmoLineOf(line)
+    return line:match("^#@ ?(.*)$")
+end
+
+function Format.parseHeader(line)
+    local version, rest = line:match("^#atmoplay v(%d+)(.*)$")
+    if not version then return nil end
+    local header = { version = tonumber(version) }
+    for key, value in rest:gmatch("(%w+)=(%S+)") do
+        header[key] = tonumber(value) or value
+    end
+    return header
+end
+
+function Format.read(lines)
+    local result = { header = nil, atmo = {}, pool = {}, dynamic = {}, park = nil, own = {} }
+    local block = nil
+    local function closeBlock()
+        if block and not block.marked then
+            result.own[#result.own + 1] = { id = block.id, visible = block.props.visible }
+        elseif block and block.marked then
+            local object = { id = block.id, shape = block.props.shape or "box", friction = block.props.friction,
+                hardness = block.props.hardness, pos = block.props.pos, sides = block.props.sides,
+                mass = block.props.mass, bounce = block.props.bounce, flag = block.props.flag }
+            if block.marked == "pool" then
+                result.pool[#result.pool + 1] = object
+            elseif block.marked == "dynamic" then
+                result.dynamic[#result.dynamic + 1] = object
+            else
+                result.park = block.id
+            end
+        end
+        block = nil
+    end
+    for _, raw in ipairs(lines) do
+        local line = raw:gsub("\r$", "")
+        if result.header then
+            local atmoLine = atmoLineOf(line)
+            if atmoLine then result.atmo[#result.atmo + 1] = atmoLine end
+        else
+            local header = Format.parseHeader(line)
+            if header then
+                closeBlock()
+                result.header = header
+            elseif Format.isSectionStart(line) then
+                closeBlock()
+                local id = line:match("^%s*env_obj%s+(%d+)")
+                if id then block = { id = tonumber(id), props = {}, marked = false } end
+            elseif block then
+                local trimmed = line:match("^%s*(.-)%s*$")
+                local marker = markerOf(trimmed)
+                if marker then
+                    block.marked = marker
+                else
+                    local key, value = trimmed:match("^([%a_]+)%s+(.-)$")
+                    if key then block.props[key] = value end
+                end
+            end
+        end
+    end
+    closeBlock()
+    return result
+end
+
+function Format.split(lines)
+    local result = { lines = {}, header = nil, atmo = {}, pool = {} }
+    local i = 1
+    while i <= #lines do
+        local line = lines[i]:gsub("\r$", "")
+        if line:match("^#atmovideo %d") then
+            repeat i = i + 1 until i > #lines or lines[i]:match("^#atmovideo end")
+            i = i + 1
+        elseif result.header then
+            local atmoLine = atmoLineOf(line)
+            if atmoLine then result.atmo[#result.atmo + 1] = atmoLine end
+            i = i + 1
+        else
+            local header = Format.parseHeader(line)
+            local id = line:match("^%s*env_obj%s+(%d+)")
+            if header then
+                result.header = header
+                i = i + 1
+            elseif id then
+                local block, marked = { line }, false
+                i = i + 1
+                while i <= #lines do
+                    local bodyLine = lines[i]:gsub("\r$", "")
+                    if Format.isSectionStart(bodyLine) or Format.parseHeader(bodyLine) or bodyLine:match("^#@")
+                        or bodyLine:match("^#atmovideo ") then
+                        break
+                    end
+                    if markerOf(bodyLine:match("^%s*(.-)%s*$")) then marked = true end
+                    block[#block + 1] = bodyLine
+                    i = i + 1
+                end
+                if marked then
+                    result.pool[#result.pool + 1] = tonumber(id)
+                else
+                    for _, blockLine in ipairs(block) do result.lines[#result.lines + 1] = blockLine end
+                end
+            else
+                if not Format.isOwnLine(line) then result.lines[#result.lines + 1] = line end
+                i = i + 1
+            end
+        end
+    end
+    return result
+end
+
+NS.Format = Format
+return Format

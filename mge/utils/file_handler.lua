@@ -1,25 +1,27 @@
 local FileHandler = {}
 MGE.FileHandler = FileHandler
 
-
-
-
-local DECIMALS = 10
-
-
-
-
+local DECIMALS = 6
 
 local NUMBER_FORMAT = "%." .. DECIMALS .. "f"
 function FileHandler.formatNumber(value)
-
-
     local s = string.format(NUMBER_FORMAT, value):match("^(.-)%.?0*$")
     if s == "-0" then s = "0" end
     return s
 end
 
+function FileHandler.keepDecimals(text, guide)
+    local want = guide and (guide:match("^%s*(%S+)") or ""):match("^[-+]?%d*%.(%d+)$")
+    local have = text:match("%.(%d*)$")
+    if not want or (have and #have >= #want) or not text:match("^[-+]?%d*%.?%d*$") then return text end
+    return (have and text or text .. ".") .. string.rep("0", #want - #(have or ""))
+end
 
+function FileHandler.formatPrecise(value, decimals, old)
+    local text = FileHandler.formatNumber(value)
+    if decimals and decimals > 0 then text = FileHandler.keepDecimals(text, "0." .. string.rep("0", decimals)) end
+    return FileHandler.keepDecimals(text, old)
+end
 
 function FileHandler.formatNumbers(...)
     local parts = {}
@@ -27,38 +29,7 @@ function FileHandler.formatNumbers(...)
     return table.concat(parts, " ")
 end
 
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 local indent = "   "
-
 
 local SECTION_WORDS = {
     gamerule = true,
@@ -69,7 +40,6 @@ local SECTION_WORDS = {
     env_obj_joint = true,
 }
 
-
 local KEY_ORDER = {
     "shape", "pos", "rot", "sides", "color", "flag", "material", "mass", "bounce", "friction",
     "force", "hardness", "visible", "thrust", "model_name", "use_model",
@@ -77,32 +47,28 @@ local KEY_ORDER = {
 local KEY_RANK = {}
 for i, key in ipairs(KEY_ORDER) do KEY_RANK[key] = i end
 
-
-
 local FRAME_TAG = "#mge_frame"
-
-
 
 local function firstWord(line)
     return line:match("^%s*(%S+)")
 end
 
-
+function FileHandler.isLimbMarker(line)
+    local word, id = line:match("^%s*(%S+)%s+(%d+)")
+    return (word == "env_obj" or word == "env_obj_joint") and tonumber(id) == 0
+end
 
 local function getBlockKind(line)
     local word = firstWord(line)
-    if (word == "env_obj" or word == "env_obj_joint") and line:match("^%s*%S+%s+%d") then
+    if (word == "env_obj" or word == "env_obj_joint") and line:match("^%s*%S+%s+%d")
+        and not FileHandler.isLimbMarker(line) then
         return word
     end
 end
 
-
-
 local function isSectionHeader(line)
     return SECTION_WORDS[firstWord(line) or ""] == true
 end
-
-
 
 local function trimTrailingBlank(list)
     while #list > 0 and list[#list]:match("^%s*$") do
@@ -110,12 +76,59 @@ local function trimTrailingBlank(list)
     end
 end
 
+function FileHandler.readLines(path)
+    local file = Files.Open(path, FILES_MODE_READONLY)
+    if not file or not file.data then return nil end
+    local lines = file:readAll()
+    file:close()
+    return lines
+end
 
+function FileHandler.readModLines(path, scan)
+    local Format = MGE.AtmoPlay.Format
+    local read, size, videos
+    if scan then
+        read, size, videos = scan.read, scan.size, scan.blocks
+    else
+        read, size = Format.fileReader((path:gsub("^%.%./", "")))
+        if not read then
+            local raw = FileHandler.readRaw(path)
+            if not raw then return nil end
+            read, size = Format.reader(raw)
+        end
+        videos = Format.batch(read, function() return Format.scanVideos(read, size) end)
+    end
+    if not videos[1] then return FileHandler.readLines(path) end
+    local lines = {}
+    local text = Format.batch(read, function() return Format.withoutVideos(read, size, videos) end)
+    for line in (text .. "\n"):gmatch("([^\n]*)\n") do
+        lines[#lines + 1] = (line:gsub("\r$", ""))
+    end
+    if lines[#lines] == "" then lines[#lines] = nil end
+    return lines
+end
+
+function FileHandler.readRaw(path)
+    local file = Files.Open(path, FILES_MODE_READONLY)
+    if not file or not file.data then return nil end
+    local text = file:readAll(true)
+    file:close()
+    return text
+end
+
+function FileHandler.writeText(path, text)
+    local file = Files.Open(path, FILES_MODE_WRITE)
+    if not file or not file.data then return false end
+    file:writeLine(text)
+    file:close()
+    return true
+end
 
 function FileHandler.ParseMod(path)
-    local file = Files.Open(path, FILES_MODE_READONLY)
+    return FileHandler.parseLines(FileHandler.readLines(path) or {})
+end
 
-
+function FileHandler.parseLines(lines)
     local parser = {
         env_obj = {},
         env_obj_joint = {},
@@ -123,11 +136,6 @@ function FileHandler.ParseMod(path)
         ignores = {},
         trailer = {},
     }
-
-    if not file or not file.data then return parser end
-
-    local lines = file:readAll()
-    file:close()
 
     local seenObject = false
     local i = 1
@@ -154,7 +162,6 @@ function FileHandler.ParseMod(path)
                 table.insert(parser.env_obj_joint, obj)
             end
         else
-
             table.insert(seenObject and parser.trailer or parser.ignores, line)
             i = i + 1
         end
@@ -168,7 +175,6 @@ function FileHandler.ParseMod(path)
 end
 
 function FileHandler.parseBlock(block)
-
     local obj = { kind = block.kind, props = {}, lines = {} }
 
     if block.kind == "env_obj" then
@@ -183,20 +189,16 @@ function FileHandler.parseBlock(block)
     for _, line in ipairs(block.lines or {}) do
         local key, value = line:match("^%s*(%S+)%s*(.-)%s*$")
         if key and key:match("^[%a_]") then
-
             if obj.props[key] == nil then table.insert(obj.lines, { key = key }) end
             obj.props[key] = value
         elseif key == FRAME_TAG then
-
         else
-
             table.insert(obj.lines, { raw = (line:gsub("^%s+", ""):gsub("%s+$", "")) })
         end
     end
 
     return obj
 end
-
 
 local function buildHeader(obj)
     if not obj then return "" end
@@ -206,37 +208,47 @@ local function buildHeader(obj)
     return string.format("%s %d", obj.kind, obj.id or 0)
 end
 
+local rankOrders = setmetatable({}, { __mode = "k" })
 
-
-
-local function writeObjectLines(file, obj)
+function FileHandler.appendObjectLines(out, obj, rank, fileKey)
+    rank = rank or KEY_RANK
     local props = obj.props or {}
     local written = {}
-
     for _, entry in ipairs(obj.lines or {}) do
+        local key = entry.key
         if entry.raw then
-            file:writeLine(indent .. entry.raw)
-        elseif props[entry.key] ~= nil and not written[entry.key] then
-            written[entry.key] = true
-            file:writeLine(indent .. entry.key .. " " .. props[entry.key])
+            out[#out + 1] = indent .. entry.raw
+        elseif key and props[key] ~= nil and not written[key] then
+            written[key] = true
+            out[#out + 1] = indent .. (fileKey and fileKey(key) or key) .. " " .. props[key]
         end
     end
-
     local rest = {}
     for key in pairs(props) do
-        if not written[key] then table.insert(rest, key) end
+        if not written[key] then rest[#rest + 1] = key end
     end
-    table.sort(rest, function(a, b)
-        local ra, rb = KEY_RANK[a] or math.huge, KEY_RANK[b] or math.huge
-        if ra ~= rb then return ra < rb end
-        return a < b
-    end)
+    if #rest > 1 then
+        local order = rankOrders[rank]
+        if not order then
+            order = function(a, b)
+                local ra, rb = rank[a] or math.huge, rank[b] or math.huge
+                if ra ~= rb then return ra < rb end
+                return a < b
+            end
+            rankOrders[rank] = order
+        end
+        table.sort(rest, order)
+    end
     for _, key in ipairs(rest) do
-        file:writeLine(indent .. key .. " " .. props[key])
+        out[#out + 1] = indent .. (fileKey and fileKey(key) or key) .. " " .. props[key]
     end
 end
 
-
+local function writeObjectLines(file, obj)
+    local out = {}
+    FileHandler.appendObjectLines(out, obj)
+    for _, line in ipairs(out) do file:writeLine(line) end
+end
 
 local function writeParsedEnvObj(file, objects)
     for _, obj in ipairs(objects or {}) do
@@ -249,36 +261,33 @@ local function writeParsedEnvObj(file, objects)
     end
 end
 
-
 local PLAYER_PART_WORDS = { body = true, joint = true }
 
-
-
-
+local function endsSection(line)
+    local word = firstWord(line) or ""
+    return not line:match("^%s") or (SECTION_WORDS[word] and not PLAYER_PART_WORDS[word]
+        and not FileHandler.isLimbMarker(line)) == true
+end
 
 local function sectionLast(lines, first)
     local last = first
     for j = first + 1, #lines do
         local l = lines[j]
         if not l:match("^%s*$") then
-            local word = firstWord(l) or ""
-            if not l:match("^%s") or (SECTION_WORDS[word] and not PLAYER_PART_WORDS[word]) then break end
+            if endsSection(l) then break end
             last = j
         end
     end
     return last
 end
 
-
-
-
-
-
-
+local function playerHeaderId(line)
+    return tonumber(line:match("^%s*player%s+(%d+)%s*$"))
+end
 
 local function findPlayerSection(lines, playerId)
     for i, line in ipairs(lines) do
-        local id = tonumber(line:match("^%s*player%s+(%d+)%s*$"))
+        local id = playerHeaderId(line)
         if id and (playerId == nil or id == playerId) then
             return i, sectionLast(lines, i), id
         end
@@ -286,13 +295,7 @@ local function findPlayerSection(lines, playerId)
     return nil, nil, nil
 end
 
-
 local PLAYER_LISTS = { "ignores", "trailer" }
-
-
-
-
-
 
 function FileHandler.getPlayerLines(parser, playerId)
     for _, key in ipairs(PLAYER_LISTS) do
@@ -307,41 +310,40 @@ function FileHandler.getPlayerLines(parser, playerId)
     return nil, nil
 end
 
-
-
-
+local function scanSharedParts(list, visit)
+    local inPlayer, inPart = false, false
+    for _, line in ipairs(list) do
+        local word = firstWord(line)
+        local part = nil
+        if word then
+            if inPlayer and endsSection(line) then
+                inPlayer = false
+            end
+            if word == "player" then
+                inPlayer, inPart = true, false
+            elseif not inPlayer and PLAYER_PART_WORDS[word] then
+                inPart, part = true, "head"
+            elseif SECTION_WORDS[word] or inPlayer then
+                inPart = false
+            elseif inPart then
+                part = "body"
+            end
+        end
+        visit(line, part)
+    end
+end
 
 function FileHandler.getSharedPlayerLines(parser)
     local parts = {}
     for _, key in ipairs(PLAYER_LISTS) do
-        local inPlayer, inPart = false, false
-        for _, line in ipairs(parser[key] or {}) do
-            local word = firstWord(line)
-            if word then
-
-                if inPlayer and (not line:match("^%s") or (SECTION_WORDS[word] and not PLAYER_PART_WORDS[word])) then
-                    inPlayer = false
-                end
-                if word == "player" then
-                    inPlayer, inPart = true, false
-                elseif not inPlayer and PLAYER_PART_WORDS[word] then
-                    inPart = true
-                    table.insert(parts, indent .. (line:gsub("^%s+", "")))
-                elseif SECTION_WORDS[word] or inPlayer then
-                    inPart = false
-                elseif inPart then
-                    table.insert(parts, indent .. indent .. (line:gsub("^%s+", "")))
-                end
+        scanSharedParts(parser[key] or {}, function(line, part)
+            if part then
+                parts[#parts + 1] = (part == "head" and indent or indent .. indent) .. (line:gsub("^%s+", ""))
             end
-        end
+        end)
     end
     return #parts > 0 and parts or nil
 end
-
-
-
-
-
 
 function FileHandler.setPlayerLines(parser, playerId, parts)
     for _, key in ipairs(PLAYER_LISTS) do
@@ -364,11 +366,6 @@ function FileHandler.setPlayerLines(parser, playerId, parts)
     parser.trailer = lines
 end
 
-
-
-
-
-
 function FileHandler.renumberPlayers(parser, map)
     for _, key in ipairs(PLAYER_LISTS) do
         local list = parser[key]
@@ -376,7 +373,7 @@ function FileHandler.renumberPlayers(parser, map)
             local lines, i = {}, 1
             while i <= #list do
                 local line = list[i]
-                local id = tonumber(line:match("^%s*player%s+(%d+)%s*$"))
+                local id = playerHeaderId(line)
                 if id and map[id] == false then
                     if #lines > 0 and lines[#lines]:match("^%s*$") then table.remove(lines) end
                     i = sectionLast(list, i) + 1
@@ -394,42 +391,34 @@ function FileHandler.renumberPlayers(parser, map)
     end
 end
 
-
-
-
 local function withoutSharedParts(list)
-    local out = {}
-    local inPlayer, inPart = false, false
-    for _, line in ipairs(list) do
-        local word = firstWord(line)
-        local keep = true
-        if word then
-            if inPlayer and (not line:match("^%s") or (SECTION_WORDS[word] and not PLAYER_PART_WORDS[word])) then
-                inPlayer = false
+    local out, blanks, afterPart = {}, {}, false
+    scanSharedParts(list, function(line, part)
+        if part then
+            blanks, afterPart = {}, true
+        elseif line:match("^%s*$") then
+            blanks[#blanks + 1] = line
+        else
+            if not afterPart then
+                for _, blank in ipairs(blanks) do out[#out + 1] = blank end
             end
-            if word == "player" then
-                inPlayer, inPart = true, false
-            elseif not inPlayer and PLAYER_PART_WORDS[word] then
-                inPart, keep = true, false
-            elseif SECTION_WORDS[word] or inPlayer then
-                inPart = false
-            elseif inPart then
-                keep = false
-            end
+            blanks, afterPart = {}, false
+            out[#out + 1] = line
         end
-        if keep then out[#out + 1] = line end
+    end)
+    if not afterPart then
+        for _, blank in ipairs(blanks) do out[#out + 1] = blank end
     end
     return out
 end
-
-
-
 
 local function partsOf(lines)
     local parts = {}
     for _, line in ipairs(lines) do
         local word = firstWord(line)
-        if word and PLAYER_PART_WORDS[word] then
+        if FileHandler.isLimbMarker(line) then
+            parts[#parts + 1] = { key = "marker " .. #parts, lines = { line } }
+        elseif word and PLAYER_PART_WORDS[word] then
             parts[#parts + 1] = { key = line:gsub("^%s+", ""):gsub("%s+$", ""), lines = { line } }
         elseif parts[#parts] then
             table.insert(parts[#parts].lines, line)
@@ -438,14 +427,7 @@ local function partsOf(lines)
     return parts
 end
 
-
 FileHandler.MOD_VERSION = 15
-
-
-
-
-
-
 
 function FileHandler.ensureVersion(parser)
     for _, key in ipairs(PLAYER_LISTS) do
@@ -461,13 +443,6 @@ function FileHandler.ensureVersion(parser)
     parser.ignores = lines
     return true
 end
-
-
-
-
-
-
-
 
 function FileHandler.splitSharedPlayers(parser, playerCount)
     local shared = FileHandler.getSharedPlayerLines(parser)
@@ -497,21 +472,15 @@ function FileHandler.splitSharedPlayers(parser, playerCount)
     parser.sharedPlayers = playerCount
 end
 
-
-
-
-
 local function collapsedShared(parser)
     if not parser.sharedPlayers then return nil, nil end
     local first, ids = nil, {}
     for _, key in ipairs(PLAYER_LISTS) do
         for _, line in ipairs(parser[key] or {}) do
-            local id = tonumber(line:match("^%s*player%s+(%d+)%s*$"))
+            local id = playerHeaderId(line)
             if id then ids[#ids + 1] = id end
         end
     end
-
-
     if #ids == 0 or #ids < (tonumber(parser.sharedPlayers) or 0) then return nil, nil end
     for _, id in ipairs(ids) do
         local text = table.concat(FileHandler.getPlayerLines(parser, id) or {}, "\n")
@@ -525,23 +494,11 @@ local function collapsedShared(parser)
     local trailer = {}
     for _, line in ipairs(copy.trailer or {}) do trailer[#trailer + 1] = line end
     if #trailer > 0 and not trailer[#trailer]:match("^%s*$") then trailer[#trailer + 1] = "" end
-
     for _, line in ipairs(model) do trailer[#trailer + 1] = line end
     return copy.ignores, trailer
 end
 
-
-
-
 local FIRST_RULE = "numplayers"
-
-
-
-
-
-
-
-
 
 function FileHandler.setGamerules(parser, values, ruleNames)
     local pending = {}
@@ -566,10 +523,6 @@ function FileHandler.setGamerules(parser, values, ruleNames)
             while i <= #list do
                 local line = list[i]
                 local word = firstWord(line)
-
-
-
-
                 local comment = word and (word:match("^#") or word:match("^//"))
                 if word and not comment and (SECTION_WORDS[word] and word ~= "gamerule"
                     or (not ruleNames[word] and not line:match("^%s"))) then break end
@@ -585,7 +538,6 @@ function FileHandler.setGamerules(parser, values, ruleNames)
                 end
                 i = i + 1
             end
-
             local added = {}
             for _, name in ipairs(pending) do
                 if not written[name] then
@@ -608,46 +560,42 @@ function FileHandler.setGamerules(parser, values, ruleNames)
     parser.ignores = lines
 end
 
+FileHandler.SHEBANG = "#!/usr/bin/toribash"
 
+local function isShebang(line)
+    return line:match("^%s*#!/usr/bin/toribash%s*$") ~= nil
+end
 
+function FileHandler.withNote(text, note)
+    local first, rest = text:match("^([^\n]*)\n?(.*)$")
+    if not isShebang(first) then rest = text end
+    return FileHandler.SHEBANG .. "\n" .. note .. (rest ~= "" and "\n" .. rest or "")
+end
 
 local function writeParser(file, parser)
-
     local ignores, trailer = collapsedShared(parser)
     if ignores then parser = { ignores = ignores, trailer = trailer, env_obj = parser.env_obj,
         env_obj_joint = parser.env_obj_joint } end
-
+    file:writeLine(FileHandler.SHEBANG)
     for _, line in ipairs(parser.ignores or {}) do
-        file:writeLine(line)
+        if not isShebang(line) then file:writeLine(line) end
     end
-
 
     writeParsedEnvObj(file, parser.env_obj or {})
     writeParsedEnvObj(file, parser.env_obj_joint or {})
-
-
-
 
     for _, line in ipairs(parser.trailer or {}) do
         file:writeLine(line)
     end
 end
 
-
-
-
 function FileHandler.WriteMod(parser, path)
     local file = Files.Open(path, FILES_MODE_WRITE)
     if not file or not file.data then return false end
-
     writeParser(file, parser)
     file:close()
     return true
 end
-
-
-
-
 
 function FileHandler.modText(parser)
     local lines = {}

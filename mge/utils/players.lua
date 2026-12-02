@@ -1,37 +1,16 @@
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 local Mat3 = MGE.Mat3
 local History = MGE.History
 local HOOK_SET = MGE.hookname .. "_players"
 local atan2 = math.atan2 or math.atan
-
 
 local Players = {}
 MGE.Players = Players
 
 local POS, ROT = "engageplayerpos", "engageplayerrot"
 
-
 function Players.count()
     return math.max(tonumber(get_game_rules().numplayers) or 2, 1)
 end
-
-
-
 
 local function readList(name)
     local value = tostring(get_gamerule(name) or "")
@@ -42,21 +21,11 @@ local function readList(name)
     return list
 end
 
-
-
-
-
-
 local function formatList(list, count)
     local parts = {}
     for i = 1, (count or Players.count()) * 3 do parts[i] = MGE.FileHandler.formatNumber(list[i] or 0) end
     return table.concat(parts, ",")
 end
-
-
-
-
-
 
 function Players.wholeDegrees(degrees)
     local r = math.floor(degrees + 0.5)
@@ -64,48 +33,65 @@ function Players.wholeDegrees(degrees)
 end
 local wholeDegrees = Players.wholeDegrees
 
+local function tripleOf(list, player)
+    local i = player * 3
+    return { list[i + 1] or 0, list[i + 2] or 0, list[i + 3] or 0 }
+end
 
 function Players.hasPositions()
     return readList(POS) ~= nil
 end
 
+local function bodyRot(b) return Mat3.fromTB(b.rot) end
 
+local partsCache = {}
 
-
-function Players.getPos(player)
-    local list = readList(POS)
-    return list and { list[player * 3 + 1], list[player * 3 + 2], list[player * 3 + 3] }
+function Players.forgetParts()
+    partsCache = {}
 end
 
+function Players.parts(player, kind)
+    local classic = (kind == "joint" and JOINTS or BODYPARTS) or {}
+    local getCount = rawget(_G, kind == "joint" and "get_num_joints" or "get_num_bodies")
+    local count
+    if getCount then
+        local ok, n = pcall(getCount, player)
+        count = ok and tonumber(n) or nil
+    end
+    local cached = partsCache[player .. kind]
+    if cached and cached.count == count then return cached.list, cached.byName end
 
-
-
-function Players.getRot(player)
-    if not Players.hasPositions() then return nil end
-    local list = readList(ROT) or {}
-    return { list[player * 3 + 1] or 0, list[player * 3 + 2] or 0, list[player * 3 + 3] or 0 }
+    local list, byName, first = {}, {}, 0
+    for name, id in pairs(classic) do
+        list[#list + 1] = { id = id, name = name:lower() }
+        byName[name:lower()] = id
+        first = math.max(first, id + 1)
+    end
+    table.sort(list, function(a, b) return a.id < b.id end)
+    local getInfo = kind == "joint" and get_joint_info or get_body_info
+    for id = first, (count or 0) - 1 do
+        local ok, info = pcall(getInfo, player, id)
+        local name = ok and info and (info.mod_name or info.name)
+        if type(name) == "string" and name ~= "" then
+            name = name:lower()
+            list[#list + 1] = { id = id, name = name }
+            byName[name] = byName[name] or id
+        end
+    end
+    partsCache[player .. kind] = { list = list, byName = byName, count = count }
+    return list, byName
 end
 
-
-
-
-
-
-local function bodyRot(b)
-    local r = b.rot
-    return { { r.r0, r.r1, r.r2 }, { r.r4, r.r5, r.r6 }, { r.r8, r.r9, r.r10 } }
+function Players.partId(player, kind, name)
+    local _, byName = Players.parts(player, kind)
+    return byName[name:lower()]
 end
-
-
 
 function Players.exists(player)
     if player < 0 or player >= Players.count() then return false end
     local ok, b = pcall(get_body_info, player, BODYPARTS.HEAD)
     return ok and b ~= nil and b.pos ~= nil
 end
-
-
-
 
 function Players.center(player)
     local s, n = { 0, 0, 0 }, 0
@@ -116,46 +102,27 @@ function Players.center(player)
     return { s[1] / n, s[2] / n, s[3] / n }
 end
 
-
-
-
 function Players.head(player)
     local p = get_body_info(player, BODYPARTS.HEAD).pos
     return { p.x, p.y, p.z }
 end
-
-
-
 
 function Players.yaw(player)
     local m = bodyRot(get_body_info(player, BODYPARTS.GROIN))
     return math.deg(atan2(m[2][1], m[1][1]))
 end
 
-
-
-
-
-
 function Players.snapshot(player)
     local s = { bodies = {} }
-    for _, id in pairs(BODYPARTS) do
+    for _, part in ipairs(Players.parts(player, "body")) do
+        local id = part.id
         local b = get_body_info(player, id)
         s.bodies[id] = { pos = { b.pos.x, b.pos.y, b.pos.z }, rot = bodyRot(b) }
     end
     return s
 end
 
-
-
 Players.scalePreview = nil
-
-
-
-
-
-
-
 
 local function placeFrom(player, snap, fn, turn)
     for id, b in pairs(snap.bodies) do
@@ -166,27 +133,16 @@ local function placeFrom(player, snap, fn, turn)
     end
 end
 
-
-
-
-
-
-
 local function commit(pos, rot, count)
     set_gamerule(POS, formatList(pos, count))
     set_gamerule(ROT, formatList(rot, count))
-
     MGE.FileHandler.ensureVersion(MGE.ModData.parsed)
     MGE.syncGamerules()
     History.commit()
     MGE.apply()
 end
 
-
-
 local pending = nil
-
-
 
 local function afterReload(fn)
     pending = { run = fn }
@@ -204,11 +160,6 @@ add_hook("draw3d", HOOK_SET, function()
     if not ok then MGE.say("players: " .. tostring(err)) end
 end)
 
-
-
-
-
-
 local function correctedPositions(targets)
     local pos = readList(POS) or {}
     for p, t in pairs(targets) do
@@ -218,51 +169,73 @@ local function correctedPositions(targets)
     return pos
 end
 
-
-
-
-
-
-local function ensurePositions(then_)
-    if Players.hasPositions() then return then_() end
-    if pending then return end
-    local pos, rot, targets = {}, {}, {}
+local function guessPositions()
+    local pos, rot, centers = {}, {}, {}
     for p = 0, Players.count() - 1 do
         local head = Players.head(p)
-        targets[p] = Players.center(p)
+        centers[p] = Players.center(p)
         pos[p * 3 + 1], pos[p * 3 + 2], pos[p * 3 + 3] = head[1], head[2], head[3]
         rot[p * 3 + 1], rot[p * 3 + 2], rot[p * 3 + 3] = 0, 0, wholeDegrees(Players.yaw(p))
     end
     set_gamerule(POS, formatList(pos))
     set_gamerule(ROT, formatList(rot))
+    return centers
+end
 
+local function shiftLive(player, d)
+    placeFrom(player, Players.snapshot(player), function(q) return { q[1] + d[1], q[2] + d[2], q[3] + d[3] } end)
+end
+
+local function ensurePositions(then_)
+    if Players.hasPositions() then return then_() end
+    if pending then return end
+    local targets = guessPositions()
     afterReload(function()
-        local corrected = correctedPositions(targets)
-        set_gamerule(POS, formatList(corrected))
-
+        set_gamerule(POS, formatList(correctedPositions(targets)))
         for p, t in pairs(targets) do
-            local c, snap = Players.center(p), Players.snapshot(p)
-            local d = { t[1] - c[1], t[2] - c[2], t[3] - c[3] }
-            placeFrom(p, snap, function(q) return { q[1] + d[1], q[2] + d[2], q[3] + d[3] } end)
+            local c = Players.center(p)
+            shiftLive(p, { t[1] - c[1], t[2] - c[2], t[3] - c[3] })
         end
         then_()
     end)
 end
 
+function Players.editKeepingPlace(write, targets)
+    if pending then
+        MGE.say("players: still placing the last change, try again")
+        return
+    end
+    local centers = not Players.hasPositions() and guessPositions() or {}
+    write()
+    afterReload(function()
+        local pos, rot = readList(POS) or {}, readList(ROT) or {}
+        local shifts = {}
+        for p, c in pairs(centers) do
+            if not targets[p] then
+                local now = Players.center(p)
+                shifts[p] = { c[1] - now[1], c[2] - now[2], c[3] - now[3] }
+            end
+        end
+        for p, target in pairs(targets) do
+            local g = get_body_info(p, BODYPARTS.GROIN).pos
+            shifts[p] = { target[1] - g.x, target[2] - g.y, target[3] - g.z }
+        end
+        for p, d in pairs(shifts) do
+            for k = 1, 3 do pos[p * 3 + k] = (pos[p * 3 + k] or 0) + d[k] end
+            shiftLive(p, d)
+        end
+        commit(pos, rot)
+    end)
+end
+
 table.insert(MGE.onQuit, function() remove_hooks(HOOK_SET) end)
-
-
 
 local function asList(players)
     return type(players) == "table" and players or { players }
 end
 
-
-
-
 function Players.moveBy(players, offset)
     local list = asList(players)
-
     MGE.Camera.followPlayer(list, { offset = offset })
     ensurePositions(function()
         local pos, rot = readList(POS) or {}, readList(ROT) or {}
@@ -273,9 +246,6 @@ function Players.moveBy(players, offset)
     end)
 end
 
-
-
-
 function Players.groupCenter(players)
     local s = { 0, 0, 0 }
     for _, player in ipairs(players) do
@@ -285,20 +255,9 @@ function Players.groupCenter(players)
     return s
 end
 
-
-
-
-
 local function rotMatrix(r)
     return Mat3.fromEulerDegrees(r[1], r[2], r[3])
 end
-
-
-
-
-
-
-
 
 function Players.rotateByMatrix(players, m, pivot)
     local list = asList(players)
@@ -307,10 +266,8 @@ function Players.rotateByMatrix(players, m, pivot)
         local p = pivot or Players.groupCenter(list)
         for _, player in ipairs(list) do
             local i = player * 3
-            local current = rotMatrix({ rot[i + 1] or 0, rot[i + 2] or 0, rot[i + 3] or 0 })
+            local current = rotMatrix(tripleOf(rot, player))
             local x, y, z = Mat3.toEulerXYZ(Mat3.mul(m, current))
-
-
             local turned = { wholeDegrees(math.deg(x)), wholeDegrees(math.deg(y)), wholeDegrees(math.deg(z)) }
             rot[i + 1], rot[i + 2], rot[i + 3] = turned[1], turned[2], turned[3]
             local mi = Mat3.mul(rotMatrix(turned), Mat3.transpose(current))
@@ -323,23 +280,11 @@ function Players.rotateByMatrix(players, m, pivot)
     end)
 end
 
-
-
-
-
 local function currentRotation(player)
     local rot = Players.hasPositions() and readList(ROT)
-    if rot then
-        local i = player * 3
-        return rotMatrix({ rot[i + 1] or 0, rot[i + 2] or 0, rot[i + 3] or 0 })
-    end
+    if rot then return rotMatrix(tripleOf(rot, player)) end
     return bodyRot(get_body_info(player, BODYPARTS.GROIN))
 end
-
-
-
-
-
 
 function Players.shown(players)
     local list = asList(players)
@@ -348,10 +293,6 @@ function Players.shown(players)
     return { c[1] - o[1], c[2] - o[2], c[3] - o[3] }, { math.deg(x), math.deg(y), math.deg(z) }
 end
 
-
-
-
-
 function Players.setShownPos(players, typed)
     local shown = Players.shown(players)
     local offset = {}
@@ -359,22 +300,13 @@ function Players.setShownPos(players, typed)
     Players.moveBy(players, offset)
 end
 
-
-
-
-
 function Players.setShownRot(players, typed)
     local list = asList(players)
     local _, shownRot = Players.shown(list)
     local wanted = {}
     for k = 1, 3 do wanted[k] = typed[k] or shownRot[k] end
-
     Players.rotateByMatrix(list, Mat3.mul(rotMatrix(wanted), Mat3.transpose(currentRotation(list[1]))))
 end
-
-
-
-
 
 function Players.groupPartAverage(players, key)
     local list, sum = asList(players), 0
@@ -382,123 +314,34 @@ function Players.groupPartAverage(players, key)
     return #list > 0 and sum / #list or 0
 end
 
-
-
-
 function Players.rotateBy(player, degrees)
     Players.rotateByMatrix(player, Mat3.rotZ(math.rad(degrees)))
 end
 
-
-
-
-
-function Players.setValues(player, typedPos, typedRot)
-    ensurePositions(function()
-        local pos, rot = readList(POS) or {}, readList(ROT) or {}
-        for k = 1, 3 do
-            if typedPos and typedPos[k] then pos[player * 3 + k] = typedPos[k] end
-            if typedRot and typedRot[k] then rot[player * 3 + k] = typedRot[k] end
-        end
-        commit(pos, rot)
-    end)
-end
-
-
-
-
-
-
-
-
-
-
-
-local function parseSection(lines)
-    local out, current = { preamble = {}, parts = {} }, nil
-    for _, line in ipairs(lines) do
-        local kind, name = line:match("^%s*(%a+)%s+(%S+)%s*$")
-        if kind == "body" or kind == "joint" then
-            current = { kind = kind, name = name:lower(), header = line, props = {} }
-            table.insert(out.parts, current)
-        elseif current and line:match("%S") then
-            local key, value = line:match("^%s*(%S+)%s*(.-)%s*$")
-            table.insert(current.props, { key = key, value = value, raw = line })
-        elseif not current then
-            table.insert(out.preamble, line)
-        end
-    end
-    return out
-end
-
-
-
-
-local function getProp(part, key)
-    for _, p in ipairs(part.props) do if p.key == key then return p.value end end
-    return nil
-end
-
-
-
-
-local function setProp(part, key, value)
-    for _, p in ipairs(part.props) do
-        if p.key == key then
-            p.value, p.raw = value, nil
-            return
-        end
-    end
-    table.insert(part.props, { key = key, value = value })
-end
-
-
-
-local function sectionLines(section)
-    local lines = {}
-    for _, l in ipairs(section.preamble) do table.insert(lines, l) end
-    for _, part in ipairs(section.parts) do
-        table.insert(lines, part.header or ("   " .. part.kind .. " " .. part.name))
-        for _, p in ipairs(part.props) do
-            table.insert(lines, p.raw or ("      " .. p.key .. " " .. p.value))
-        end
-    end
-    return lines
-end
-
-
-
-local function readVec(value)
-    local x, y, z = tostring(value or ""):match("(%S+)%s+(%S+)%s+(%S+)")
-    x, y, z = tonumber(x), tonumber(y), tonumber(z)
-    return x and y and z and { x, y, z } or nil
-end
-
-
-
-
-
+local BodyParts = MGE.BodyParts
+local parseSection, getProp, setProp = BodyParts.parseSection, BodyParts.getProp, BodyParts.setProp
+local sectionLines, readVec = BodyParts.sectionLines, BodyParts.readVec
 
 local function scaleSection(player, factor)
     local ModData, FH = MGE.ModData, MGE.FileHandler
     local lines = FH.getPlayerLines(ModData.parsed, player) or FH.getSharedPlayerLines(ModData.parsed) or {}
     local section = parseSection(lines)
     local byKey = {}
-    for _, part in ipairs(section.parts) do byKey[part.kind .. ":" .. part.name] = part end
-
+    for _, part in ipairs(section.parts) do
+        local key = part.kind .. ":" .. part.name
+        byKey[key] = byKey[key] or part
+    end
     local function partFor(kind, name)
         local key = kind .. ":" .. name
-        if not byKey[key] then
-            byKey[key] = { kind = kind, name = name, props = {} }
-            table.insert(section.parts, byKey[key])
+        local classic = kind == "joint" and JOINTS or BODYPARTS
+        if not byKey[key] and classic[name:upper()] then
+            byKey[key] = BodyParts.addPart(section, { kind = kind, name = name, props = {} })
         end
         return byKey[key]
     end
 
-
-
     local rot = readList(ROT) or {}
-    local Rt = Mat3.transpose(rotMatrix({ rot[player * 3 + 1] or 0, rot[player * 3 + 2] or 0, rot[player * 3 + 3] or 0 }))
+    local Rt = Mat3.transpose(rotMatrix(tripleOf(rot, player)))
     local liveRef = Players.head(player)
     local ref = readVec(byKey["body:head"] and getProp(byKey["body:head"], "pos")) or { 1, 0.9, 2.9 }
     local function toModel(live)
@@ -507,18 +350,24 @@ local function scaleSection(player, factor)
     end
 
     local entries = {}
-    for name, id in pairs(BODYPARTS) do
-        local part = partFor("body", name:lower())
-        local b = get_body_info(player, id)
-        local pos = readVec(getProp(part, "pos")) or toModel({ b.pos.x, b.pos.y, b.pos.z })
-        local sides = readVec(getProp(part, "sides")) or { b.sides.x, b.sides.y, b.sides.z }
-        table.insert(entries, { part = part, pos = pos, sides = sides })
+    for _, bp in ipairs(Players.parts(player, "body")) do
+        local part = partFor("body", bp.name)
+        if part then
+            local b = get_body_info(player, bp.id)
+            local pos = readVec(getProp(part, "pos")) or toModel({ b.pos.x, b.pos.y, b.pos.z })
+            local sides = readVec(getProp(part, "sides")) or { b.sides.x, b.sides.y, b.sides.z }
+            local d = BodyParts.DEFAULTS.body[bp.name]
+            local grip = d and d.alt_sides and (readVec(getProp(part, "alt_sides")) or d.alt_sides)
+            table.insert(entries, { part = part, pos = pos, sides = sides, grip = grip })
+        end
     end
-    for name, id in pairs(JOINTS) do
-        local part = partFor("joint", name:lower())
-        local pos = readVec(getProp(part, "pos")) or toModel({ get_joint_pos(player, id) })
-        local radius = tonumber(getProp(part, "radius")) or get_joint_radius(player, id)
-        table.insert(entries, { part = part, pos = pos, radius = radius })
+    for _, jp in ipairs(Players.parts(player, "joint")) do
+        local part = partFor("joint", jp.name)
+        if part then
+            local pos = readVec(getProp(part, "pos")) or toModel({ get_joint_pos(player, jp.id) })
+            local radius = tonumber(getProp(part, "radius")) or get_joint_radius(player, jp.id)
+            table.insert(entries, { part = part, pos = pos, radius = radius })
+        end
     end
 
     local center, n = { 0, 0, 0 }, 0
@@ -528,22 +377,28 @@ local function scaleSection(player, factor)
             n = n + 1
         end
     end
+    if n == 0 then return end
     for k = 1, 3 do center[k] = center[k] / n end
     local fmt = FH.formatNumbers
+    local f = { factor, factor, factor }
+    local scaled = MGE.Transforms.applySideFactors
     for _, e in ipairs(entries) do
         local p = {}
         for k = 1, 3 do p[k] = center[k] + (e.pos[k] - center[k]) * factor end
         setProp(e.part, "pos", fmt(p[1], p[2], p[3]))
         if e.sides then
-            setProp(e.part, "sides", fmt(e.sides[1] * factor, e.sides[2] * factor, e.sides[3] * factor))
+            local s = scaled(e.sides, f, false, false)
+            setProp(e.part, "sides", fmt(s[1], s[2], s[3]))
+            if e.grip then
+                local g = scaled(e.grip, f, false, false)
+                setProp(e.part, "alt_sides", fmt(g[1], g[2], g[3]))
+            end
         else
-            setProp(e.part, "radius", FH.formatNumber(e.radius * factor))
+            setProp(e.part, "radius", FH.formatNumber(math.max(math.abs(e.radius * factor), MGE.MIN_SIDE)))
         end
     end
     FH.setPlayerLines(ModData.parsed, player, sectionLines(section))
 end
-
-
 
 local DEFAULT_DENSITY = 0.25
 local DEFAULT_STRENGTH = {
@@ -551,7 +406,6 @@ local DEFAULT_STRENGTH = {
     l_shoulder = 4, l_elbow = 2, r_wrist = 2, l_wrist = 2, r_glute = 4, l_glute = 4, r_hip = 2, l_hip = 2,
     r_knee = 4, l_knee = 4, r_ankle = 1, l_ankle = 1,
 }
-
 local PART_KEYS = {
     density = { body = true, default = function() return DEFAULT_DENSITY end },
     strength = { joint = true, default = function(name) return DEFAULT_STRENGTH[name] or 1 end },
@@ -559,65 +413,50 @@ local PART_KEYS = {
     bounce = { body = true, joint = true, default = function() return 0.1 end },
 }
 
-
-
-
-
-
-
 local function eachPart(section, key, create, fn)
     local spec = PART_KEYS[key]
     for _, kind in ipairs({ "body", "joint" }) do
         if spec[kind] then
-            local byName = {}
+            local classic = kind == "body" and BODYPARTS or JOINTS
+            local byName, names = {}, {}
+            for name in pairs(classic) do names[#names + 1] = name:lower() end
             for _, part in ipairs(section.parts) do
-                if part.kind == kind then byName[part.name] = part end
+                if part.kind == kind and not byName[part.name] then
+                    byName[part.name] = part
+                    if not classic[part.name:upper()] then names[#names + 1] = part.name end
+                end
             end
-            for name in pairs(kind == "body" and BODYPARTS or JOINTS) do
-                name = name:lower()
+            for _, name in ipairs(names) do
                 local part = byName[name]
                 if not part and create then
-                    part = { kind = kind, name = name, props = {} }
-                    table.insert(section.parts, part)
+                    part = BodyParts.addPart(section, { kind = kind, name = name, props = {} })
                 end
-                fn(part, part and tonumber(getProp(part, key)) or spec.default(name), name)
+                local value = part and tonumber(getProp(part, key))
+                if value == nil and classic[name:upper()] then value = spec.default(name) end
+                fn(part, value, name)
             end
         end
     end
 end
 
-
 local function playerSection(player)
-    local ModData, FH = MGE.ModData, MGE.FileHandler
-    return parseSection(FH.getPlayerLines(ModData.parsed, player) or FH.getSharedPlayerLines(ModData.parsed) or {})
+    return (BodyParts.section(MGE.ModData.parsed, player))
 end
-
-
-
-
-
 
 function Players.partAverage(player, key)
     local sum, n = 0, 0
     eachPart(playerSection(player), key, false, function(_, value)
-        sum, n = sum + value, n + 1
+        if value then sum, n = sum + value, n + 1 end
     end)
     return n > 0 and sum / n or 0
 end
 
-
 local DEFAULT_HEAD, DEFAULT_GROIN = { 1, 0.85, 2.65 }, { 1, 1, 1.55 }
-
 
 local function distance(a, b)
     local x, y, z = a[1] - b[1], a[2] - b[2], a[3] - b[3]
     return math.sqrt(x * x + y * y + z * z)
 end
-
-
-
-
-
 
 function Players.size(player)
     local head, groin
@@ -628,24 +467,19 @@ function Players.size(player)
     return distance(head or DEFAULT_HEAD, groin or DEFAULT_GROIN) / distance(DEFAULT_HEAD, DEFAULT_GROIN)
 end
 
-
-
-
 function Players.groupSize(players)
     local list, sum = asList(players), 0
     for _, player in ipairs(list) do sum = sum + Players.size(player) end
     return #list > 0 and sum / #list or 1
 end
 
-
-
-
 local function changeParts(list, key, change)
     local FH = MGE.FileHandler
     for _, player in ipairs(list) do
         local section = playerSection(player)
         eachPart(section, key, true, function(part, value)
-            setProp(part, key, FH.formatNumber(change(value)))
+            local new = change(value)
+            if new then setProp(part, key, FH.formatNumber(new)) end
         end)
         FH.setPlayerLines(MGE.ModData.parsed, player, sectionLines(section))
     end
@@ -653,20 +487,11 @@ local function changeParts(list, key, change)
     MGE.apply()
 end
 
-
-
-
-
-
 function Players.multiplyParts(players, key, factor)
     local list = asList(players)
-    if #list == 0 or factor < 0 or math.abs(factor - 1) < 1e-9 then return end
-    changeParts(list, key, function(value) return value * factor end)
+    if #list == 0 or (factor < 0 and key ~= "friction") or math.abs(factor - 1) < 1e-9 then return end
+    changeParts(list, key, function(value) return value and value * factor end)
 end
-
-
-
-
 
 function Players.setParts(players, key, value)
     local list = asList(players)
@@ -674,29 +499,22 @@ function Players.setParts(players, key, value)
     changeParts(list, key, function() return value end)
 end
 
-
-
-
-
 function Players.bounds(player)
     local lo, hi = { math.huge, math.huge, math.huge }, { -math.huge, -math.huge, -math.huge }
-    for _, id in pairs(BODYPARTS) do
-        local b = get_body_info(player, id)
+    local Shape = MGE.Shape
+    for _, part in ipairs(Players.parts(player, "body")) do
+        local b = get_body_info(player, part.id)
         local s = b.sides
-        local half = b.shape == 0 and s.x or (b.shape == 2 and s.y / 2 + s.x) or math.max(s.x, s.y, s.z) / 2
+        local axes = Mat3.transpose(bodyRot(b))
+        local name = Shape.nameOf(b.shape)
         local p = { b.pos.x, b.pos.y, b.pos.z }
         for k = 1, 3 do
+            local half = Shape.halfAlong(s.x, s.y, s.z, name, axes, Mat3.IDENTITY[k])
             lo[k], hi[k] = math.min(lo[k], p[k] - half), math.max(hi[k], p[k] + half)
         end
     end
     return { min = lo, max = hi }
 end
-
-
-
-
-
-
 
 function Players.scaleBy(players, factor, pivot)
     local list = asList(players)
@@ -717,20 +535,15 @@ function Players.scaleBy(players, factor, pivot)
     end)
 end
 
-
-
 Players.MAX = 4
 local NUMPLAYERS = "numplayers"
 local DUPLICATE_GAP = 0.3
-
 
 local function haveRoom(n)
     if Players.count() + n <= Players.MAX then return true end
     MGE.say("a mod can have at most " .. Players.MAX .. " players")
     return false
 end
-
-
 
 local function groupBounds(list)
     local lo, hi = { math.huge, math.huge, math.huge }, { -math.huge, -math.huge, -math.huge }
@@ -740,15 +553,6 @@ local function groupBounds(list)
     end
     return { min = lo, max = hi }
 end
-
-
-
-
-
-
-
-
-
 
 local function addPlayers(sources, shift, spawnPoint, done)
     if #sources == 0 or not haveRoom(#sources) then return end
@@ -771,7 +575,6 @@ local function addPlayers(sources, shift, spawnPoint, done)
                 local own = FH.getPlayerLines(ModData.parsed, src)
                 if own then FH.setPlayerLines(ModData.parsed, id, own) else FH.renumberPlayers(ModData.parsed, { [id] = false }) end
             else
-
                 FH.renumberPlayers(ModData.parsed, { [id] = false })
                 local p = spawnPoint or Players.head(0)
                 fresh[id] = p
@@ -790,8 +593,6 @@ local function addPlayers(sources, shift, spawnPoint, done)
                 targets[id] = { c[1] + d[1], c[2] + d[2], c[3] + d[3] }
             end
             if done then done(ids) end
-
-
             local now, offset = Players.groupCenter(ids), { 0, 0, 0 }
             for _, id in ipairs(ids) do
                 for k = 1, 3 do offset[k] = offset[k] + targets[id][k] / #ids end
@@ -803,15 +604,9 @@ local function addPlayers(sources, shift, spawnPoint, done)
     end)
 end
 
-
-
-
 function Players.addNew(point, done)
     addPlayers({ false }, { 0, 0, 0 }, point, done)
 end
-
-
-
 
 function Players.duplicate(players, done)
     local list = asList(players)
@@ -819,11 +614,6 @@ function Players.duplicate(players, done)
     local b = groupBounds(list)
     addPlayers(list, { b.max[1] - b.min[1] + DUPLICATE_GAP, 0, 0 }, nil, done)
 end
-
-
-
-
-
 
 function Players.remove(players, done)
     local removed = {}
@@ -853,20 +643,12 @@ function Players.remove(players, done)
                 kept = kept + 1
             end
         end
-
         MGE.FileHandler.renumberPlayers(MGE.ModData.parsed, map)
         set_gamerule(NUMPLAYERS, tostring(kept))
         if done then done(map) end
         commit(newPos, newRot, kept)
     end)
 end
-
-
-
-
-
-
-
 
 function Players.target(players)
     if pending then return nil end
@@ -876,7 +658,6 @@ function Players.target(players)
     end
     if #list == 0 then return nil end
     local snaps, pivot = nil, Players.groupCenter(list)
-
     local t = { players = list, scalable = true, uniformScaleOnly = true }
     function t.pivot() return pivot end
     function t.frame() return Mat3.IDENTITY end
@@ -884,8 +665,6 @@ function Players.target(players)
         snaps = {}
         for _, player in ipairs(list) do snaps[player] = Players.snapshot(player) end
     end
-
-
     local function placeAll(fn, turn)
         if not snaps then return end
         for player, snap in pairs(snaps) do placeFrom(player, snap, fn, turn) end
@@ -899,10 +678,6 @@ function Players.target(players)
             return { pivot[1] + r[1], pivot[2] + r[2], pivot[3] + r[3] }
         end, m)
     end
-
-
-
-
     function t.previewScale(factors)
         Players.scalePreview = { players = list, pivot = pivot, factor = factors[1] }
     end

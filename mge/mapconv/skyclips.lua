@@ -1,47 +1,9 @@
-
-
-
-
 local MapConv = MGE.MapConv
 local boundsOf = MapConv.boundsOf
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 
 local SKY_CLIP = { width = 256, gap = 256, cover = 0.5, clearance = 72, floating = 0.5, open = 0.5, samples = 6,
     ceilingCount = 8, ceilingWidth = 128, ceilingBelow = 0.85, ceilingSky = 0.5, ceilingRoofed = 0.5,
     ceilingTall = 1 }
-
-
-
-
-
 
 local function drop(pieces, skies)
     if #skies == 0 then return pieces, 0 end
@@ -59,7 +21,6 @@ local function drop(pieces, skies)
     local lids = {}
 
     local grid = MapConv.solidsGrid(pieces)
-
 
     local shared = {}
     for _, c in ipairs(clips) do
@@ -91,8 +52,6 @@ local function drop(pieces, skies)
         for _, c in ipairs(clips) do
             local min, max = c.min, c.max
             if c.across >= SKY_CLIP.ceilingWidth and max[3] - min[3] < SKY_CLIP.ceilingTall * c.long and isCeiling[math.floor(max[3] + 0.5)] then
-
-
                 local under, roofed = 0, 0
                 for i = 0, n - 1 do
                     for j = 0, n - 1 do
@@ -120,7 +79,6 @@ local function drop(pieces, skies)
         end
     end
     if #candidates == 0 and not next(lids) then return pieces, 0 end
-
 
     local function close(min, max)
         local covered = 0
@@ -169,7 +127,6 @@ local function drop(pieces, skies)
     end
     return kept, count
 end
-
 
 MapConv.SkyClips = { drop = drop }
 return MapConv.SkyClips

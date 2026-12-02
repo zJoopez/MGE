@@ -1,23 +1,3 @@
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 local FilePicker = {}
 MGE.FilePicker = FilePicker
 
@@ -32,17 +12,11 @@ local BUTTON_H = px(40)
 local DOUBLE_CLICK_TIME = 0.35
 local FOLDER_ICON = "../textures/menu/general/folder.tga"
 
-
-
 local function split(path)
     local parts = {}
     for part in tostring(path or ""):gmatch("[^/\\]+") do table.insert(parts, part) end
     return parts
 end
-
-
-
-
 
 local function listFolder(dir, extension)
     local folders, files = {}, {}
@@ -53,9 +27,9 @@ local function listFolder(dir, extension)
     for ext in extension:lower():gmatch("%S+") do table.insert(suffixes, "%." .. ext .. "$") end
     for _, fileName in ipairs(get_files(dir, "") or {}) do
         local name = tostring(fileName):gsub("^.*[/\\]", "")
-        local listed = false
+        local lower, listed = name:lower(), false
         for _, suffix in ipairs(suffixes) do
-            if name:lower():find(suffix) then listed = true end
+            if lower:find(suffix) then listed = true break end
         end
         if listed and not name:find("^%.") then table.insert(files, name) end
     end
@@ -64,15 +38,12 @@ local function listFolder(dir, extension)
     return folders, files
 end
 
-
-
 function FilePicker.open(options)
     if MGE.pickerOverlay or MGE.saveOverlay then return end
     local roots = options.roots or { { root = options.root, label = options.rootLabel or options.root } }
     local rootIndex = 1
     local function root() return roots[rootIndex].root end
     local selectedPath = options.selected
-
     local startParts = split(selectedPath)
     table.remove(startParts)
     local folder = table.concat(startParts, "/")
@@ -99,8 +70,6 @@ function FilePicker.open(options)
         rounded = 5,
         interactive = true,
     })
-
-
     box:addCustomDisplay(function()
         UIScrollbarIgnore = not (MOUSE_X >= box.pos.x and MOUSE_X <= box.pos.x + box.size.w and
             MOUSE_Y >= box.pos.y and MOUSE_Y <= box.pos.y + box.size.h)
@@ -110,7 +79,6 @@ function FilePicker.open(options)
     local innerW = w - PADDING * 2
     local listY = TITLE_H + barH
     local listH = h - listY - BUTTON_H - PADDING * 2
-
 
     local toReload = box:addChild({
         pos = { 0, 0 },
@@ -150,7 +118,6 @@ function FilePicker.open(options)
     end
 
     local rebuild
-
     local lastClick = nil
 
     local function openFolder(path)
@@ -160,7 +127,6 @@ function FilePicker.open(options)
     end
 
     rebuild = function()
-
         folderBar:kill(true)
         local backW = folder ~= "" and barH * 2 or 0
         if folder ~= "" then
@@ -190,7 +156,8 @@ function FilePicker.open(options)
 
         local dir = folder == "" and root() or root() .. "/" .. folder
         local prefix = folder == "" and "" or folder .. "/"
-        local folders, files = listFolder(dir, options.extension)
+        local folders, files
+        if options.list then folders, files = options.list(dir) else folders, files = listFolder(dir, options.extension) end
         local items = {}
         for _, name in ipairs(folders) do table.insert(items, { label = name, folder = prefix .. name }) end
         for _, name in ipairs(files) do
@@ -198,13 +165,10 @@ function FilePicker.open(options)
             table.insert(items, { label = shown, path = prefix .. shown })
         end
 
-
         rowsHolder:kill(true)
-
         local selectedRow = nil
         ScrollList.create(rowsHolder, { x = 0, y = 0, w = innerW, h = listH }, items, function(row, item, index)
             if item.folder then
-
                 local iconSize = row.size.h - 8
                 MGE.Widgets.trackImage(row:addChild({
                     pos = { 5, (row.size.h - iconSize) / 2 },
@@ -243,7 +207,6 @@ function FilePicker.open(options)
         { label = TB_MENU_LOCALIZED.BUTTONCANCEL, onClick = close },
         { label = options.confirmLabel or "OK", onClick = confirm },
     }) do
-
         MGE.Widgets.button(footer, { x = PADDING + (i - 1) * (buttonW + PADDING), y = PADDING, w = buttonW,
             h = BUTTON_H }, info.label, info.onClick)
     end

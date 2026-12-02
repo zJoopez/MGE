@@ -1,11 +1,3 @@
-
-
-
-
-
-
-
-
 if MGE.mapOverlay and not MGE.mapOverlay.destroyed then return end
 
 local Widgets = MGE.Widgets
@@ -17,37 +9,14 @@ local DEFAULTS = MapConv.DEFAULTS
 local MAPS_DIR = MGE.scriptPath .. "assets/maps"
 local RUN_HOOK = MGE.hookname .. "_mapconv"
 
-
-
-
-
-
-
-
-
-
 MapConv.overlayState = MapConv.overlayState or
     { texts = {}, clips = DEFAULTS.clips, terrain = DEFAULTS.terrain, placements = {} }
 local state = MapConv.overlayState
 state.placements = state.placements or {}
 
-
-
-
-
-
-
-
 local function freeIds()
-    return #ModData.freeIds.static + #ModData.freeIds.nonStatic
+    return ModData.freeCount()
 end
-
-
-
-
-
-
-
 
 local FIELDS = {
     { label = "Scale", keys = { "scale" }, hints = { tostring(DEFAULTS.scale) },
@@ -57,7 +26,7 @@ local FIELDS = {
             " object ids free in this mod.\n0: every box to the atmo, the object ids stay free." },
     { label = "Atmo", keys = { "atmo" }, hints = { "0" }, whole = true,
         info = "Boxes after the Budget's added to the atmo (drawn\nonly, no collisions, the Atmo list), " ..
-            "the\nsmaller ones. Up to " .. MGE.AtmoLayer.room() .. ". Empty: none." },
+            "the\nsmaller ones. Empty: none." },
     { label = "Min size", keys = { "minSize" }, hints = { tostring(DEFAULTS.minSize) },
         info = "Brushes smaller than this on every side are\nleft out (trims, details). Map units." },
     { label = "Terrain tol.", keys = { "terrainTolerance" }, hints = { tostring(DEFAULTS.terrainTolerance) },
@@ -81,13 +50,10 @@ local panelH = TITLE_H + ROWS * (ROW_H + ROW_GAP) + Widgets.INFO_HEIGHT * 2 + 8 
 local overlay = TBMenu:spawnWindowOverlay(true)
 MGE.mapOverlay = overlay
 
-
 local inputs = {}
 
 local defaultKillAction = overlay.killAction
 overlay.killAction = function()
-
-
     for key, input in pairs(inputs) do
         if input.textfieldstr then state.texts[key] = input.textfieldstr[1] or "" end
     end
@@ -112,12 +78,6 @@ local title = panel:addChild({
 })
 title:addAdaptedText(true, "Convert Map", nil, nil, Widgets.FONT, nil, Widgets.TITLE_SCALE)
 
-
-
-
-
-
-
 local function addRow(y, label, help)
     local row = panel:addChild({
         pos = { PAD, y },
@@ -138,7 +98,6 @@ local function addRow(y, label, help)
 end
 
 local y = TITLE_H
-
 
 local mapRow = addRow(y, "Map", "A .vmf (Hammer map) or a compiled Source .bsp\n(CS:S, CS:GO, TF2...) from " .. MAPS_DIR ..
     ".\nNot CS 1.6 or CS2 maps.")
@@ -169,20 +128,13 @@ for _, field in ipairs(FIELDS) do
             pos = { (i - 1) * (w + gap), 0 },
             size = { w, ROW_H },
         })
-
         local input = Rows.createInput(holder, function() convert() end, field.hints[i], { mode = "form", whole = field.whole })
         Widgets.closeOnEscape(input)
-        local text = state.texts[key] or ""
-        input.textfieldstr[1] = text
-        input.textfieldindex = #text
+        Rows.setText(input, state.texts[key] or "")
         inputs[key] = input
     end
     y = y + ROW_H + ROW_GAP
 end
-
-
-
-
 
 local function addToggle(label, key, help)
     local content = addRow(y, label, help)
@@ -212,9 +164,6 @@ local info = panel:addChild({
 local function setInfo(text) Widgets.infoText(info, text) end
 setInfo("Map units: Source uses inches. Empty fields use the hints.")
 
-
-
-
 local function typed(key)
     local text = inputs[key] and not inputs[key].destroyed and inputs[key].textfieldstr[1] or ""
     if text:match("^%s*$") then return nil, true end
@@ -222,12 +171,8 @@ local function typed(key)
     return value, value ~= nil
 end
 
-
-
-
 local function readOptions()
     local options = { clips = state.clips, terrain = state.terrain }
-
     if state.simplify ~= nil then options.simplify = state.simplify end
     if state.dropCovered ~= nil then options.dropCovered = state.dropCovered end
     for _, field in ipairs(FIELDS) do
@@ -244,40 +189,26 @@ local function readOptions()
     if simplifyTolerance and simplifyTolerance < 0 then return nil, "Simplify tol. can't be below 0" end
     options.simplifyTolerance = simplifyTolerance
     if scale and scale <= 0 then return nil, "Scale must be above 0" end
-    local free, room = freeIds(), MGE.AtmoLayer.room()
-
+    local free = freeIds()
     budget = math.floor(budget or free)
     if budget < 0 or budget > free then return nil, "Budget must be 0-" .. free .. " (free object ids)" end
     local atmoCount = math.floor(typed("atmo") or 0)
-    if atmoCount < 0 or atmoCount > room then return nil, "Atmo must be 0-" .. room .. " (" .. MGE.AtmoLayer.maxAtmo .. " at most)" end
+    if atmoCount < 0 then return nil, "Atmo can't be below 0" end
     if budget + atmoCount < 1 then return nil, "Budget and Atmo are both 0" end
     options.scale, options.budget, options.minSize = scale, budget + atmoCount, minSize
     options.objectBudget = budget
-
     return options
 end
-
-
-
-
 
 local function fieldText(value, decimals)
     return MGE.EditorRows.formatNumberText(value, decimals)
 end
-
-
-
-
-
-
 
 local function loadPieces(options)
     local opts = MapConv.withDefaults(options)
     local key = table.concat({ state.path, tostring(opts.terrain), opts.terrainTolerance, tostring(opts.clips),
         opts.slabThickness, opts.slabError }, "|")
     if state.cache and state.cache.key == key then return state.cache end
-
-
     local mapPath = MAPS_DIR .. "/" .. state.path
     local file = io.open(mapPath, "rb")
     if not file then return nil, "Can't read " .. state.path end
@@ -289,14 +220,9 @@ local function loadPieces(options)
     return state.cache
 end
 
-
 local function reopen()
     if MGE and not MGE.mapOverlay then dofile(MGE.scriptPath .. "ui/map_overlay.lua") end
 end
-
-
-
-
 
 local function place(options)
     local cache, err = loadPieces(options)
@@ -318,12 +244,9 @@ local function place(options)
             max = { anchor[1] + 500, anchor[2] + 500, anchor[3] + 600 },
         }
     end
-
-
     local function keep(p)
         state.placements[path] = { region = p.region, anchor = p.anchor, yaw = p.yaw, lift = p.lift }
         state.texts.scale = fieldText(p.scale, 4)
-
         state.simplify = p.simplify
         state.dropCovered = p.dropCovered
     end
@@ -338,17 +261,13 @@ local function place(options)
         lift = lift or 0,
         onConvert = function(p)
             keep(p)
-            local convertOptions = {}
-            for k, v in pairs(opts) do convertOptions[k] = v end
+            local convertOptions = ModData.copy(opts)
             convertOptions.region, convertOptions.anchor, convertOptions.yaw, convertOptions.scale = p.region, p.anchor, p.yaw, p.scale
             local result = MapConv.convert(cache.map, convertOptions, cache.pieces, cache.report)
             if #result.objects == 0 then return nil, "No boxes in the region" end
-
             return function()
-
-
                 MGE.Assets.addObjects(result.objects, false, false, nil, opts.objectBudget or true)
-                for _, line in ipairs(MapConv.reportLines(result.report)) do MGE.say("" .. line) end
+                MGE.say(MapConv.summary(result.report))
             end
         end,
         onSettings = function(p)
@@ -359,11 +278,6 @@ local function place(options)
 end
 
 local pending
-
-
-
-
-
 
 local function defer(label, action)
     if pending then return end

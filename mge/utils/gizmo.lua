@@ -1,24 +1,3 @@
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 local GizmoMath = MGE.GizmoMath
 local WorldSelect = MGE.WorldSelect
 local ModData = MGE.ModData
@@ -26,26 +5,14 @@ local Mat3 = MGE.Mat3
 local HOOK_SET = MGE.hookname .. "_gizmo"
 local add, sub, scale, length = GizmoMath.add, GizmoMath.sub, GizmoMath.scale, GizmoMath.length
 
-
-
-
 local Gizmo = {
-
     mode = "move",
-
-
     modeListeners = {},
     size = 0.10,
-
-
     targetOverride = nil,
-
-
-
     previewTarget = nil,
 }
 MGE.Gizmo = Gizmo
-
 
 local MODES = { move = true, rotate = true, scale = true }
 
@@ -55,73 +22,12 @@ local OUTLINE = { 0, 0, 0, 0.55 }
 local LINE_WIDTH, ACTIVE_LINE_WIDTH, OUTLINE_EXTRA = 3, 5, 3
 local MIN_MARKER = 4
 
-
 local projection = nil
-
 local mouse = nil
-
 local hovered = nil
-
-
-
-
-
-
-
-
-
-
-
-
 local drag = nil
 
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-local targetCache = {}
-
-
-
-local function selectionKey(objects)
-    local History = MGE.History
-    return tostring(History.states[History.index]) .. "|" .. tostring(MGE.ModData.parsed) .. "|" .. #objects ..
-        "|" .. tostring(objects[1]) .. "|" .. tostring(objects[#objects])
-end
-
-
-
-
-
-local function cachedFor(objects, name, compute)
-    local key = selectionKey(objects)
-    if targetCache.key ~= key then targetCache = { key = key } end
-    if targetCache[name] == nil then targetCache[name] = compute() end
-    return targetCache[name]
-end
+local cachedTarget, cachedKey = nil, nil
 
 local function objectTarget(objects)
     local T, AtmoLayer = MGE.Transforms, MGE.AtmoLayer
@@ -129,13 +35,21 @@ local function objectTarget(objects)
     for _, obj in ipairs(objects) do
         if obj.kind == "atmo" then hasAtmo = true break end
     end
-
+    local cache = {}
     local function pivot()
-        local p = cachedFor(objects, "pivot", function() return { T.getSelectionPivot(objects) } end)
+        local p = cache.pivot
+        if not p then
+            p = { T.getSelectionPivot(objects) }
+            cache.pivot = p
+        end
         return { p[1], p[2], p[3] }
     end
     local function frame()
-        local f = cachedFor(objects, "frame", function() return T.groupFrame(objects) end)
+        local f = cache.frame
+        if not f then
+            f = T.groupFrame(objects)
+            cache.frame = f
+        end
         return { { f[1][1], f[1][2], f[1][3] }, { f[2][1], f[2][2], f[2][3] }, { f[3][1], f[3][2], f[3][3] } }
     end
     return {
@@ -160,11 +74,19 @@ local function objectTarget(objects)
             AtmoLayer.live = nil
             T.restoreLive(objects, baseSides)
         end,
+        snapBoxes = function() return T.snapBoxes(objects, hasAtmo) end,
+        previewMoves = function(offsets)
+            T.previewMoves(objects, offsets)
+            if hasAtmo then AtmoLayer.live = { moves = offsets } end
+        end,
+        moveEach = function(offsets)
+            AtmoLayer.live = nil
+            T.moveEach(objects, offsets)
+        end,
         moveBy = function(offset)
             AtmoLayer.live = nil
             T.moveBy(objects, offset)
         end,
-
         rotateByMatrix = function(rotation)
             AtmoLayer.live = nil
             T.rotateByMatrix(objects, rotation, pivot())
@@ -176,21 +98,15 @@ local function objectTarget(objects)
     }
 end
 
-
-
-
 local function gizmoTarget()
     local Main = MGE.Main
     if not MODES[Gizmo.mode] or not Main or not Main.window then return nil end
-
     if not Main.window.displayed and not Gizmo.targetOverride then return nil end
-
     if MGE.overlayOpen and MGE.overlayOpen() then return nil end
-
     if Gizmo.targetOverride then return Gizmo.targetOverride(Gizmo.mode) end
     if Main.listTab == "misc" then return nil end
-    if Main.listTab == "joints" then
-
+    if Main.partsShown() then return MGE.PartTarget and MGE.PartTarget.get() end
+    if Main.jointsShown() then
         if Gizmo.mode ~= "move" then return nil end
         return MGE.Joints.target(Main.selectedJointList())
     end
@@ -203,17 +119,34 @@ local function gizmoTarget()
         local t = Gizmo.previewTarget(Gizmo.mode)
         if t ~= nil then return t or nil end
     end
-
-    local objects = {}
-    for _, obj in ipairs(ModData.getEditSelection()) do
-        if obj.kind == "atmo" and obj.props.pos or obj.kind ~= "atmo" and get_obj_pos(obj.id - 1) ~= nil then
-            table.insert(objects, obj)
+    local atmo = Main.listTab == "atmo"
+    local source = atmo and (ModData.parsed.atmo or {}) or ModData.parsed.env_obj
+    local function eligible(obj)
+        if not obj.selected then return false end
+        if atmo then return obj.props.pos ~= nil end
+        return get_obj_pos(obj.id - 1) ~= nil
+    end
+    local count, hash, first, last = 0, 0, nil, nil
+    for i, obj in ipairs(source) do
+        if obj.selected and (not atmo or obj.props.pos ~= nil) then
+            count = count + 1
+            hash = (hash * 31 + i) % 2147483629
+            first = first or obj
+            last = obj
         end
     end
-    return #objects > 0 and objectTarget(objects) or nil
+    if count == 0 then return nil end
+    local History = MGE.History
+    local key = tostring(History.states[History.index]) .. "|" .. tostring(ModData.parsed) .. "|" .. tostring(source) ..
+        "|" .. count .. "|" .. hash .. "|" .. tostring(first) .. "|" .. tostring(last)
+    if key == cachedKey then return cachedTarget end
+    local objects = {}
+    for _, obj in ipairs(source) do
+        if eligible(obj) then objects[#objects + 1] = obj end
+    end
+    cachedTarget, cachedKey = objects[1] and objectTarget(objects) or nil, key
+    return cachedTarget
 end
-
-
 
 local function modeOf(handle)
     if handle.kind == "ring" then return "rotate" end
@@ -221,26 +154,11 @@ local function modeOf(handle)
     return "move"
 end
 
-
-
-
-
-
 local function scaleBase(target, size)
-    local frame = target.frame()
-    local axes = {
-        { frame[1][1], frame[2][1], frame[3][1] },
-        { frame[1][2], frame[2][2], frame[3][2] },
-        { frame[1][3], frame[2][3], frame[3][3] },
-    }
+    local axes = Mat3.transpose(target.frame())
     local corner = GizmoMath.SHAPE.uniformOffset * size
     return { axes = axes, tips = { size, size, size }, corner = { corner, corner, corner }, size = size }
 end
-
-
-
-
-
 
 local function layout(target, mode)
     if not projection then return nil end
@@ -253,7 +171,6 @@ local function layout(target, mode)
     local size = dist * Gizmo.size
     local handles
     if mode == "rotate" then
-
         local frame = target.frame()
         if drag and drag.rotation then frame = Mat3.mul(drag.rotation, frame) end
         handles = GizmoMath.ringHandles(center, frame, GizmoMath.SHAPE.ringRadius * size)
@@ -263,7 +180,6 @@ local function layout(target, mode)
             end
         end
     elseif mode == "scale" then
-
         local base = (drag and drag.base) or scaleBase(target, size)
         local travel = (drag and drag.travel) or 0
         local kind, index = drag and drag.handle.kind, drag and drag.handle.index
@@ -272,7 +188,6 @@ local function layout(target, mode)
             tips[k] = base.tips[k]
             if kind == "scale" and index == k then tips[k] = math.max(tips[k] + travel, 0.05 * base.size) end
             toCorner[k] = base.corner[k]
-
             if kind == "uniform" then toCorner[k] = math.max(toCorner[k] + travel / math.sqrt(3), 0.05 * base.size) end
         end
         handles = GizmoMath.scaleHandles(center, base.axes, tips, toCorner, viewDir)
@@ -287,11 +202,6 @@ local function layout(target, mode)
     end
     return center, handles, size, viewDir
 end
-Gizmo.layout = function(objects) return layout(objectTarget(objects), Gizmo.mode) end
-
-
-
-
 
 local function pickHandle(handles, size, x, y)
     local o, d = WorldSelect.rayFrom(projection, x, y)
@@ -320,20 +230,9 @@ local function pickHandle(handles, size, x, y)
     return best, best and bestT
 end
 
-
-
-
-
-
-
-
-
-
-
 local shapes = nil
 
 local function screen(point) return WorldSelect.project(projection, point) end
-
 
 local function pixelRadius(point, radius)
     local x, y = screen(point)
@@ -341,7 +240,6 @@ local function pixelRadius(point, radius)
     if not x or not x2 then return MIN_MARKER end
     return math.max(math.sqrt((x2 - x) ^ 2 + (y2 - y) ^ 2), MIN_MARKER)
 end
-
 
 local function addLine(shape, a, b)
     local ax, ay = screen(a)
@@ -351,11 +249,6 @@ local function addLine(shape, a, b)
     table.insert(shape.disks, { ax, ay, shape.width / 2 })
     table.insert(shape.disks, { bx, by, shape.width / 2 })
 end
-
-
-
-
-
 
 local function buildShape(h, size, active)
     local S = GizmoMath.SHAPE
@@ -374,7 +267,6 @@ local function buildShape(h, size, active)
         end
         local c1, c2, c3, c4 = corner(-1, -1), corner(1, -1), corner(1, 1), corner(-1, 1)
         addLine(shape, c1, c2); addLine(shape, c2, c3); addLine(shape, c3, c4); addLine(shape, c4, c1)
-
         shape.fill = {}
         for k = 1, 7 do
             local t = k / 8
@@ -395,8 +287,6 @@ local function buildShape(h, size, active)
     return shape
 end
 
-
-
 local function drawShape(shape, outline)
     local extra = outline and OUTLINE_EXTRA or 0
     local c = outline and OUTLINE or shape.color
@@ -414,12 +304,9 @@ local function drawShape(shape, outline)
     end
 end
 
-
 local function updateDrag(x, y)
     local o, d = WorldSelect.rayFrom(projection, x, y)
     if not d then return end
-
-
     local step, turn = nil, nil
     if get_keyboard_ctrl() ~= 0 then
         local Config = MGE.Config
@@ -443,27 +330,30 @@ local function updateDrag(x, y)
     else
         local offset = GizmoMath.dragOffset(drag.handle, drag.center, drag.grab, o, d, step)
         if not offset then return end
+        drag.offsets = nil
+        if get_keyboard_shift() ~= 0 and get_keyboard_ctrl() == 0 and drag.target.snapBoxes then
+            drag.snap = drag.snap or { drag.target.snapBoxes() }
+            local movers, obstacles = drag.snap[1], drag.snap[2]
+            local dirs = GizmoMath.dragDirs(drag.handle)
+            if MGE.Config.snapEach and movers[1] and movers[1].obj then
+                drag.offsets = {}
+                local near = GizmoMath.inTheWay(movers, obstacles, offset, dirs)
+                local budget = { left = GizmoMath.EXACT_BUDGET }
+                for _, m in ipairs(movers) do
+                    drag.offsets[m.obj] = GizmoMath.pushOut({ m }, near, offset, dirs, budget)
+                end
+            else
+                offset = GizmoMath.pushOut(movers, obstacles, offset, dirs)
+            end
+        end
         drag.offset = offset
-        drag.target.previewMove(offset)
+        if drag.offsets then drag.target.previewMoves(drag.offsets) else drag.target.previewMove(offset) end
     end
 end
-
 
 function Gizmo.isDragging()
     return drag ~= nil
 end
-
-
-function Gizmo.draggedHandle()
-    return drag and drag.handle
-end
-
-
-function Gizmo.draggedGrab()
-    return drag and drag.grab
-end
-
-
 
 function Gizmo.press(x, y)
     if drag or not projection then return false end
@@ -500,8 +390,6 @@ function Gizmo.press(x, y)
     return true
 end
 
-
-
 function Gizmo.release(x, y)
     if not drag then return false end
     if projection then updateDrag(x, y) end
@@ -517,12 +405,13 @@ function Gizmo.release(x, y)
         end
         if turned then target.rotateByMatrix(done.rotation) else target.restoreLive() end
     elseif done.scale then
-
         target.restoreLive(done.baseSides)
         local f = done.scale
         if math.abs(f[1] - 1) > 1e-9 or math.abs(f[2] - 1) > 1e-9 or math.abs(f[3] - 1) > 1e-9 then
             target.scaleBy(f)
         end
+    elseif done.offsets then
+        target.moveEach(done.offsets)
     elseif length(done.offset) > 1e-9 then
         target.moveBy(done.offset)
     else
@@ -531,17 +420,12 @@ function Gizmo.release(x, y)
     return true
 end
 
-
-
 function Gizmo.cancel()
     if not drag then return end
     local target, baseSides = drag.target, drag.baseSides
     drag = nil
     target.restoreLive(baseSides)
 end
-
-
-
 
 function Gizmo.setMode(mode)
     if mode ~= "none" and not MODES[mode] then return end
@@ -551,8 +435,6 @@ function Gizmo.setMode(mode)
     for _, listener in ipairs(Gizmo.modeListeners) do listener() end
 end
 
-
-
 function Gizmo.toggle(mode)
     Gizmo.setMode(Gizmo.mode == mode and "none" or mode)
 end
@@ -560,6 +442,17 @@ end
 add_hook("mouse_move", HOOK_SET, function(x, y)
     mouse = { x = x, y = y }
 end)
+
+local function calibratedAt(p, point)
+    local sx, sy, sz = get_screen_pos(point[1], point[2], point[3])
+    if not sx or sz ~= 0 then return p end
+    local mx, my = WorldSelect.project(p, point)
+    if not mx then return p end
+    local c = {}
+    for k, v in pairs(p) do c[k] = v end
+    c.cx, c.cy = p.cx + sx - mx, p.cy + sy - my
+    return c
+end
 
 add_hook("draw3d", HOOK_SET, function()
     local ok, err = pcall(function()
@@ -569,8 +462,12 @@ add_hook("draw3d", HOOK_SET, function()
             hovered = nil
             return
         end
-        if drag and mouse then updateDrag(mouse.x, mouse.y) end
         local target = drag and drag.target or gizmoTarget()
+        if target then
+            local pivot = target.pivot()
+            projection = calibratedAt(projection, (drag and drag.offset) and add(pivot, drag.offset) or pivot)
+        end
+        if drag and mouse then updateDrag(mouse.x, mouse.y) end
         if not target then
             hovered = nil
             return
@@ -604,7 +501,6 @@ add_hook("draw3d", HOOK_SET, function()
     end
 end)
 
-
 add_hook("draw2d", HOOK_SET, function()
     if not shapes then return end
     if MGE.overlayOpen and MGE.overlayOpen() then return end
@@ -617,7 +513,6 @@ add_hook("draw2d", HOOK_SET, function()
         MGE.say("gizmo draw error: " .. tostring(err))
     end
 end)
-
 
 table.insert(MGE.onQuit, function()
     Gizmo.cancel()

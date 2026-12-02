@@ -1,39 +1,10 @@
-
-
-
-
-
-
-
-
-
-
-
-
-
 local Config = {}
 MGE.Config = Config
 
-
-
-
-
 Config.wheelStep = 0.5
-
 Config.wheelFineStep = 0.05
-
 Config.rotateStep = 15
-
-
-
-
-
-
-
-
-
-
-
+Config.snapEach = true
 
 Config.ENTRIES = {
     { key = "uiScale", kind = "number", min = 0.5, max = 3,
@@ -41,23 +12,47 @@ Config.ENTRIES = {
         set = function(v) if MGE_UI_SCALE == nil then MGE_UI_SCALE = v end end },
     { key = "cameraFollow", kind = "boolean",
         get = function() return MGE.Camera.followMoves end, set = function(v) MGE.Camera.followMoves = v end },
+    { key = "inPlace", kind = "boolean",
+        get = function() return MGE.Transforms.inPlace end, set = function(v) MGE.Transforms.inPlace = v end },
     { key = "rotateStep", kind = "number", min = 1e-6, max = 180,
-        get = function() return Config.rotateStep end, set = function(v) Config.rotateStep = v  end },
-    { key = "maxAtmo", kind = "number", min = 0, max = 100000, whole = true,
-        get = function() return MGE.AtmoLayer.maxAtmo end, set = function(v) MGE.AtmoLayer.maxAtmo = v end },
+        get = function() return Config.rotateStep end, set = function(v) Config.rotateStep = v   end },
+    { key = "maxDraws", kind = "number", min = 1, max = 100000, whole = true,
+        get = function() return MGE.AtmoLayer.maxDraws end, set = function(v) MGE.AtmoLayer.maxDraws = v end },
+    { key = "atmoShade", kind = "boolean",
+        get = function() return MGE.AtmoLayer.shade end, set = function(v) MGE.AtmoLayer.shade = v end },
     { key = "wheelStep", kind = "number", min = 1e-6, max = 1000,
-        get = function() return Config.wheelStep end, set = function(v) Config.wheelStep = v  end },
+        get = function() return Config.wheelStep end, set = function(v) Config.wheelStep = v   end },
     { key = "wheelFineStep", kind = "number", min = 1e-6, max = 1000,
-        get = function() return Config.wheelFineStep end, set = function(v) Config.wheelFineStep = v  end },
+        get = function() return Config.wheelFineStep end, set = function(v) Config.wheelFineStep = v   end },
+    { key = "propFlight", kind = "number", min = 1, max = 3, whole = true,
+        get = function()
+            for i, level in ipairs(MGE.AtmoPlay.Dynamics.LEVELS) do
+                if level == MGE.Playable.flightLevel then return i end
+            end
+            return 2
+        end,
+        set = function(v) MGE.Playable.setFlightLevel(MGE.AtmoPlay.Dynamics.LEVELS[v]) end },
+    { key = "propGhosts", kind = "boolean",
+        get = function() return MGE.Playable.ghosts end, set = function(v) MGE.Playable.setGhosts(v) end },
+    { key = "propPauseFar", kind = "boolean",
+        get = function() return MGE.Playable.pauseFar end, set = function(v) MGE.Playable.setPauseFar(v) end },
+    { key = "snapEach", kind = "boolean",
+        get = function() return Config.snapEach end, set = function(v) Config.snapEach = v   end },
+    { key = "partsMirror", kind = "boolean",
+        get = function() return MGE.PartList and MGE.PartList.mirror end,
+        set = function(v) if MGE.PartList then MGE.PartList.mirror = v end end },
+    { key = "replayCache", kind = "number", min = 0, max = 100, whole = true,
+        get = function() return MGE.Playable.cacheBefore() end,
+        set = function(v)
+            if MGE.Playable.cacheBefore() == nil then MGE.Playable.giveCacheBack(v) end
+            Config.values.replayCache = MGE.Playable.cacheBefore()
+            if Config.values.replayCache == nil then Config.saveAfterApply = true end
+        end },
 }
 
-
 Config.values = {}
-
+Config.saveAfterApply = nil
 Config.palette = {}
-
-
-
 
 local function parseValue(entry, text)
     if entry.kind == "boolean" then
@@ -72,15 +67,11 @@ local function parseValue(entry, text)
     return n
 end
 
-
-
 function Config.colorText(c)
     local n = {}
     for i = 1, 4 do n[i] = math.floor(math.max(0, math.min(1, c[i] or 1)) * 255 + 0.5) end
     return table.concat(n, " ")
 end
-
-
 
 function Config.parseColor(text)
     local n = {}
@@ -90,9 +81,6 @@ function Config.parseColor(text)
     for i = 1, 4 do c[i] = math.max(0, math.min(255, n[i])) / 255 end
     return c
 end
-
-
-
 
 function Config.parse(text)
     local byKey = {}
@@ -111,9 +99,6 @@ function Config.parse(text)
     return values, palette
 end
 
-
-
-
 function Config.format(values, palette)
     local lines = {}
     for _, entry in ipairs(Config.ENTRIES) do
@@ -128,10 +113,7 @@ function Config.format(values, palette)
     return table.concat(lines, "\n") .. "\n"
 end
 
-
 function Config.path() return MGE.scriptPath .. "config.cfg" end
-
-
 
 local function readFile(path)
     local ok, file = pcall(io.open, path, "r")
@@ -140,8 +122,6 @@ local function readFile(path)
     file:close()
     return text
 end
-
-
 
 function Config.load()
     Config.values, Config.palette = Config.parse(readFile(Config.path()))
@@ -157,14 +137,16 @@ function Config.load()
     if Config.values.uiScale ~= nil and MGE_UI_SCALE == nil then MGE_UI_SCALE = Config.values.uiScale end
 end
 
-
 function Config.apply()
     for _, entry in ipairs(Config.ENTRIES) do
         local v = Config.values[entry.key]
         if v ~= nil then pcall(entry.set, v) end
     end
+    if Config.saveAfterApply then
+        Config.saveAfterApply = nil
+        Config.save()
+    end
 end
-
 
 function Config.save()
     for _, entry in ipairs(Config.ENTRIES) do

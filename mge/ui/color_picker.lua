@@ -1,16 +1,3 @@
-
-
-
-
-
-
-
-
-
-
-
-
-
 local ColorPicker = {}
 MGE.ColorPicker = ColorPicker
 
@@ -29,13 +16,7 @@ local SWATCH_H = px(24)
 local PALETTE_SIZE = 10
 local STRIPS = 48
 
-
-
 local function clamp01(v) return math.max(0, math.min(1, v)) end
-
-
-
-
 
 local function hsvToRgb(h, s, v)
     local i = math.floor(h * 6) % 6
@@ -49,7 +30,6 @@ local function hsvToRgb(h, s, v)
     end
     return v, p, q
 end
-
 
 local function rgbToHsv(r, g, b)
     local max, min = math.max(r, g, b), math.min(r, g, b)
@@ -65,11 +45,6 @@ local function rgbToHsv(r, g, b)
 end
 ColorPicker.hsvToRgb, ColorPicker.rgbToHsv = hsvToRgb, rgbToHsv
 
-
-
-
-
-
 local function drawChecker(x, y, w, h, cell)
     set_color(0.8, 0.8, 0.8, 1)
     draw_quad(x, y, w, h)
@@ -84,6 +59,18 @@ local function drawChecker(x, y, w, h, cell)
     end
 end
 
+local function drawStrips(x, y, w, h, vertical, color)
+    for i = 0, STRIPS - 1 do
+        color((i + 0.5) / STRIPS)
+        if vertical then
+            local y1, y2 = math.floor(y + h * i / STRIPS), math.floor(y + h * (i + 1) / STRIPS)
+            draw_quad(x, y1, w, y2 - y1)
+        else
+            local x1, x2 = math.floor(x + w * i / STRIPS), math.floor(x + w * (i + 1) / STRIPS)
+            draw_quad(x1, y, x2 - x1, h)
+        end
+    end
+end
 
 local function drawMarker(x, y, w, h)
     set_color(0, 0, 0, 0.9)
@@ -94,16 +81,10 @@ local function drawMarker(x, y, w, h)
     draw_quad(x, y, 1, h); draw_quad(x + w - 1, y, 1, h)
 end
 
-
-
-
 local function textColor(c)
     local light = (0.3 * c[1] + 0.59 * c[2] + 0.11 * c[3]) * c[4] + 0.7 * (1 - c[4])
     return light > 0.55 and { 0, 0, 0, 1 } or { 1, 1, 1, 1 }
 end
-
-
-
 
 local function addDrag(element, onPoint)
     local function at(x, y)
@@ -114,14 +95,7 @@ local function addDrag(element, onPoint)
     end)
 end
 
-
-
 local function colorKey(c) return MGE.Config.colorText(c) end
-
-
-
-
-
 
 function ColorPicker.addToPalette(list, color, max)
     local key = colorKey(color)
@@ -135,14 +109,12 @@ function ColorPicker.addToPalette(list, color, max)
     return "added"
 end
 
-
 function ColorPicker.open(options)
     if MGE.overlayOpen() then return end
     local old = {}
     for i = 1, 4 do old[i] = clamp01(options.color[i] or 1) end
     local h, s, v = rgbToHsv(old[1], old[2], old[3])
     local alpha = old[4]
-
 
     local function current()
         local r, g, b = hsvToRgb(h, s, v)
@@ -181,22 +153,12 @@ function ColorPicker.open(options)
     local title = box:addChild({ pos = { PAD, 0 }, size = { innerW, TITLE_H } })
     title:addAdaptedText(true, "Color", nil, nil, Widgets.FONT, nil, Widgets.TITLE_SCALE)
 
-
     local square = box:addChild({ pos = { PAD, TITLE_H }, size = { squareSize, squareSize }, interactive = true })
     square:addCustomDisplay(true, function()
         local x, y, sw, sh = square.pos.x, square.pos.y, square.size.w, square.size.h
         local hr, hg, hb = hsvToRgb(h, 1, 1)
-        for i = 0, STRIPS - 1 do
-            local t = (i + 0.5) / STRIPS
-            local x1, x2 = math.floor(x + sw * i / STRIPS), math.floor(x + sw * (i + 1) / STRIPS)
-            set_color(1 + (hr - 1) * t, 1 + (hg - 1) * t, 1 + (hb - 1) * t, 1)
-            draw_quad(x1, y, x2 - x1, sh)
-        end
-        for i = 0, STRIPS - 1 do
-            local y1, y2 = math.floor(y + sh * i / STRIPS), math.floor(y + sh * (i + 1) / STRIPS)
-            set_color(0, 0, 0, (i + 0.5) / STRIPS)
-            draw_quad(x, y1, sw, y2 - y1)
-        end
+        drawStrips(x, y, sw, sh, false, function(t) set_color(1 + (hr - 1) * t, 1 + (hg - 1) * t, 1 + (hb - 1) * t, 1) end)
+        drawStrips(x, y, sw, sh, true, function(t) set_color(0, 0, 0, t) end)
         local m = px(8)
         drawMarker(x + s * sw - m / 2, y + (1 - v) * sh - m / 2, m, m)
     end)
@@ -206,12 +168,10 @@ function ColorPicker.open(options)
         interactive = true })
     hueBar:addCustomDisplay(true, function()
         local x, y, bw, bh = hueBar.pos.x, hueBar.pos.y, hueBar.size.w, hueBar.size.h
-        for i = 0, STRIPS - 1 do
-            local y1, y2 = math.floor(y + bh * i / STRIPS), math.floor(y + bh * (i + 1) / STRIPS)
-            local r, g, b = hsvToRgb((i + 0.5) / STRIPS, 1, 1)
+        drawStrips(x, y, bw, bh, true, function(t)
+            local r, g, b = hsvToRgb(t, 1, 1)
             set_color(r, g, b, 1)
-            draw_quad(x, y1, bw, y2 - y1)
-        end
+        end)
         drawMarker(x, y + h * bh - 2, bw, 4)
     end)
     addDrag(hueBar, function(_, fy) h = math.min(fy, 0.9999) end)
@@ -222,15 +182,10 @@ function ColorPicker.open(options)
         local x, y, bw, bh = alphaBar.pos.x, alphaBar.pos.y, alphaBar.size.w, alphaBar.size.h
         drawChecker(x, y, bw, bh, math.floor(bw / 2))
         local r, g, b = hsvToRgb(h, s, v)
-        for i = 0, STRIPS - 1 do
-            local y1, y2 = math.floor(y + bh * i / STRIPS), math.floor(y + bh * (i + 1) / STRIPS)
-            set_color(r, g, b, 1 - (i + 0.5) / STRIPS)
-            draw_quad(x, y1, bw, y2 - y1)
-        end
+        drawStrips(x, y, bw, bh, true, function(t) set_color(r, g, b, 1 - t) end)
         drawMarker(x, y + (1 - alpha) * bh - 2, bw, 4)
     end)
     addDrag(alphaBar, function(_, fy) alpha = 1 - fy end)
-
 
     local previewY = TITLE_H + squareSize + PAD
     local preview = box:addChild({ pos = { PAD, previewY }, size = { innerW, PREVIEW_H }, interactive = true })
@@ -243,7 +198,6 @@ function ColorPicker.open(options)
         local c = current()
         set_color(c[1], c[2], c[3], c[4])
         draw_quad(x + half, y, pw - half, ph)
-
         local pad = px(6)
         preview:uiText("Old", { pad, pw - half + pad }, nil, Widgets.FONT, LEFTMID, Widgets.TEXT_SCALE_SMALL, nil, 0,
             textColor(old))
@@ -265,7 +219,6 @@ function ColorPicker.open(options)
         values:uiText(string.format("R %d   G %d   B %d   A %d      #%02X%02X%02X", n[1], n[2], n[3], n[4],
             n[1], n[2], n[3]), nil, nil, Widgets.FONT, CENTERMID, Widgets.TEXT_SCALE_SMALL)
     end)
-
 
     local colors = MGE.Config.palette
     local gap = Widgets.GAP
@@ -310,7 +263,6 @@ function ColorPicker.open(options)
     Widgets.popupBelow(plus, "Save the new color to the palette.\nOn a color: click uses it, right click removes it.")
 
     local buttons = box:addChild({ pos = { PAD, boxH - PAD - BUTTON_H }, size = { innerW, BUTTON_H } })
-
     local list = { { label = TB_MENU_LOCALIZED.BUTTONCANCEL, onClick = close } }
     if options.onPickWorld then
         list[#list + 1] = { label = "Pick from world", onClick = function()

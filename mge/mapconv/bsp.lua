@@ -1,13 +1,3 @@
-
-
-
-
-
-
-
-
-
-
 MGE.MapConv = MGE.MapConv or {}
 local MapConv = MGE.MapConv
 
@@ -22,20 +12,14 @@ local LUMP = {
 local HEADER_LUMPS = 64
 local HEADER_SIZE = 8 + HEADER_LUMPS * 16 + 4
 
-
 local CONTENTS = {
     SOLID = 0x1, WINDOW = 0x2, GRATE = 0x8, MOVEABLE = 0x4000, PLAYERCLIP = 0x10000,
 }
-
 local SURF_SKY2D, SURF_SKY = 0x2, 0x4
-
-
-
 
 local function has(flags, bits)
     return flags % (bits * 2) >= bits
 end
-
 
 local function u16(s, pos)
     local a, b = s:byte(pos, pos + 1)
@@ -50,12 +34,8 @@ local function i32(s, pos)
     local v = a + b * 256 + c * 65536 + d * 16777216
     return v >= 2147483648 and v - 4294967296 or v
 end
-
-
 local POW2 = {}
 for e = 1, 254 do POW2[e] = 2 ^ (e - 127) end
-
-
 
 local function float(a, b, c, d)
     local sign = d >= 128 and -1 or 1
@@ -67,7 +47,6 @@ local function float(a, b, c, d)
     return sign * (1 + mantissa / 8388608) * POW2[exponent]
 end
 
-
 local function f32(s, pos)
     return float(s:byte(pos, pos + 3))
 end
@@ -75,17 +54,9 @@ Bsp.f32 = f32
 Bsp.u16, Bsp.i16, Bsp.i32 = u16, i16, i32
 local function vec3(s, pos) return { f32(s, pos), f32(s, pos + 4), f32(s, pos + 8) } end
 
-
-
-
-
-
 function Bsp.stringReader(data)
     return function(offset, length) return data:sub(offset + 1, offset + length) end, #data
 end
-
-
-
 
 function Bsp.fileReader(file)
     local size = file:seek("end")
@@ -94,16 +65,6 @@ function Bsp.fileReader(file)
         return file:read(length) or ""
     end, size
 end
-
-
-
-
-
-
-
-
-
-
 
 local function openLumps(read, fileSize)
     local header = read(0, HEADER_SIZE)
@@ -117,8 +78,6 @@ local function openLumps(read, fileSize)
     end
     local version = i32(header, 5)
     if version < 19 or version > 21 then error("BSP version " .. version .. ", only 19-21 (Source 1) work") end
-
-
     local function readDirectory(o, l, v)
         local dir = {}
         for i = 0, HEADER_LUMPS - 1 do
@@ -153,7 +112,6 @@ local function openLumps(read, fileSize)
     }
 end
 
-
 local function readTexinfo(lumps)
     local tableBytes, tableCount = lumps.get(LUMP.TEXDATA_STRING_TABLE, 4)
     local strings = lumps.get(LUMP.TEXDATA_STRING_DATA, 1)
@@ -175,18 +133,14 @@ local function readTexinfo(lumps)
     return texinfo
 end
 
-
-
 local function brushModels(lumps)
     local models, modelCount = lumps.get(LUMP.MODELS, 48)
     local nodes, nodeCount = lumps.get(LUMP.NODES, 32)
-
     local leafSize = lumps.version(LUMP.LEAFS) == 0 and 56 or 32
     local leafs, leafCount = lumps.get(LUMP.LEAFS, leafSize)
     local leafBrushes = lumps.get(LUMP.LEAFBRUSHES, 2)
 
     local owner = {}
-
     for model = modelCount - 1, 0, -1 do
         local stack = { i32(models, 1 + model * 48 + 36) }
         local seen = 0
@@ -214,17 +168,6 @@ local function brushModels(lumps)
     end
     return owner
 end
-
-
-
-
-
-
-
-
-
-
-
 
 local function readTerrain(lumps, planes, texinfo)
     local infos, infoCount = lumps.get(LUMP.DISPINFO, 176)
@@ -268,7 +211,6 @@ local function readTerrain(lumps, planes, texinfo)
                 for j = 0, size - 1 do
                     local s = j / (size - 1)
                     local v = 1 + (firstVert + i * size + j) * 20
-
                     local b1, b2, b3, b4, b5, b6, b7, b8, b9, b10, b11, b12, b13, b14, b15, b16 = dispVerts:byte(v, v + 15)
                     local ox, oy, oz = float(b1, b2, b3, b4), float(b5, b6, b7, b8), float(b9, b10, b11, b12)
                     local dist = float(b13, b14, b15, b16)
@@ -286,10 +228,6 @@ local function readTerrain(lumps, planes, texinfo)
     return terrain
 end
 
-
-
-
-
 function Bsp.placeModel(props)
     local origin = MapConv.Vmf.readVector(props.origin) or { 0, 0, 0 }
     local angles = MapConv.Vmf.readVector(props.angles) or { 0, 0, 0 }
@@ -302,25 +240,15 @@ function Bsp.placeModel(props)
     return { rot = rot, origin = origin }
 end
 
-
-
-
-
-
 function Bsp.placePlane(plane, place)
     local n = MGE.Mat3.apply(place.rot, plane.n)
     local o = place.origin
     return { n = n, d = plane.d + n[1] * o[1] + n[2] * o[2] + n[3] * o[3] }
 end
 
-
-
-
-
 function Bsp.parse(read, fileSize)
     local lumps = openLumps(read, fileSize)
     local map = { brushes = {}, entities = {} }
-
 
     local text = lumps.get(LUMP.ENTITIES, 1):gsub("%z.*$", "")
     local modelClass = { [0] = "worldspawn" }

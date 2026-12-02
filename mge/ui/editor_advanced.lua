@@ -1,92 +1,60 @@
-
-
-
 local Rows = MGE.EditorRows
-local Widgets = MGE.Widgets
 local ModData = MGE.ModData
 local History = MGE.History
-local getSelected = ModData.getSelected
-local inwuts = Rows.inputs
+local getSelected = ModData.getEditSelection
+local atmoShown = Rows.atmoShown
 local sharedChoice = Rows.sharedChoice
-local createRow = Rows.createRow
 local createToggleButtonRow = Rows.createToggleButtonRow
 local function refreshProperties() Rows.refreshProperties() end
 
-
-
-
-local function buildAdvancedProps(holder, selected)
-    Rows.begin()
-    inwuts.advancedProps = Rows.buildPropertyRows(holder, selected, { { "Friction", "friction" }, { "Bounce", "bounce" }, { "Hardness", "hardness" } })
-end
-
-
-
-
 local function getFlag(obj)
-    return tonumber(obj.props.flag) or get_obj_flag(obj.id - 1) or 0
+    local flag = tonumber(obj.props.flag)
+    if flag then return flag end
+    if obj.kind == "atmo" then return MGE.FLAGS.STATIC end
+    return get_obj_flag(obj.id - 1) or 0
 end
-
-
-
 
 local function hasBits(flag, bits)
     return bit.band(flag, bits) == bits
 end
 
-
-
-
-
 local function withBits(flag, bits, on)
     return on and bit.bor(flag, bits) or flag - bit.band(flag, bits)
 end
 
-
-
-
-
 local function setFlagBits(bits, on)
+    local atmo = atmoShown()
     local changed = false
     for _, v in ipairs(getSelected()) do
         local flag = getFlag(v)
         local newFlag = withBits(flag, bits, on)
         if newFlag ~= flag or v.props.flag == nil then
             v.props.flag = tostring(newFlag)
-            set_obj_flag(v.id - 1, newFlag)
+            if not atmo then set_obj_flag(v.id - 1, newFlag) end
             changed = true
         end
     end
     if not changed then return end
     History.commit()
-    refreshProperties()
+    if atmo then Rows.afterAtmoEdit() else refreshProperties() end
 end
 
-
-
-
-
-
 local function setStatic(static)
+    local atmo = atmoShown()
     local changed = false
     for _, v in ipairs(getSelected()) do
-        if ModData.isStatic(v, true) ~= static then
+        local isStatic = atmo and hasBits(getFlag(v), MGE.FLAGS.STATIC) or (not atmo and ModData.isStatic(v, true))
+        if isStatic ~= static then
             v.props.flag = tostring(withBits(getFlag(v), MGE.FLAGS.STATIC, static))
             changed = true
         end
     end
     if not changed then return end
     History.commit()
-    MGE.apply()
+    if atmo then Rows.afterAtmoEdit() else MGE.apply() end
 end
 
-
-
-
 local function buildFlags(holder, selected)
-    Rows.begin()
-
-
     local FLAGS = MGE.FLAGS
     local function allHave(objects, bits)
         return sharedChoice(objects, function(obj) return hasBits(getFlag(obj), bits) end) == true
@@ -106,19 +74,15 @@ local function buildFlags(holder, selected)
         flagButton("Weapon", FLAGS.WEAPON, function(on) setFlagBits(FLAGS.WEAPON, on) end),
         flagButton("Nogrip", FLAGS.UNGRIPPABLE, function(on) setFlagBits(FLAGS.UNGRIPPABLE, on) end),
     }, "Click to toggle, lit when all selected have it.\n" ..
-        "Static: doesn't move. Dynamic needs ids 1-" .. MGE.MAX_NONSTATIC_OBJECTS .. " (Reindex).\n" ..
+        (atmoShown() and "Static off: a prop, pushable in Atmo Play.\n"
+            or ("Static: doesn't move. Dynamic needs ids 1-" .. MGE.MAX_NONSTATIC_OBJECTS .. " (Reindex).\n")) ..
         "Weapon: acts as a weapon. Nogrip: can't be grabbed.")
 end
 
-
-
-
 local function getModel(obj)
     if obj.props.use_model ~= "1" then return false end
-    return ModData.fromModelName(obj.props.model_name, MGE.modPath) or obj.props.model_name or false
+    return ModData.fromModelName(obj.props.model_name) or obj.props.model_name or false
 end
-
-
 
 local function setModel(model)
     local changed = false
@@ -136,22 +100,13 @@ local function setModel(model)
     MGE.apply()
 end
 
-
-
-
 local function buildModel(holder, selected)
-    Rows.begin()
+    if atmoShown() then return end
     local current = sharedChoice(selected, getModel)
-    local row, contentX, contentW = createRow("Model", holder,
-        "Draws a .obj from data/mod_assets instead of the shape,\n" ..
-        "the shape still collides. Trash icon: no model.")
     local labels = { [false] = "Pick model", mixed = "Mixed" }
     local label = current == nil and "-" or labels[current] or tostring(current)
-    local gap, inset = Widgets.GAP, Widgets.INSET
-    local h = row.size.h - inset * 2
-    local noneW = h
-    local modelW = contentW - inset * 2 - gap - noneW
-    Widgets.button(row, { x = contentX + inset, y = inset, w = modelW, h = h }, label, function()
+    Rows.createPickRow("Model", holder, "Draws a .obj from data/mod_assets instead of the shape,\n" ..
+        "the shape still collides. Trash icon: no model.", label, function()
         if #getSelected() == 0 then return end
         MGE.FilePicker.open({
             title = "Pick Model",
@@ -162,15 +117,8 @@ local function buildModel(holder, selected)
             confirmLabel = "Use model",
             onConfirm = setModel,
         })
-    end, nil, Widgets.PANEL_STYLE)
-
-    local none = Widgets.iconButton(row, { x = contentX + inset + modelW + gap, y = inset, w = noneW, h = h },
-        "../textures/menu/general/buttons/trash.tga", function() setModel(nil) end, Widgets.PANEL_STYLE)
-    Widgets.popupBelow(none, "No model (remove)")
+    end, function() setModel(nil) end, "No model (remove)")
 end
-
-
-
 
 local function reindex()
     local moved, left = ModData.reindex()
@@ -184,28 +132,30 @@ local function reindex()
     end
     History.commit()
     MGE.apply()
-    MGE.say("reindex moved " .. moved .. " objects")
+    MGE.say("reindexed")
 end
 
-
-
 local function buildIdRow(holder)
-    Rows.begin()
+    if atmoShown() then return end
     createToggleButtonRow("Ids", holder, {
         { label = "Reindex", active = false, onClick = reindex },
     }, "Moves dynamic objects to ids 1-" .. MGE.MAX_NONSTATIC_OBJECTS .. ", static above.\n" ..
         "Acts on all objects, joints follow.")
 end
 
+local function buildLayerRow(holder)
+    if atmoShown() then
+        createToggleButtonRow("Atmo", holder, {
+            { label = "To objects", active = false, onClick = function() MGE.AtmoLayer.toObjects() end },
+        }, "To objects: back into the game (free ids allowing).\nSave keeps the atmo inside the mod.")
+    else
+        createToggleButtonRow("Atmo", holder, {
+            { label = "To atmo", active = false, onClick = function() MGE.AtmoLayer.toAtmo() end },
+        }, "Moves the selection to the atmo: drawn only, no\ncollisions, ids freed. Objects with joints stay.")
+    end
+end
 
-return {
-    fixed = {
-        { build = buildIdRow, panel = "advanced", row = 5, rows = 1 },
-    },
-    blocks = {
-        { name = "advancedProps", build = buildAdvancedProps, panel = "advanced", row = 0, rows = 3 },
-        { name = "flags", build = buildFlags, panel = "advanced", row = 3, rows = 1 },
-        { name = "model", build = buildModel, panel = "advanced", row = 4, rows = 1 },
-    },
-    inputs = { rebuilt = { "advancedProps" } },
-}
+Rows.object.flags, Rows.object.model = buildFlags, buildModel
+Rows.object.ids, Rows.object.layer = buildIdRow, buildLayerRow
+
+return {}

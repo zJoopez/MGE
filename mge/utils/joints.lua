@@ -1,34 +1,21 @@
-
-
-
-
 local Joints = {}
 MGE.Joints = Joints
 local ModData = MGE.ModData
-
-
 
 local function parseVector(value)
     local x, y, z = tostring(value or ""):match("(%S+)%s+(%S+)%s+(%S+)")
     return tonumber(x) or 0, tonumber(y) or 0, tonumber(z) or 0
 end
 
-
 local function formatVector(x, y, z)
     return MGE.FileHandler.formatNumbers(x, y, z)
 end
-
-
 
 function Joints.idSet(objects)
     local set = {}
     for _, obj in ipairs(objects) do set[obj.id] = true end
     return set
 end
-
-
-
-
 
 function Joints.getLinked(ids, joints)
     local linked = {}
@@ -40,9 +27,6 @@ function Joints.getLinked(ids, joints)
     return linked
 end
 
-
-
-
 function Joints.getObjectIds(joints)
     local ids = {}
     for _, joint in ipairs(joints or {}) do
@@ -51,8 +35,6 @@ function Joints.getObjectIds(joints)
     end
     return ids
 end
-
-
 
 function Joints.freeIds()
     local used = {}
@@ -66,54 +48,27 @@ function Joints.freeIds()
     return free
 end
 
-
-
 function Joints.nextId()
     return Joints.freeIds()[1]
 end
 
-
-
-
-
-function Joints.countLinked(joints, ids)
-    return #Joints.getLinked(ids, joints)
-end
-
-
-
-
 function Joints.haveRoom(count)
     local free = #Joints.freeIds()
     if count <= free then return true end
-    MGE.say("Not enough joints available: " .. count .. " needed, " .. free .. " free (max " .. MGE.MAX_ENV_JOINTS .. ")")
+    MGE.say("not enough joints: " .. count .. " needed, " .. free .. " free")
     return false
 end
 
-
-
-
-
-
-
 function Joints.copy(joint, id, obj1, obj2)
-    local props = {}
-    for k, v in pairs(joint.props) do props[k] = v end
-    return { kind = "env_obj_joint", id = id, obj1 = obj1, obj2 = obj2, props = props, lines = joint.lines }
+    return { kind = "env_obj_joint", id = id, obj1 = obj1, obj2 = obj2, props = ModData.copy(joint.props),
+        lines = joint.lines }
 end
-
-
-
-
-
-
 
 function Joints.copyLinked(joints, idMap, jointIds)
     local count = 0
     for _, joint in ipairs(joints) do
         local obj1, obj2 = idMap[joint.obj1], idMap[joint.obj2]
         local wanted = jointIds and jointIds[count + 1]
-
         local id = wanted and not Joints.find(wanted) and wanted or Joints.nextId()
         if obj1 and obj2 and id then
             table.insert(ModData.parsed.env_obj_joint, Joints.copy(joint, id, obj1, obj2))
@@ -122,8 +77,6 @@ function Joints.copyLinked(joints, idMap, jointIds)
     end
     return count
 end
-
-
 
 function Joints.removeLinkedToAny(ids)
     local joints = ModData.parsed.env_obj_joint
@@ -134,30 +87,19 @@ function Joints.removeLinkedToAny(ids)
     end
 end
 
-
-
-
 function Joints.transformPos(joint, fn)
     if not joint.props.pos then return end
     joint.props.pos = formatVector(fn(parseVector(joint.props.pos)))
 end
-
-
-
 
 function Joints.transformAxis(joint, fn)
     if not joint.props.axis then return end
     joint.props.axis = formatVector(fn(parseVector(joint.props.axis)))
 end
 
-
-
-
 local function sortJoints()
     table.sort(ModData.parsed.env_obj_joint, function(a, b) return (a.id or 0) < (b.id or 0) end)
 end
-
-
 
 local function asSet(ids)
     local set = {}
@@ -167,16 +109,12 @@ local function asSet(ids)
     return set
 end
 
-
-
 function Joints.objectById(id)
     for _, obj in ipairs(ModData.parsed.env_obj) do
         if obj.id == id then return obj end
     end
     return nil
 end
-
-
 
 function Joints.find(id)
     for _, joint in ipairs(ModData.parsed.env_obj_joint) do
@@ -185,32 +123,21 @@ function Joints.find(id)
     return nil
 end
 
-
-
-
-
-function Joints.midpoint(obj1, obj2)
+local function midpointOf(obj1, obj2)
     local a, b = MGE.Transforms.positionOf(obj1), MGE.Transforms.positionOf(obj2)
-    return formatVector((a[1] + b[1]) / 2, (a[2] + b[2]) / 2, (a[3] + b[3]) / 2)
+    return { (a[1] + b[1]) / 2, (a[2] + b[2]) / 2, (a[3] + b[3]) / 2 }
 end
 
-
-
-
+function Joints.midpoint(obj1, obj2)
+    local m = midpointOf(obj1, obj2)
+    return formatVector(m[1], m[2], m[3])
+end
 
 function Joints.jointMidpoint(joint)
     local a, b = Joints.objectById(joint.obj1), Joints.objectById(joint.obj2)
     if not a or not b then return nil end
-    local p, q = MGE.Transforms.positionOf(a), MGE.Transforms.positionOf(b)
-    return { (p[1] + q[1]) / 2, (p[2] + q[2]) / 2, (p[3] + q[3]) / 2 }
+    return midpointOf(a, b)
 end
-
-
-
-
-
-
-
 
 local function unstaticLinked(obj1, obj2)
     local a, b = Joints.objectById(obj1), Joints.objectById(obj2)
@@ -220,64 +147,21 @@ local function unstaticLinked(obj1, obj2)
         local flag = tonumber(obj.props.flag) or get_obj_flag(obj.id - 1) or 0
         obj.props.flag = tostring(flag - bit.band(flag, STATIC))
     end
-    MGE.say("objects " .. obj1 .. " and " .. obj2 .. " were both static, made dynamic: the game doesn't join two static objects")
+    MGE.say("objects " .. obj1 .. ", " .. obj2 .. " made dynamic (joints need it)")
 end
-
-
-
-
-
-
-
 
 local function fitLinkedIds(jointId, obj1, obj2)
     local max = MGE.MAX_NONSTATIC_OBJECTS
     if not max or (obj1 <= max and obj2 <= max) then return end
     ModData.refreshJointIds()
-    local moved, left = ModData.reindex()
+    local _, left = ModData.reindex()
     if left > 0 then
-        MGE.say("joint " .. jointId .. ": the game only joins objects 1-" .. max .. ", " .. left ..
-            " dynamic or joined objects still above (no lower ids left), make some static")
-    elseif moved > 0 then
-        MGE.say("joint " .. jointId .. ": reindexed, " .. moved .. " objects moved so the joined ones are on ids 1-" .. max)
+        MGE.say("joint " .. jointId .. ": " .. left .. " objects still above id " .. max ..
+            " (joints need 1-" .. max .. "): make some static")
     end
 end
-
-
 
 Joints.NEW_VISIBLE = "1"
-
-
-
-
-
-
-
-function Joints.addBetween(obj1, obj2, id)
-    if obj1 == obj2 or obj1.id == obj2.id then return nil end
-    if id then
-        if id < 1 or id > MGE.MAX_ENV_JOINTS or Joints.find(id) then return nil end
-    else
-        id = Joints.haveRoom(1) and Joints.nextId() or nil
-    end
-    if not id then return nil end
-    local joint = { kind = "env_obj_joint", id = id, obj1 = obj1.id, obj2 = obj2.id, lines = {},
-        props = { pos = Joints.midpoint(obj1, obj2), visible = Joints.NEW_VISIBLE } }
-    table.insert(ModData.parsed.env_obj_joint, joint)
-    sortJoints()
-    unstaticLinked(obj1.id, obj2.id)
-    fitLinkedIds(id, obj1.id, obj2.id)
-    MGE.History.commit()
-    MGE.apply()
-    return id
-end
-
-
-
-
-
-
-
 
 function Joints.parseNumbers(value, count)
     local numbers, i = {}, 0
@@ -289,9 +173,6 @@ function Joints.parseNumbers(value, count)
     for k = i + 1, count do numbers[k] = 0 end
     return numbers
 end
-
-
-
 
 local function followAnchors(joints)
     local Camera = MGE.Camera
@@ -308,11 +189,6 @@ local function followAnchors(joints)
     Camera.focusOn(center, radius)
 end
 
-
-
-
-
-
 function Joints.setProps(joints, key, valueOf)
     local changed = false
     for _, joint in ipairs(joints) do
@@ -328,47 +204,21 @@ function Joints.setProps(joints, key, valueOf)
     return true
 end
 
-
-
-
-
-
 function Joints.moveAnchors(joints, posOf)
     local changed = Joints.setProps(joints, "pos", posOf)
     if changed then followAnchors(joints) end
     return changed
 end
 
-
-
-
-
-
-
-
 function Joints.setComponent(joints, key, index, count, value)
     return Joints.setProps(joints, key, function(joint)
         local numbers = Joints.parseNumbers(joint.props[key], count)
         numbers[index] = value
-        local words = {}
-        for i, number in ipairs(numbers) do words[i] = MGE.FileHandler.formatNumber(number) end
-        return table.concat(words, " ")
+        return MGE.FileHandler.formatNumbers(unpack(numbers))
     end)
 end
 
-
-
-
-
-
-
-
-
-
 Joints.posPreview = nil
-
-
-
 
 function Joints.anchorOf(joint)
     if not joint.props.pos then return nil end
@@ -380,10 +230,6 @@ function Joints.anchorOf(joint)
     end
     return p
 end
-
-
-
-
 
 function Joints.target(joints)
     local list, ids = {}, {}
@@ -416,14 +262,6 @@ function Joints.target(joints)
     return t
 end
 
-
-
-
-
-
-
-
-
 function Joints.setPosAxis(joints, index, value)
     local target = Joints.target(joints)
     local delta = target and value - target.pivot()[index] or 0
@@ -441,77 +279,40 @@ function Joints.setPosAxis(joints, index, value)
     end)
 end
 
+Joints.alignEdge = true
 
+function Joints.alignPoint(joint, where, edge)
+    local a, b = Joints.objectById(joint.obj1), Joints.objectById(joint.obj2)
+    if not a or not b then return nil, "joint " .. tostring(joint.id) .. ": its objects are gone" end
+    local ends, positionOf = { a, b }, MGE.Transforms.positionOf
+    local point = MGE.Contact.linePoint(positionOf(a), positionOf(b), where,
+        edge and function(i, d) return MGE.Transforms.surfaceDistance(ends[i], d) end or nil)
+    if not point then return nil, "joint " .. tostring(joint.id) .. ": its objects share a center" end
+    return point, nil
+end
 
-
-function Joints.centerPos(joints)
+function Joints.alignAnchors(joints, where)
     return Joints.moveAnchors(joints, function(joint)
-        local m = Joints.jointMidpoint(joint)
-        return m and formatVector(m[1], m[2], m[3]) or nil
+        local p, why = Joints.alignPoint(joint, where, Joints.alignEdge)
+        if not p then
+            MGE.say(why)
+            return nil
+        end
+        return formatVector(p[1], p[2], p[3])
     end)
 end
 
-
-
-
-
-
-function Joints.setObjects(joint, obj1, obj2)
-    if obj1 == obj2 then
-        MGE.say("a joint links two different objects")
-        return false
-    end
-    for _, id in ipairs({ obj1, obj2 }) do
-        if not Joints.objectById(id) then
-            MGE.say("this mod has no object " .. tostring(id))
-            return false
-        end
-    end
-    if joint.obj1 == obj1 and joint.obj2 == obj2 then return false end
-    joint.obj1, joint.obj2 = obj1, obj2
-    unstaticLinked(obj1, obj2)
-    fitLinkedIds(joint.id, obj1, obj2)
-    MGE.History.commit()
-    MGE.apply()
-    return true
-end
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 Joints.draft = nil
-
-
-
-
-Joints.worldPick = false
-
-
+Joints.linkPick = nil
 Joints.onDraftChanged = function() end
 
-
-
-
-
 function Joints.draftFor(slotId)
-    local draft = Joints.draft
-    if draft and draft.jointId == slotId then return draft end
     local joint = Joints.find(slotId)
-    return { jointId = slotId, obj1 = joint and joint.obj1, obj2 = joint and joint.obj2 }
+    local was1, was2 = joint and joint.obj1, joint and joint.obj2
+    local draft = Joints.draft
+    if draft and draft.jointId == slotId and draft.was1 == was1 and draft.was2 == was2 then return draft end
+    return { jointId = slotId, obj1 = was1, obj2 = was2, was1 = was1, was2 = was2 }
 end
-
-
-
 
 function Joints.editDraft(slotId)
     local draft = Joints.draftFor(slotId)
@@ -519,54 +320,34 @@ function Joints.editDraft(slotId)
     return draft
 end
 
-
 function Joints.resetDraft()
-    Joints.draft = nil
+    Joints.draft, Joints.linkPick = nil, nil
 end
-
-
-
 
 function Joints.draftHas(draft, objId)
     return draft.obj1 == objId or draft.obj2 == objId
 end
 
+function Joints.togglePick(side)
+    Joints.linkPick = Joints.linkPick ~= side and side or nil
+    Joints.onDraftChanged()
+end
 
-
-
-
-function Joints.offerDraft(slotId, objId)
-    if not Joints.objectById(objId) then return false end
+function Joints.pickDraft(slotId, objId)
+    local side = Joints.linkPick
+    if not side or not Joints.objectById(objId) then return false end
     local draft = Joints.editDraft(slotId)
-    if draft.obj1 == objId then
-        draft.obj1, draft.obj2 = draft.obj2, nil
-    elseif draft.obj2 == objId then
-        draft.obj2 = nil
-    elseif not draft.obj1 then
-        draft.obj1 = objId
-    elseif not draft.obj2 then
-        draft.obj2 = objId
-    else
-        MGE.say("a joint links two objects: click a picked one to take it out first")
-        return false
-    end
+    local other = side == "obj1" and "obj2" or "obj1"
+    if draft[other] == objId then draft[other] = draft[side] end
+    draft[side] = objId
+    Joints.linkPick = not draft[other] and other or nil
     Joints.onDraftChanged()
     return true
 end
 
-
-
-
-
 local function linksPair(joint, obj1, obj2)
     return (joint.obj1 == obj1 and joint.obj2 == obj2) or (joint.obj1 == obj2 and joint.obj2 == obj1)
 end
-
-
-
-
-
-
 
 function Joints.linkSlots(slotIds, obj1, obj2)
     if obj1 == obj2 then
@@ -602,11 +383,6 @@ function Joints.linkSlots(slotIds, obj1, obj2)
     return changed
 end
 
-
-
-
-
-
 function Joints.draftState(slotId, slotIds)
     local draft = Joints.draftFor(slotId)
     if not draft.obj1 or not draft.obj2 then return "incomplete" end
@@ -619,11 +395,6 @@ function Joints.draftState(slotId, slotIds)
     return Joints.find(slotId) and "changed" or "new"
 end
 
-
-
-
-
-
 function Joints.commitDraft(slotId, slotIds)
     local state = Joints.draftState(slotId, slotIds)
     if state == "incomplete" or state == "unchanged" then return false end
@@ -632,9 +403,6 @@ function Joints.commitDraft(slotId, slotIds)
     if done then Joints.resetDraft() end
     return done
 end
-
-
-
 
 function Joints.duplicate(ids)
     local set = asSet(ids)
@@ -655,9 +423,6 @@ function Joints.duplicate(ids)
     MGE.apply()
     return newIds
 end
-
-
-
 
 function Joints.remove(ids)
     local set = asSet(ids)

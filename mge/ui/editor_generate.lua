@@ -1,18 +1,7 @@
-
-
-
-
-
-
-
-
-
-
 local Rows = MGE.EditorRows
 local inwuts = Rows.inputs
 local formatHints = Rows.formatHints
 local createInputRow = Rows.createInputRow
-
 local FORM = { mode = "form" }
 local FORM_WHOLE = { mode = "form", whole = true }
 local createChoiceRow = Rows.createChoiceRow
@@ -20,31 +9,22 @@ local createToggleButtonRow = Rows.createToggleButtonRow
 
 local Transforms = MGE.Transforms
 
-
 local GENERATE_AMOUNT = 8
 local GENERATE_JOINTS = 0
 local GENERATE_ANGLE = 90
 
-
 local FIELD = { gap = 1, angle = 2, size = 2, increment = 5 }
-
 local AMOUNT, JOINTS = 1, 2
-
 local amountForAtmo = nil
 local keptJoints = ""
 
-
 local align = "out"
-
 
 local function forAtmo()
     return MGE.Main ~= nil and MGE.Main.listTab == "atmo"
 end
 
 local limitsCache = {}
-
-
-
 
 local function dynamicCount()
     local ModData = MGE.ModData
@@ -55,17 +35,9 @@ local function dynamicCount()
     return limitsCache.dynamic
 end
 
-
-
-
-
-
-
-
-
 local function maxGenerate(atmo, perPair)
     local ModData = MGE.ModData
-    if atmo then return MGE.AtmoLayer.room(), "room in the atmo" end
+    if atmo then return MGE.AtmoLayer.MAX_GENERATE, "at most " .. MGE.AtmoLayer.MAX_GENERATE .. " at once" end
     local free = ModData.freeCount()
     if perPair > 0 then
         local dynamicRoom = math.max(0, MGE.MAX_NONSTATIC_OBJECTS - dynamicCount())
@@ -74,13 +46,9 @@ local function maxGenerate(atmo, perPair)
     return free, "free ids"
 end
 
-
-
-
 local function limitsKey()
-    return MGE.AtmoLayer.room() .. "," .. MGE.ModData.freeCount() .. "," .. dynamicCount()
+    return MGE.ModData.freeCount() .. "," .. dynamicCount()
 end
-
 
 local function defaultSides()
     local sides = {}
@@ -88,27 +56,16 @@ local function defaultSides()
     return sides
 end
 
-
-
-
-
-
-
 local anchor = nil
 local anchorVersion = 0
-
-
 local moved = { 0, 0, 0 }
 
-
 local function anchorToView()
-
     local origin, dir, look = MGE.Camera.viewRay()
     anchor = { origin = origin, dir = dir, look = look }
     anchorVersion = anchorVersion + 1
     moved = { 0, 0, 0 }
 end
-
 
 local function toView()
     for _, input in ipairs(inwuts.generatePos or {}) do
@@ -116,9 +73,6 @@ local function toView()
     end
     anchorToView()
 end
-
-
-
 
 local function piecesCenter(pieces)
     local c = { 0, 0, 0 }
@@ -128,35 +82,16 @@ local function piecesCenter(pieces)
     return c
 end
 
-
-
 local function typedAngles()
     local typed = Rows.readInputs(inwuts.generateRot or {})
     return { typed[1] or 0, typed[2] or 0, typed[3] or 0 }
 end
 
-
-
 local function typedRotation()
     local a = typedAngles()
     if a[1] == 0 and a[2] == 0 and a[3] == 0 then return nil end
-    return MGE.Mat3.fromEulerDegrees(a[1], a[2], a[3])
+    return MGE.Mat3.fromRotLine(a)
 end
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 
 local function planFromFields(factors, turn)
     local function reader(fields)
@@ -178,13 +113,12 @@ local function planFromFields(factors, turn)
         end
     end
     local note
-
     local most, limit = maxGenerate(atmo, amount >= 2 and math.max(perPair, 0) or 0)
     if most == 0 then
         if atmo then
-            note = "no room in the atmo (Settings > Max atmo objects)"
+            note = "no pieces"
         elseif MGE.ModData.freeCount() > 0 then
-            note = "no free dynamic ids 1-" .. MGE.MAX_NONSTATIC_OBJECTS .. " for joined pieces: Joints 0, or Reindex (Advanced)"
+            note = "no free dynamic ids 1-" .. MGE.MAX_NONSTATIC_OBJECTS .. " for joined pieces: Joints 0, or Reindex (Core > Misc)"
         else
             note = "no free object ids"
         end
@@ -208,8 +142,6 @@ local function planFromFields(factors, turn)
     local pieces, bounds = ShapeGen.plan(amount, typed(FIELD.gap) or 0, angle, sides,
         { 0, 0 }, { increment = increment, align = align, rotation = typedRotation(), firstTurn = turn })
     if not anchor then anchorToView() end
-
-
     anchor.point = anchor.point or MGE.Camera.spawnPoint(bounds, anchor.origin, anchor.dir, anchor.look)
     ShapeGen.moveTo(pieces, bounds, anchor.point)
 
@@ -224,32 +156,19 @@ local function planFromFields(factors, turn)
     end
     local shown = {}
     for k = 1, 3 do shown[k] = center[k] + shift[k] - origin[k] end
-
-
-
     local point = anchor.point
     local middle = { point[1] + shift[1], point[2] + shift[2], point[3] + (bounds.max[3] - bounds.min[3]) / 2 + shift[3] }
     return pieces, note, shown, ShapeGen.joints(pieces, perPair), middle
 end
 
-
-
-
 local previewKey, previewPieces, previewAnchors
-
 local previewMiddle
 local previewShown = false
-
 local positionHints = { "0.00", "0.00", "0.00" }
 
-
 local liveOffset = nil
-
 local liveFactors = nil
-
 local liveRotation = nil
-
-
 
 local function addTexts(list, parts)
     for _, field in ipairs(list or {}) do
@@ -257,9 +176,13 @@ local function addTexts(list, parts)
     end
 end
 
+local function anchorsOf(joints)
+    local anchors = {}
+    for i, joint in ipairs(joints or {}) do anchors[i] = joint.pos end
+    return anchors
+end
 
 local function fieldsKey()
-
     local parts = { align .. "#" .. anchorVersion, table.concat(moved, ","), limitsKey() }
     addTexts(inwuts.generateAmount, parts)
     addTexts(inwuts.generate, parts)
@@ -267,9 +190,6 @@ local function fieldsKey()
     addTexts(inwuts.generateRot, parts)
     return table.concat(parts, "|")
 end
-
-
-
 
 local function followPreview()
     if not MGE.Camera.followMoves or not previewPieces then return end
@@ -285,8 +205,6 @@ local function followPreview()
     MGE.Camera.focusOn(center, math.min(radius, MGE.Camera.maxObjectRadius))
 end
 
-
-
 local function showPosition(center)
     if not center then return end
     local hints = formatHints(center)
@@ -295,21 +213,14 @@ local function showPosition(center)
     Rows.refreshBlocks({ "generatePos" })
 end
 
-
-
 local function replan()
     previewKey = fieldsKey()
     local center, joints, _
-
     previewPieces, _, center, joints, previewMiddle = planFromFields()
-    previewAnchors = {}
-    for i, joint in ipairs(joints or {}) do previewAnchors[i] = joint.pos end
+    previewAnchors = anchorsOf(joints)
     showPosition(center)
     followPreview()
 end
-
-
-
 
 local function tabOpen()
     local Main = MGE.Main
@@ -329,22 +240,13 @@ MGE.Highlight.preview = function()
         previewShown = true
         anchorToView()
     end
-
-    if amountForAtmo ~= forAtmo() then
-        local joints = (inwuts.generateAmount or {})[JOINTS]
-        if joints and not joints.destroyed then keptJoints = joints.textfieldstr[1] or "" end
-        Rows.refreshBlocks({ "generateAmount" })
-    end
+    if amountForAtmo ~= forAtmo() then Rows.refreshBlocks({ "generateAmount" }) end
     if fieldsKey() ~= previewKey then replan() end
-
     if (liveFactors or liveRotation) and previewPieces then
         local pieces, _, _, joints = planFromFields(liveFactors, liveRotation)
-        local anchors = {}
-        for i, joint in ipairs(joints or {}) do anchors[i] = joint.pos end
-        return pieces, anchors
+        return pieces, anchorsOf(joints)
     end
     if not (liveOffset and previewPieces) then return previewPieces, previewAnchors end
-
     local add = MGE.GizmoMath.add
     local boxes, anchors = {}, {}
     for i, piece in ipairs(previewPieces) do
@@ -353,9 +255,6 @@ MGE.Highlight.preview = function()
     for i, p in ipairs(previewAnchors) do anchors[i] = add(p, liveOffset) end
     return boxes, anchors
 end
-
-
-
 
 local function moveBy(offset)
     liveOffset = nil
@@ -366,8 +265,7 @@ local function moveBy(offset)
         local value = input and not input.destroyed and tonumber(input.textfieldstr[1])
         if value then
             local text = formatHints({ value + offset[k], 0, 0 })[1]
-            input.textfieldstr[1] = text
-            input.textfieldindex = #text
+            Rows.setText(input, text)
         else
             moved[k] = moved[k] + offset[k]
         end
@@ -375,15 +273,9 @@ local function moveBy(offset)
     replan()
 end
 
-
-
-
 local function sizeText(value)
     return Rows.formatNumberText(value, 4)
 end
-
-
-
 
 local function scaleBy(factors)
     liveFactors = nil
@@ -396,21 +288,16 @@ local function scaleBy(factors)
             local value = tonumber(size.textfieldstr[1])
             if not (value and value > 0) then value = sides[i] end
             local text = sizeText(math.max(value * factors[i], MGE.MIN_SIDE))
-            size.textfieldstr[1], size.textfieldindex = text, #text
+            Rows.setText(size, text)
         end
         local incValue = inc and not inc.destroyed and tonumber(inc.textfieldstr[1])
         if incValue and incValue ~= 0 then
             local text = sizeText(incValue * factors[i])
-            inc.textfieldstr[1], inc.textfieldindex = text, #text
+            Rows.setText(inc, text)
         end
     end
     replan()
 end
-
-
-
-
-
 
 local function rotateBy(rotation)
     liveRotation = nil
@@ -419,20 +306,15 @@ local function rotateBy(rotation)
     local current = typedRotation() or Mat3.IDENTITY
     local frame = previewPieces[1].frame
     local turned = Mat3.mul(current, Mat3.mul(Mat3.transpose(frame), Mat3.mul(rotation, frame)))
-    local x, y, z = Mat3.toEulerXYZ(turned)
-    local angles = { math.deg(x), math.deg(y), math.deg(z) }
+    local angles = Mat3.toRotLine(turned)
     for k, input in ipairs(inwuts.generateRot or {}) do
         if not input.destroyed then
             local text = Rows.formatNumberText(angles[k], 2)
-            input.textfieldstr[1], input.textfieldindex = text, #text
+            Rows.setText(input, text)
         end
     end
     replan()
 end
-
-
-
-
 
 MGE.Gizmo.previewTarget = function(mode)
     if not (previewShown and previewPieces and tabOpen()) then return nil end
@@ -442,10 +324,7 @@ MGE.Gizmo.previewTarget = function(mode)
     local function clear() liveOffset, liveFactors, liveRotation = nil, nil, nil end
     return {
         scalable = true,
-
         pivot = function() return mode == "rotate" and middle or piecesCenter(pieces) end,
-
-
         frame = function() return mode ~= "move" and pieces[1].frame or MGE.Mat3.IDENTITY end,
         previewMove = function(offset) liveOffset = offset end,
         previewRotate = function(rotation) liveRotation = rotation end,
@@ -458,65 +337,49 @@ MGE.Gizmo.previewTarget = function(mode)
     }
 end
 
-
-
+local function placePiece(obj, piece)
+    Transforms.writeVector(obj, "pos", piece.pos)
+    Transforms.writeVector(obj, "rot", piece.rot)
+    Transforms.writeVector(obj, "sides", piece.sides)
+end
 
 local function atmoPieces(pieces)
     local objects = {}
+    local all = MGE.Assets.defaultProps()
     for i, piece in ipairs(pieces) do
-        local all = MGE.Assets.defaultProps()
         local obj = { kind = "atmo", id = i, props = { shape = all.shape, color = all.color } }
-        Transforms.writeVector(obj, "pos", piece.pos)
-        Transforms.writeVector(obj, "rot", piece.rot)
-        Transforms.writeVector(obj, "sides", piece.sides)
+        placePiece(obj, piece)
         objects[i] = obj
     end
     return objects
 end
 
-
-
-
 local function generate()
     local pieces, note, _, joints = planFromFields()
-
     if maxGenerate(forAtmo(), 0) == 0 then
         MGE.say("Generate: " .. tostring(note))
         return
     end
-
     if note then MGE.say("Generate: " .. note .. ", added one default object instead") end
     if forAtmo() then
-        if MGE.Assets.addAtmo(atmoPieces(pieces), false) then
-            previewKey, previewPieces, previewAnchors = fieldsKey(), nil, nil
-        end
+        if MGE.Assets.addAtmo(atmoPieces(pieces), false) then MGE.Main.leaveGenerate("atmo") end
         return
     end
 
     local objects = {}
     for i, piece in ipairs(pieces) do
         local obj = { kind = "env_obj", id = i, props = MGE.Assets.defaultProps() }
-
         obj.props.flag = #joints > 0 and "0" or tostring(MGE.FLAGS.STATIC)
-        Transforms.writeVector(obj, "pos", piece.pos)
-        Transforms.writeVector(obj, "rot", piece.rot)
-        Transforms.writeVector(obj, "sides", piece.sides)
+        placePiece(obj, piece)
         objects[i] = obj
     end
-
-
     local jointBlocks = {}
     for i, joint in ipairs(joints) do
         jointBlocks[i] = { kind = "env_obj_joint", id = i, obj1 = joint.a, obj2 = joint.b, lines = {},
             props = { pos = MGE.FileHandler.formatNumbers(joint.pos[1], joint.pos[2], joint.pos[3]), visible = MGE.Joints.NEW_VISIBLE } }
     end
-
-    MGE.Assets.addObjects(objects, true, nil, jointBlocks)
-
-    previewKey, previewPieces, previewAnchors = fieldsKey(), nil, nil
+    MGE.Assets.addObjects(objects, false, nil, jointBlocks)
 end
-
-
 
 local function buildAlign(holder)
     Rows.begin()
@@ -531,13 +394,12 @@ local function buildAlign(holder)
         "Edge the pieces line up on: inside of the bend,\noutside, or their middles.")
 end
 
-
-
-
 local function buildAmount(holder)
     Rows.begin()
+    local old = (inwuts.generateAmount or {})[JOINTS]
+    if amountForAtmo == false and forAtmo() and old then keptJoints = old.textfieldstr[1] or "" end
     amountForAtmo = forAtmo()
-    local pieces = (amountForAtmo and "Pieces in the shape, as many as the atmo has room\nfor (Settings > Max atmo objects)"
+    local pieces = (amountForAtmo and "Pieces in the shape, at most " .. MGE.AtmoLayer.MAX_GENERATE
         or "Pieces in the shape, as many as there are free ids\n(joined ones: free dynamic ids 1-" .. MGE.MAX_NONSTATIC_OBJECTS .. ")") ..
         ". 1, or values that\ncan't make a shape: one default object"
     if amountForAtmo then
@@ -549,16 +411,12 @@ local function buildAmount(holder)
             pieces .. ",\nand joints between neighbours (1: rigid, 2: a hinge).\n" ..
             "Enter in any field generates.", nil, FORM_WHOLE)
         local joints = inwuts.generateAmount[JOINTS]
-        if keptJoints ~= "" then joints.textfieldstr[1], joints.textfieldindex = keptJoints, #keptJoints end
+        if keptJoints ~= "" then Rows.setText(joints, keptJoints) end
         keptJoints = ""
     end
 end
 
-
-
 local gizmoLabels, highlightGizmoLabels = Rows.gizmoLabels()
-
-
 
 local bendInputs, sizeInputs = {}, {}
 
@@ -570,14 +428,9 @@ local function joinGenerateInputs()
     inwuts.generate = inputs
 end
 
-
-
 local function addAll(list, row)
     for _, input in ipairs(row) do list[#list + 1] = input end
 end
-
-
-
 
 local function buildBend(holder)
     Rows.begin()
@@ -588,8 +441,6 @@ local function buildBend(holder)
         "Total bend: 0 line, 90 quarter pipe, 360 loop.", nil, { mode = "form", angle = true }))
     joinGenerateInputs()
 end
-
-
 
 local function buildSize(holder)
     Rows.begin()
@@ -605,8 +456,6 @@ local function buildSize(holder)
     highlightGizmoLabels()
 end
 
-
-
 local function buildPosition(holder)
     Rows.begin()
     local _
@@ -614,9 +463,6 @@ local function buildPosition(holder)
         "Center from the dojo center, empty: in front of\nthe camera. The Move gizmo drags the preview too.", nil, FORM)
     highlightGizmoLabels()
 end
-
-
-
 
 local function buildRot(holder)
     Rows.begin()
@@ -627,8 +473,6 @@ local function buildRot(holder)
     highlightGizmoLabels()
 end
 
-
-
 local function resetFields()
     for _, key in ipairs({ "generate", "generateAmount", "generatePos", "generateRot" }) do
         for _, input in ipairs(inwuts[key] or {}) do
@@ -637,8 +481,6 @@ local function resetFields()
     end
     keptJoints = ""
 end
-
-
 
 local function buildButtons(holder)
     Rows.begin()
@@ -649,12 +491,8 @@ local function buildButtons(holder)
     }, "Reset: back to the defaults. To view: moves the\npreview in front of the camera. Generate: adds it.")
 end
 
-
-
 return {
     fixed = {
-
-
         { build = buildBend, panel = "generate", row = 2, rows = 2 },
         { build = buildRot, panel = "generate", row = 5, rows = 1 },
         { build = buildSize, panel = "generate", row = 6, rows = 2 },
@@ -665,5 +503,5 @@ return {
         { name = "generateAmount", build = buildAmount, panel = "generate", row = 1, rows = 1 },
         { name = "generatePos", build = buildPosition, panel = "generate", row = 4, rows = 1 },
     },
-    inputs = { fixed = { "generate", "generateRot" }, rebuilt = { "generateAmount", "generatePos" } },
+    inputs = { rebuilt = { "generateAmount", "generatePos" } },
 }

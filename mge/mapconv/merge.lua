@@ -1,30 +1,19 @@
-
-
-
-
-
 MGE.MapConv = MGE.MapConv or {}
 local MapConv = MGE.MapConv
 
 local Merge = {}
 MapConv.Merge = Merge
 
-
-
-
 local function column(box, k) return { box.frame[1][k], box.frame[2][k], box.frame[3][k] } end
-
-
-
-
-
 
 local function cellKey(x, y) return x * 2097152 + y end
 Merge.cellKey = cellKey
 
-
-
-
+local function copyOf(box)
+    local copy = {}
+    for field, value in pairs(box) do copy[field] = value end
+    return copy
+end
 
 local function mergeInfo(cache, box)
     local info = cache[box]
@@ -40,13 +29,6 @@ local function mergeInfo(cache, box)
     return info
 end
 
-
-
-
-
-
-
-
 local function mergeAlong(boxes, k, step, cache)
     local a, b = k % 3 + 1, (k + 1) % 3 + 1
     local function round(v) return math.floor(v / step + 0.5) end
@@ -59,7 +41,6 @@ local function mergeAlong(boxes, k, step, cache)
             key = info.prefix .. "|" .. round(c[a]) .. "|" .. round(c[b]) .. "|" .. round(box.sides[a]) .. "|" .. round(box.sides[b])
             info.keys[k] = key
         end
-
         local list = groups[key]
         if not list then
             groups[key] = { box }
@@ -74,8 +55,7 @@ local function mergeAlong(boxes, k, step, cache)
         if not current then return end
         local box = current.box
         if current.count > 1 then
-            local copy = {}
-            for field, value in pairs(box) do copy[field] = value end
+            local copy = copyOf(box)
             copy.sides = { box.sides[1], box.sides[2], box.sides[3] }
             copy.sides[k] = current.high - current.low
             copy.center = MapConv.Vec.add(box.center, MapConv.Vec.scale(column(box, k), (current.low + current.high) / 2 - current.mid))
@@ -114,19 +94,6 @@ local function mergeAlong(boxes, k, step, cache)
     return out, joined
 end
 
-
-
-
-
-
-
-
-
-
-
-
-
-
 local function slabAxes(box)
     local thin = 1
     for k = 2, 3 do
@@ -135,13 +102,6 @@ local function slabAxes(box)
     local n = column(box, thin)
     return thin, thin % 3 + 1, (thin + 1) % 3 + 1, n
 end
-
-
-
-
-
-
-
 
 local function classify(box, options)
     local piece = { box = box }
@@ -163,12 +123,6 @@ local function classify(box, options)
     return piece
 end
 
-
-
-
-
-
-
 local function ranges(box, axes)
     local min, max = {}, {}
     local c, f, s = box.center, box.frame, box.sides
@@ -186,13 +140,16 @@ local function ranges(box, axes)
     return min, max
 end
 
-
-
-local function xyBounds(box)
-    local min, max = ranges(box, { { 1, 0, 0 }, { 0, 1, 0 }, { 0, 0, 1 } })
+local function aabb(box)
+    local min, max = {}, {}
+    for k = 1, 3 do
+        local half = 0
+        for j = 1, 3 do half = half + math.abs(box.frame[k][j]) * box.sides[j] / 2 end
+        min[k], max[k] = box.center[k] - half, box.center[k] + half
+    end
     return min, max
 end
-
+Merge.aabb = aabb
 
 local function boxFrom(like, axes, min, max, columns)
     local center = { 0, 0, 0 }
@@ -202,22 +159,14 @@ local function boxFrom(like, axes, min, max, columns)
     end
     local sides = {}
     for k = 1, 3 do sides[columns[k]] = max[k] - min[k] end
-    local box = {}
-    for field, value in pairs(like) do box[field] = value end
+    local box = copyOf(like)
     box.center, box.sides = center, sides
     return box
 end
 
-
-
-
-
-
 local function slabJoined(a, b, options)
     local s = a.slab
     if math.abs(MapConv.Vec.dot(s.n, b.slab.n)) < 0.95 then return nil end
-
-
     if not s.axes then
         s.axes = { column(a.box, s.a), column(a.box, s.b), s.n }
         s.min, s.max = ranges(a.box, s.axes)
@@ -246,9 +195,7 @@ local function slabJoined(a, b, options)
     return boxFrom(a.box, axes, min, max, { s.a, s.b, s.thin }), math.min(covered, area)
 end
 
-
-
-
+local SIDE_BY_SIDE_SLACK = 1
 
 local function beamJoined(a, b, options)
     local s = a.beam
@@ -265,9 +212,11 @@ local function beamJoined(a, b, options)
     local columns = { s.long, s.cross[1], s.cross[2] }
     local length = max[1] - min[1]
 
+    local overlap = math.min(amax[1], bmax[1]) - math.max(amin[1], bmin[1])
+    local slack = overlap > options.gap and SIDE_BY_SIDE_SLACK or options.tolerance
     local endToEnd = true
     for k = 2, 3 do
-        if max[k] - min[k] > math.max(amax[k] - amin[k], bmax[k] - bmin[k]) + options.tolerance then endToEnd = false end
+        if max[k] - min[k] > math.max(amax[k] - amin[k], bmax[k] - bmin[k]) + slack then endToEnd = false end
     end
     if not endToEnd then return nil end
     local covered = a.length + b.length
@@ -275,18 +224,8 @@ local function beamJoined(a, b, options)
     return boxFrom(a.box, axes, min, max, columns), math.min(covered, length)
 end
 
-
-
-
-
-
-
-
-
-
 function Merge.flat(boxes, options)
     local CELL = 256
-
     local given = options or {}
     options = { tolerance = 12, fill = 0.75, gap = 16, align = 32, maxThickness = 32 }
     for k, v in pairs(given) do options[k] = v end
@@ -300,7 +239,7 @@ function Merge.flat(boxes, options)
 
     local cells = {}
     local function place(piece)
-        local min, max = xyBounds(piece.box)
+        local min, max = aabb(piece.box)
         piece.keys = {}
         for x = math.floor((min[1] - options.gap) / CELL), math.floor((max[1] + options.gap) / CELL) do
             for y = math.floor((min[2] - options.gap) / CELL), math.floor((max[2] + options.gap) / CELL) do
@@ -318,7 +257,6 @@ function Merge.flat(boxes, options)
     end
     for _, piece in ipairs(pieces) do place(piece) end
 
-
     local function join(a, b)
         if a.box.role ~= b.box.role then return nil end
         if a.slab and b.slab then
@@ -332,8 +270,6 @@ function Merge.flat(boxes, options)
         return nil
     end
 
-
-
     local abs, dot = math.abs, MapConv.Vec.dot
     local function mayJoin(piece, other)
         if piece.box.role ~= other.box.role then return false end
@@ -345,7 +281,6 @@ function Merge.flat(boxes, options)
     local joinedCount = 0
     for _, piece in ipairs(pieces) do
         while not piece.dead do
-
             local seen, candidates = {}, {}
             for _, key in ipairs(piece.keys) do
                 for other in pairs(cells[key] or {}) do
@@ -364,8 +299,6 @@ function Merge.flat(boxes, options)
                     other.dead = true
                     unplace(other)
                     unplace(piece)
-
-
                     local again = classify(box, options) or {}
                     piece.box, piece.beam, piece.slab = box, again.beam, again.slab
                     piece.area, piece.length = again.area, again.length
@@ -386,11 +319,6 @@ function Merge.flat(boxes, options)
     return out, joinedCount
 end
 
-
-
-
-
-
 function Merge.boxes(boxes, step)
     step = step or 1
     local total = 0
@@ -407,27 +335,7 @@ function Merge.boxes(boxes, step)
     return boxes, total
 end
 
-
-
 local HIDDEN_PAD, HIDDEN_CELL, COVER_SAMPLES = 1, 256, 5
-
-
-
-
-local function aabb(box)
-    local min, max = {}, {}
-    for k = 1, 3 do
-        local half = 0
-        for j = 1, 3 do half = half + math.abs(box.frame[k][j]) * box.sides[j] / 2 end
-        min[k], max[k] = box.center[k] - half, box.center[k] + half
-    end
-    return min, max
-end
-
-
-
-
-
 
 local function holds(box, x, y, z, pad)
     local center, f, sides = box.center, box.frame, box.sides
@@ -439,9 +347,6 @@ local function holds(box, x, y, z, pad)
     return true
 end
 
-
-
-
 local function pointAt(box, fx, fy, fz)
     local sides, center, f = box.sides, box.center, box.frame
     local s1, s2, s3 = fx * sides[1], fy * sides[2], fz * sides[3]
@@ -452,15 +357,6 @@ end
 
 local CORNERS = { { -1, -1, -1 }, { -1, -1, 1 }, { -1, 1, -1 }, { -1, 1, 1 },
     { 1, -1, -1 }, { 1, -1, 1 }, { 1, 1, -1 }, { 1, 1, 1 } }
-
-
-
-
-
-
-
-
-
 
 function Merge.hidden(boxes, cover)
     cover = cover or 0
@@ -477,7 +373,6 @@ function Merge.hidden(boxes, cover)
             end
         end
     end
-
     local function neighbours(item)
         local found, seen = {}, {}
         for x = math.floor(item.min[1] / HIDDEN_CELL), math.floor(item.max[1] / HIDDEN_CELL) do
@@ -510,7 +405,6 @@ function Merge.hidden(boxes, cover)
     local hidden, covered = 0, 0
     for _, item in ipairs(order) do
         local others = neighbours(item)
-
         for _, other in ipairs(others) do
             local inBounds = true
             for k = 1, 3 do
@@ -535,7 +429,6 @@ function Merge.hidden(boxes, cover)
                 end
             end
         end
-
         if not item.dropped and cover > 0 and #others > 0 then
             local n = COVER_SAMPLES
             local allowedOut = n ^ 3 - math.ceil(n ^ 3 * cover)
