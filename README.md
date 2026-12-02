@@ -24,7 +24,7 @@ The window has four lists, each with its own tabs. Rows are in collapsible group
 | **Objects** | **Core**: Transform (position, rotation, scale, color, shape, align), Physics (mass, friction, bounce, hardness, flags), Misc (visibility, model, reindexing ids, To atmo), Thrust (frames, direction, axes). **Joints**: the 24 joint slots; Place (position, Link, Align), Motor (axis, range, strength, velocity), Other (type, visibility). **Generate**: rows, rings and grids of new objects, each piece turned with Rot or the Rotate gizmo. |
 | **Atmo** | **Core**: Transform's rows as on Objects and To objects, no groups. **Generate**: as on Objects. **Atmo Play**: what only Atmo Play reads: Physics, Props (visibility, Collision, Motion), Thrust, Video (screens). |
 | **Players** | **Player**: start position, rotation, scale and part averages of the selected players, model reset. **Parts**: Transform, Physics, Thrust and Scoring of the selected body parts. **Joints**: Place, Motor, Physics and Scoring of the selected joints. |
-| **World** | The mod's name (where Save writes), its message lines (`|` starts the next one), the atmo's shader, map import, Export (Atmo, Mod), Atmo: Playable / Default (a playable atmo mod, or the atmo only drawn), Reset all (loads the classic mod). |
+| **World** | The mod's name (where Save writes), its message lines (`|` starts the next one), the atmo's shader, map import, Export (Atmo, Mod, Video mod), Atmo: Playable / Default (a playable atmo mod, or the atmo only drawn), Reset all (loads the classic mod). |
 
 - Number fields apply what you type when you leave them (click elsewhere) or press Enter, then show the
   new value as their placeholder. Esc while typing drops it. The Generate tab's fields keep their text:
@@ -32,36 +32,36 @@ The window has four lists, each with its own tabs. Rows are in collapsible group
 - Click objects in the world to select them. Shift + click adds to the selection.
 - The gizmo (Move, Rotate, Scale) works on everything selected. Hold Ctrl while dragging to snap
   (Ctrl + Shift: the fine step). The steps are in Settings > Snapping.
-- **In place** (the toggle left of the gizmo tools): Rotate and Scale, with the gizmo or the Rot / Scale rows, turn
-  and size each object around itself and leave the positions. Off: the selection turns and scales as one group
-  around its center. Objects and atmo objects; it stays as you left it (config.cfg).
+- **In place** (the toggle left of the gizmo tools): Rotate and Scale (gizmo or Rot / Scale rows) turn and size
+  each object around itself, positions unchanged. Off: the selection turns and scales as one group around its
+  center. Works on objects and atmo objects; kept in config.cfg.
 - **Shift** while dragging Move: the selection stops flush against other objects; drag past the middle of one
-  and it jumps to its other side. **Each** (default): every selected object stops by itself; **Group** (Settings >
-  Snapping): they keep their layout. Turned objects, spheres and pills stop where their real shapes meet (in a dense pile of them, by the boxes
-  around them). Keep Shift held until you let go.
+  to jump to its other side. **Each** (default): every selected object stops by itself; **Group** (Settings >
+  Snapping): they keep their layout. Turned objects, spheres and pills stop where their real shapes meet (in a
+  dense pile of them, at their bounding boxes). Keep Shift held until you let go.
 - **Joints** (Objects list): click a slot (Shift adds), or a joint's anchor in the world. **Link**: click one of
   its two objects' buttons, then an object in the world or the list; **Create / Update** writes it to every
   selected slot. With nothing picked in an empty slot, Create adds two joined objects. **Align** puts the anchor on
   the line between the two objects: Start, Center or End, on their surfaces with **Edge** lit.
-- **Align** (Core > Transform): press **Align to object** and click one; MGE's window hides and a top bar previews the
-  selection lined up with it (drag turns the camera):
-  X / Y / Z, then low to high along it: -Touch (against the reference's low side), Min, Center, Max, Touch (against its high
-  side; Z: on top). The touches take one axis.
-  Each or Group, with a line saying what will happen. Turned objects
-  and round shapes touch where they really meet. Atmo objects too.
+- **Align** (Core > Transform): press **Align to object** and click one. MGE's window hides and a top bar previews
+  the selection lined up with it (drag turns the camera). Pick X / Y / Z, then a place along it, low to high:
+  -Touch (against the reference's low side), Min, Center, Max, Touch (against its high side; Z: on top). The
+  touches take one axis. Each or Group, with a line saying what will happen. Turned objects and round shapes
+  touch where they really meet. Works on atmo objects too.
 - **Export** saves the selected objects (or a player's model) as an asset. **Import** adds one in
   front of the camera. Assets live in `mge/mge/assets/obj` and `mge/mge/assets/player`, and a few
   examples come with the download.
-- **Settings** (UI size, camera follow, snapping steps, max atmo objects) and the color picker's saved colors
+- **Settings** (UI size, camera follow, Max draws, snapping steps and more) and the color picker's saved colors
   are kept in `mge/mge/config.cfg`, so they stay between game sessions and over updates.
-- **Save** writes the mod to `data/mod/modmaker/<name>.tbm`, the name on **World → Core → Name** (the loaded mod's, `mge` for the classic mod; click it to change it). Saving over a file that isn't this mod's asks first. While you edit, MGE reloads a working copy
-  (`modmaker/mge-work.tbm`) so changes show in the game straight away.
+- **Save** writes the mod to `data/mod/modmaker/<name>.tbm`, named on **World → Core → Name** (the loaded mod's
+  name, `mge` for the classic mod; click it to change it). Saving over a file that isn't this mod's asks first.
+  While you edit, MGE reloads a working copy (`modmaker/mge-work.tbm`) so changes show in the game straight away.
 
 ### Players and their body parts (parts: experimental)
 
 The **Players** list's tab decides what everything acts on:
 
-- **Player tab:** whole players. The list has a row a player with its model (default body, or how many parts
+- **Player tab:** whole players. The list has a row per player with its model (default body, or how many parts
   changed); a click selects it (Shift adds), as do world clicks and Shift + drag. The list's buttons add,
   duplicate, import, export and delete players.
 - **Parts and Joints tabs:** single body parts and joints of the players' models, on a map of the default tori
@@ -103,14 +103,13 @@ the mod.
   - **New** adds a box in front of the camera, **Duplicate** and **Delete** work on the selected ones.
   - **Import** reads an `.atmo` from `assets/atmo` or `data/atmospheres` (the game's atmos and your own)
     and adds its objects where the file has them. **Export** writes the selected ones to `assets/atmo`.
-  - On this list the atmo objects are drawn in their own color and the mod's objects turn see-through.
-- **Editing:** the **Core** tab has the objects' Transform, on the selected atmo objects. The
-  gizmo, clicks and Shift + drag work the same. The last row has **To objects**.
-  The **Atmo Play** tab holds what only acts in a playable atmo mod (Atmo Play, below): the game's own atmo
-  ignores those lines. Physics (Mass, Friction, Bounce, Hardness, Flags; Static off makes a prop, pushable),
-  Props (Visible, Collision, Motion), Thrust and Video. Lines MGE doesn't edit (depth, graphics levels, animation)
-  are kept as written. The **Generate** tab works as on Objects, and its pieces
-  go to the atmo (no joints field there: atmos have none).
+  - On this list the mod's objects turn see-through.
+- **Editing:** the **Core** tab has Transform for the selected atmo objects; the gizmo, clicks and Shift + drag
+  work the same. The last row has **To objects**. The **Atmo Play** tab holds what only a playable atmo mod
+  reads (Atmo Play, below); the game's own atmo ignores those lines: Physics (Mass, Friction, Bounce, Hardness,
+  Flags; Static off makes a pushable prop), Props (Visible, Collision, Motion), Thrust and Video. Lines MGE doesn't
+  edit (depth, graphics levels, animation) are kept as written. The **Generate** tab works as on Objects, and its
+  pieces go to the atmo (no joints field: atmos have none).
 - **To atmo** (Objects → Core → Misc) moves the selected objects into the atmo and frees their ids. **To
   objects** moves atmo objects back while there are free ids. Objects joined by a joint stay.
 - **Saving:** Save keeps the atmo **inside the mod**, as `#@` comment lines the game skips (one file to
@@ -120,19 +119,18 @@ the mod.
   `modmaker/exp_<name>.tbm`, the mod without its atmo. Both ask the name first (default: the mod's), so wip and
   final copies don't change the mod's own name. The `exp_` prefix keeps exports apart from your mods: a mod's name
   never starts with it (loading `exp_foo.tbm` and saving writes `foo.tbm`), so an export replaces only an earlier
-  export of the same name, without asking. Mods saved before atmos went inside them open without their atmo:
-  bring an old `MGE - <mod>.atmo` back with the Atmo list's Import, then Save.
+  export of the same name, without asking. A mod whose atmo is only in an old `MGE - <mod>.atmo` file opens
+  without it: Import that file on the Atmo list, then Save.
 - **The game's own atmo** is unloaded when MGE starts, so the saved copy loaded in game doesn't show on
   top of the one you're editing. Your default atmo setting isn't changed.
-- **Players tab:** atmo objects remain visible as translucent ghosts, like on the Objects tab.
-- **Drawing:** the game draws only so many shapes per frame, and how many depends on its graphics settings.
-  MGE draws the nearest atmo objects on screen: in color on the Atmo list, as faint ghosts on the Objects
-  list. **Settings → Max draws** (5000 / 2000 / 1000 / 512, default 512) caps the shapes a frame: the mod's
+- **Drawing:** the game draws only so many shapes a frame, depending on its graphics settings. MGE draws the
+  nearest atmo objects on screen: in color on the Atmo list, as faint ghosts on the Objects and Players
+  lists. **Settings → Max draws** (5000 / 2000 / 1000 / 512, default 512) caps the shapes a frame: the mod's
   objects on screen count first, then the Generate preview and selection highlights on screen (nearest first),
   then the atmo; outlines past the nearest 16 only use what the atmo leaves. Lower keeps big maps' fps steady.
   **Settings → Shade** (off by default) fades atmo slightly with distance, so walls of one color stay apart.
-  On the Atmo list the selected atmo objects show in the highlight color (no extra shape each), so every
-  selected one shows however many there are.
+  On the Atmo list selected atmo objects show in the highlight color (no extra shape each), so all of them
+  show however many are selected.
 - **Convert map** has two budgets: **Budget** is how many boxes become objects (up to the free ids),
   **Atmo** is how many more go to the atmo (the smaller boxes). Budget 0 puts every box in the atmo and
   leaves the object ids free. The placement view draws those boxes in purple.
@@ -146,14 +144,14 @@ each player, in fights, and the game records those moves, so replays need nothin
 - **World → Atmo: Playable / Default** (for the whole mod, whatever is selected). Playable makes the mod playable, one undo step:
   - its static objects move into the atmo (like To atmo; dynamic, joint-linked and model objects stay objects),
   - fights in the editor are solid: MGE moves the pool with the same code Atmo Play uses (hide the window
-    with F1 to play: the atmo stays drawn, as it looks in game),
-  - **Save** writes one file into `modmaker/` like any mod: the mod, the atmo inside it (as `#@` comment lines
-    the game skips) and a pool of hidden static objects on every free id. No separate `.atmo` file.
+    with F1 to play),
+  - **Save** writes one file into `modmaker/` like any mod: the mod, its atmo inside it and a pool of hidden
+    static objects on every free id. No separate `.atmo` file.
 
   Default makes it an ordinary mod again (the atmo only drawn, still saved inside the mod). The objects Playable
   moved into the atmo become objects again, on their old ids when those are free, as many as there are free ids;
   MGE says how many stay in the atmo when ids run out (To objects moves them later). The atmo's own objects stay.
-  Playable remembers the objects it moved with a `mge_was_object` line, saved with the atmo (the game skips it).
+  Playable marks the objects it moved with a `mge_was_object` line saved with the atmo (the game skips it).
   Switching to Playable again moves static objects added since.
 - Opening a playable mod reads its atmo back into the Atmo list and the Atmo row shows Playable; the pool isn't shown
   (it's made again from the free ids on every save and reload).
@@ -162,7 +160,7 @@ each player, in fights, and the game records those moves, so replays need nothin
 - **Atmo Play** comes with MGE (`atmoplay.lua` and `atmoplay/` in MGE's folder: `/ls mge/atmoplay.lua`) and
   as its own small release for players (`atmoplay.zip`). While MGE is open, Atmo Play leaves playable mods
   to MGE.
-- **Hiding the window (F1)** now always draws the atmo as it looks in game (its own colors, no selection).
+- **Hiding the window (F1)** draws the atmo as it looks in game (its own colors, no selection).
 
 ### Video screens (experimental)
 
@@ -172,11 +170,11 @@ A box in the atmo can show a video, with sound, for players running **Atmo Play*
    `data/script/mge/tools/video_convert.cmd` and answer its questions. It lands in MGE's assets, in
    `mge/assets/videos/<name>/`.
    At the end it offers another one: drag the next video into its window.
-2. **Add a screen:** on the Atmo list's **Atmo Play** tab, **Video** group, **Add screen** and pick the video: a box in its shape
-   appears facing you. Or select a box you have and give it one with **Video**. It plays right away, here and
-   in game: **On** (the default) / off, **Loop** repeats it, **Sound** picks the one video heard.
-3. **Save** as usual: it writes no video, so it stays quick and your versions stay small. The screens play
-   from their folders on your PC. A mod that already holds video (one you exported) is written without it:
+2. **Add a screen:** on the Atmo list's **Atmo Play** tab, **Video** group, press **Add screen** and pick the
+   video: a box in its shape appears facing you. Or give a selected box one with **Video**. It plays right away,
+   here and in game: **On** (the default) / off, **Loop** repeats it, **Sound** picks the one video heard.
+3. **Save** as usual: it writes no video, so saving stays quick and your versions small. The screens play
+   from their folders on your PC. A mod that already holds video (one you exported) is saved without it:
    Save asks first.
 4. **Share:** small videos (up to a few hundred MB): **World → Export → Video mod** writes
    `modmaker/exp_<name>_video.tbm`, the mod with its videos packed in (a little each frame, progress in chat),
@@ -194,11 +192,11 @@ A box in the atmo can show a video, with sound, for players running **Atmo Play*
 - Size and speed: the default is 360 pixels high, 24 fps, gray. 360-480 high stays sharp and light; 720 loads
   slowly (it plays full size only with one video on a fast PC). Each video also gets half and quarter height
   copies while they're 120+ high (~45% more): screens small on screen load those, and when loading takes too
-  long every video goes a size down. Phone videos come out upright. Colors (one question): 1 gray (default), 2 / 3 / 4 = 64 / 128 / 256
-  colors a texture (256: a third of full color's size, loading 2.4x faster; 64 ~20% faster still), 5 full color.
-  Fewer frames per second (asked, or `-Fps`) shrink it and lighten playback.
-- A video mod holds up to 1.9 GB of video (1.5 GB tried; loading a mod that big freezes the game a few
-  seconds). The converter tells the size before it starts; Export says what it leaves out.
+  long every video goes a size down. Phone videos come out upright. Colors (one question): 1 gray (default),
+  2 / 3 / 4 = 64 / 128 / 256 colors a texture (256: a third of full color's size, loading 2.4x faster; 64 ~20%
+  faster still), 5 full color. Fewer frames per second (asked, or `-Fps`) shrink it and lighten playback.
+- A video mod holds up to 1.9 GB of video (1.5 GB tested). The converter tells the size before it starts;
+  Export says what it leaves out.
 - In MGE the videos play on the Atmo list and with the window hidden (F1); the other lists show screens as
   ghosts.
 
@@ -209,7 +207,7 @@ A box in the atmo can show a video, with sound, for players running **Atmo Play*
 | F1 | Hide / show the window |
 | Alt + Q / W / E | Move / Rotate / Scale tool (press again to turn it off) |
 | Shift while dragging Move | Stop against other objects |
-| Shift + Z / Shift + Y | Undo / redo (50 steps; the selection stays as it is). Kept until another mod loads: rules applied in the game's menu (an undo step themselves) and new fights keep it and the edits |
+| Shift + Z / Shift + Y | Undo / redo (50 steps; the selection stays). Kept until another mod loads: new fights and rules applied in the game's menu (an undo step themselves) keep the history and the edits |
 | Ctrl + Shift + Z / Y | Selection back / forward (Objects except its Joints tab, Atmo, and the Players list's part tabs, 50 steps): brings back a selection a misclick replaced |
 | Ctrl + S | Save |
 | Ctrl + A | Select / deselect all (objects, atmo objects, players, env joints on the Joints tab, or on the part tabs the shown player's parts or joints) |
@@ -234,10 +232,10 @@ These come from the game:
 
 - The code is Lua 5.1 (the game's version). Each module registers itself on the global `MGE` table,
   see `mge/main.lua`.
-- Tests: `lua5.1 mge/tests/run.lua` checks file parsing, the matrix math and the map converter,
-  without the game. Everything else is checked in game.
-- Release zip: `powershell -ExecutionPolicy Bypass -File mge/tools/package.ps1` runs the tests and
-  writes `data/script/mge.zip`.
+- Tests: `lua5.1 mge/tests/run.lua` checks what runs without the game (file parsing, math, map converter,
+  atmo, Atmo Play and more). Everything else is checked in game.
+- Release zips: `powershell -ExecutionPolicy Bypass -File mge/tools/package.ps1` runs the tests and
+  writes `data/script/mge.zip` and `atmoplay.zip`.
 - The map importer's design notes and status are in `docs/map-import-plan.md`.
 
 ## License
