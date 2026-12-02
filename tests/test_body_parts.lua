@@ -329,6 +329,44 @@ T.test("body parts: single-number lines, classic values, set with the twins", fu
     T.eq(BodyParts.number(section, "l_thigh", "flag"), 0, "no Mirror: twin kept")
 end)
 
+T.test("body parts: number lines' text as written, for the rows' placeholders", function()
+    local section = BodyParts.parseSection({ "   body r_thigh", "      friction 0.300000", "      bounce x",
+        "   joint r_knee", "      strength 3.00 1" })
+    T.eq(BodyParts.numberText(section, "body", "R_THIGH", "friction"), "0.300000", "trailing zeros kept")
+    T.eq(BodyParts.numberText(section, "body", "r_thigh", "bounce"), nil, "not a number")
+    T.eq(BodyParts.numberText(section, "body", "l_thigh", "friction"), nil, "not set")
+    T.eq(BodyParts.numberText(section, "joint", "r_knee", "strength"), "3.00", "first value")
+end)
+
+T.test("body parts: number writes keep the line's decimals, never round", function()
+    local keep = MGE.FileHandler.keepDecimals
+    T.eq(keep("0.5", "0.300000"), "0.500000", "padded")
+    T.eq(keep("2", "0.2500"), "2.0000", "whole gets the dot")
+    T.eq(keep("0.12345", "0.25"), "0.12345", "typed precision kept")
+    T.eq(keep("0.5", nil), "0.5", "new line as typed")
+    T.eq(keep("0.5", "1e-05"), "0.5", "exponent: no guide")
+    T.eq(keep("-1", "3.00 1"), "-1.00", "first value's decimals")
+    local precise = MGE.FileHandler.formatPrecise
+    T.eq(precise(0.25, 4), "0.2500", "usual decimals")
+    T.eq(precise(0.5, 2, "0.300000"), "0.500000", "old line's when more")
+    T.eq(precise(0.125, 2), "0.125", "typed kept")
+    T.eq(precise(20, nil), "20", "whole lines plain")
+    local section = BodyParts.parseSection({ "   body r_thigh", "      density 0.25", "   body l_thigh",
+        "      density 0.123456", "   joint r_knee", "      strength 3" })
+    BodyParts.setNumber(section, { "r_thigh" }, "density", 0.5, true)
+    T.eq(BodyParts.numberText(section, "body", "r_thigh", "density"), "0.5000", "body line: usual decimals")
+    T.eq(BodyParts.numberText(section, "body", "l_thigh", "density"), "0.500000", "twin keeps its own")
+    BodyParts.setNumber(section, { "head" }, "friction", 1, false)
+    T.eq(BodyParts.numberText(section, "body", "head", "friction"), "1.000000", "new line: usual decimals")
+    BodyParts.setJointNumber(section, { "r_knee" }, "strength", 4, false)
+    T.eq(BodyParts.numberText(section, "joint", "r_knee", "strength"), "4.00", "joint line")
+    BodyParts.setJointNumber(section, { "r_knee" }, "point_hit", 40, false)
+    T.eq(BodyParts.numberText(section, "joint", "r_knee", "point_hit"), "40", "whole keys plain")
+    BodyParts.setNumber(section, { "r_thigh" }, "flag", 16, false)
+    T.eq(BodyParts.numberText(section, "body", "r_thigh", "flag"), "16", "flag stays whole")
+    T.eq(BodyParts.formatValue("body", "density", 0.25), "0.2500", "classic placeholder in usual decimals")
+end)
+
 T.test("body parts: joint lines, classic values, moves with Mirror and without moving one twice", function()
     local section = BodyParts.parseSection({ "   joint r_elbow", "      range 2.00 0.10", "      strength 3.00" })
     T.nearList(BodyParts.range(section, "r_elbow"), { 2, 0.1 }, 1e-12, "range as written")
@@ -822,6 +860,13 @@ T.test("body parts: shared placeholders show mixed where the selection differs",
     T.eq(Rows.degreeHint(44.6).text, "45", "whole degrees")
     local mixed = Rows.sharedHints({ 0.1, 0.1000000001 }, 1, function(v) return v end, Rows.numberHint)
     T.eq(mixed[1].text, "0.1", "joint-style noise isn't mixed")
+
+    -- object / atmo physics lines: the game's decimals at least, the old line's if more, typed never rounded
+    local mass, friction = { decimals = 4 }, { decimals = 2 }
+    T.eq(Rows.formatProperty(mass, 0.1), "0.1000", "game's decimals")
+    T.eq(Rows.formatProperty(friction, 0.125), "0.125", "typed kept")
+    T.eq(Rows.formatProperty(friction, 0.5, "10000.000000"), "0.500000", "old line's decimals")
+    T.eq(Rows.formatProperty(friction, 10000, "10000"), "10000.00", "game's when the line had fewer")
 end)
 
 T.test("body parts: thrust lines, mirrored to the twin with x reversed; off drops them", function()

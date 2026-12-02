@@ -55,6 +55,32 @@ local function numberRow(holder, joints, label, name, key, count, help)
     end, hintsOf(joints, key, count), help)
 end
 
+-- one-number rows (Rows.numberRows, as the other editors'); decimals: the lines' usual ones in mod files
+local MOTOR_ROWS = {
+    { "jointStrength", "Strength", "strength", nil, "The joint's strength (its motor force)." },
+    { "jointVelocity", "Velocity", "velocity", nil, "The joint's motor velocity." },
+}
+local DECIMALS = { strength = 2, velocity = 2 }
+
+---Strength, Velocity: shown as the line writes it (else the default in its usual decimals), written keeping them
+---@param holder UIElement
+---@param joints FileParserEnvObjJoint[]
+local function buildMotorNumbers(holder, joints)
+    local FileHandler = MGE.FileHandler
+    Rows.numberRows(holder, joints, MOTOR_ROWS, function(joint, key)
+        return tonumber((valueOf(joint, key) or ""):match("^%s*(%S+)"))
+    end, function(key, value)
+        Joints.setProps(selectedJoints(), key, function(joint)
+            return FileHandler.formatPrecise(value, DECIMALS[key], joint.props[key])
+        end)
+    end, function(joint, key)
+        local line = (joint.props[key] or ""):match("^%s*(%S+)")
+        if tonumber(line) then return line end
+        local v = tonumber(DEFAULTS[key])
+        return v and FileHandler.formatPrecise(v, DECIMALS[key])
+    end)
+end
+
 ---Sets a whole prop to one value on the selected joints
 ---@param key string
 ---@param value string
@@ -254,10 +280,7 @@ local GROUPS = {
             numberRow(holder, joints, "Range", "jointRange", "range", 2,
                 "Limits, high then low (1.5: 90 degrees, 3: 180).\n" ..
                 "4 -4 with a motor: keeps turning.")
-            numberRow(holder, joints, "Strength", "jointStrength", "strength", 1,
-                "The joint's strength (its motor force).")
-            numberRow(holder, joints, "Velocity", "jointVelocity", "velocity", 1,
-                "The joint's motor velocity.")
+            buildMotorNumbers(holder, joints)
         end) },
     { id = "other", label = "Other", contents = "Type, Visible",
         build = needsJoint(function(holder, joints)

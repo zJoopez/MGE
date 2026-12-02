@@ -63,11 +63,22 @@ end
 ---@return number?
 local function jointNumber(it, key) return BodyParts.jointNumber(it.section, it.name, key) end
 
+-- the number rows' text: the file's, else the classic value in the line's usual decimals (trailing zeros tell
+-- the precision)
+local function bodyText(it, key)
+    local v = bodyNumber(it, key)
+    return BodyParts.numberText(it.section, "body", it.name, key) or (v and BodyParts.formatValue("body", key, v))
+end
+local function jointText(it, key)
+    local v = jointNumber(it, key)
+    return BodyParts.numberText(it.section, "joint", it.name, key) or (v and BodyParts.formatValue("joint", key, v))
+end
+
 ---@param key string
 ---@param value number
 local function writeJointNumber(key, value)
     editJoints(function(section, names, mirrorX)
-        BodyParts.setJointLine(section, names, key, MGE.FileHandler.formatNumber(value), mirrorX ~= nil)
+        BodyParts.setJointNumber(section, names, key, value, mirrorX ~= nil)
     end)
 end
 
@@ -370,7 +381,7 @@ local function jointPlace(holder, joints)
     end, any and gizmoHints(center) or NOT_SET, "Center of the selected joints in the player's\nlayout (as the mod file).")
     highlightJointLabels()
 
-    numberRows(holder, joints, JOINT_RADIUS, jointNumber, writeJointNumber)
+    numberRows(holder, joints, JOINT_RADIUS, jointNumber, writeJointNumber, jointText)
     linkRows(holder)
 end
 
@@ -405,7 +416,7 @@ local function jointMotor(holder, joints)
         end)
     end, Rows.sharedHints(joints, 2, function(j) return BodyParts.range(j.section, j.name) end, hint),
         "How far it bends: its two limits as the mod\nwrites them (classic elbow 2.3, 0.05).\nSet on all selected.")
-    numberRows(holder, joints, JOINT_MOTOR, jointNumber, writeJointNumber)
+    numberRows(holder, joints, JOINT_MOTOR, jointNumber, writeJointNumber, jointText)
 end
 
 ---------------------------------------------------------------------------------------------------- pages
@@ -416,13 +427,13 @@ local BODY_GROUPS = {
     { id = "transform", label = "Transform", contents = "Pos, Rot, Scale, Grip size, Shape", build = bodyTransform },
     { id = "physics", label = "Physics", contents = "Density, Friction, Bounce, Hardness, Flags",
         build = function(holder, parts)
-            numberRows(holder, parts, BODY_PHYSICS, bodyNumber, writeBodyNumber)
+            numberRows(holder, parts, BODY_PHYSICS, bodyNumber, writeBodyNumber, bodyText)
             flagRow(holder, parts)
         end },
     { id = "thrust", label = "Thrust", contents = "Frames, Direction, Axes", build = bodyThrust },
     { id = "scoring", label = "Scoring", contents = "Multiplier, Trig score, Score once",
         build = function(holder, parts)
-            numberRows(holder, parts, BODY_SCORING, bodyNumber, writeBodyNumber)
+            numberRows(holder, parts, BODY_SCORING, bodyNumber, writeBodyNumber, bodyText)
             onceRow(holder, parts, bodyNumber, writeBodyNumber)
         end },
 }
@@ -431,10 +442,12 @@ local JOINT_GROUPS = {
     { id = "place", label = "Place", contents = "Pos, Radius, Link, Align", build = jointPlace },
     { id = "motor", label = "Motor", contents = "Axis, Range, Strength, Velocity", build = jointMotor },
     { id = "physics", label = "Physics", contents = "Friction, Bounce, Hardness,\nDismember, Fracture",
-        build = function(holder, joints) numberRows(holder, joints, JOINT_PHYSICS, jointNumber, writeJointNumber) end },
+        build = function(holder, joints)
+            numberRows(holder, joints, JOINT_PHYSICS, jointNumber, writeJointNumber, jointText)
+        end },
     { id = "scoring", label = "Scoring", contents = "Multiplier, Dm score, Trig score, Score once",
         build = function(holder, joints)
-            numberRows(holder, joints, JOINT_SCORING, jointNumber, writeJointNumber)
+            numberRows(holder, joints, JOINT_SCORING, jointNumber, writeJointNumber, jointText)
             onceRow(holder, joints, jointNumber, writeJointNumber)
         end },
 }

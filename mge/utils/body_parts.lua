@@ -162,6 +162,35 @@ function BodyParts.number(section, name, key)
     return BodyParts.NUMBER_DEFAULTS[key]
 end
 
+-- each number line's usual decimals in mod files (game-written: density "0.2500", friction "0.300000");
+-- the rest are whole or written plain
+BodyParts.DECIMALS = {
+    body = { density = 4, friction = 6, bounce = 6, hardness = 6 },
+    joint = { radius = 2, strength = 2, velocity = 2, friction = 6, bounce = 6, hardness = 6 },
+}
+
+---A number line's value as MGE writes it: the line's usual decimals, or the old line's (FileHandler.formatPrecise)
+---@param kind "body"|"joint"
+---@param key string
+---@param value number
+---@param old string?
+---@return string
+function BodyParts.formatValue(kind, key, value, old)
+    return MGE.FileHandler.formatPrecise(value, BodyParts.DECIMALS[kind][key], old)
+end
+
+---A number line's first value as the file writes it ("0.300000"), nil when not set or not a number
+---@param section BodySection
+---@param kind "body"|"joint"
+---@param name string
+---@param key string
+---@return string?
+function BodyParts.numberText(section, kind, name, key)
+    local part = BodyParts.part(section, kind, name)
+    local s = part and (BodyParts.getProp(part, key) or ""):match("^(%S+)")
+    return tonumber(s) and s or nil
+end
+
 ---The names with their twins added (Mirror), each once. With section, an extra limb's twin only when the
 ---section has it (else editing it would add a new, unconnected limb)
 ---@param names string[]
@@ -180,6 +209,20 @@ function BodyParts.withTwins(names, mirror, section, kind)
     return out
 end
 
+---Sets a single-number line on the parts (and their twins with mirror), each keeping its decimals
+---@param section BodySection
+---@param kind "body"|"joint"
+---@param names string[]
+---@param key string
+---@param value number
+---@param mirror boolean?
+local function setNumberValue(section, kind, names, key, value, mirror)
+    for _, n in ipairs(BodyParts.withTwins(names, mirror, section, kind)) do
+        local part = BodyParts.part(section, kind, n, true) --[[@as BodyPart]]
+        BodyParts.setProp(part, key, BodyParts.formatValue(kind, key, value, BodyParts.getProp(part, key)))
+    end
+end
+
 ---Sets a single-number line on the bodies (and their twins with mirror)
 ---@param section BodySection
 ---@param names string[]
@@ -187,10 +230,24 @@ end
 ---@param value number
 ---@param mirror boolean?
 function BodyParts.setNumber(section, names, key, value, mirror)
-    local text = key == "flag" and tostring(math.floor(value + 0.5)) or MGE.FileHandler.formatNumber(value)
-    for _, n in ipairs(BodyParts.withTwins(names, mirror, section, "body")) do
-        BodyParts.setProp(BodyParts.part(section, "body", n, true) --[[@as BodyPart]], key, text)
+    if key == "flag" then
+        local text = tostring(math.floor(value + 0.5))
+        for _, n in ipairs(BodyParts.withTwins(names, mirror, section, "body")) do
+            BodyParts.setProp(BodyParts.part(section, "body", n, true) --[[@as BodyPart]], key, text)
+        end
+        return
     end
+    setNumberValue(section, "body", names, key, value, mirror)
+end
+
+---Sets a single-number joint line on the joints (and their twins with mirror)
+---@param section BodySection
+---@param names string[]
+---@param key string
+---@param value number
+---@param mirror boolean?
+function BodyParts.setJointNumber(section, names, key, value, mirror)
+    setNumberValue(section, "joint", names, key, value, mirror)
 end
 
 -- the body flag's bits; inverted ones (game's "No grip", "No DQ") are named for what the bit turns off.

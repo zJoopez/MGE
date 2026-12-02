@@ -17,6 +17,30 @@ function FileHandler.formatNumber(value)
     return s
 end
 
+---A number's text padded with zeros to the guide's decimals (the line's old value, or a format's), so the
+---line keeps showing its precision. Only pads, never rounds
+---@param text string
+---@param guide string? only its first value counts; "1e-05" gives none
+---@return string
+function FileHandler.keepDecimals(text, guide)
+    local want = guide and (guide:match("^%s*(%S+)") or ""):match("^[-+]?%d*%.(%d+)$")
+    local have = text:match("%.(%d*)$")
+    if not want or (have and #have >= #want) or not text:match("^[-+]?%d*%.?%d*$") then return text end
+    return (have and text or text .. ".") .. string.rep("0", #want - #(have or ""))
+end
+
+---A number line's value: at least `decimals` (the line's usual precision in mod files) or the old line's,
+---more when the value has them (up to formatNumber's); trailing zeros tell the precision
+---@param value number
+---@param decimals integer?
+---@param old string? the line before
+---@return string
+function FileHandler.formatPrecise(value, decimals, old)
+    local text = FileHandler.formatNumber(value)
+    if decimals and decimals > 0 then text = FileHandler.keepDecimals(text, "0." .. string.rep("0", decimals)) end
+    return FileHandler.keepDecimals(text, old)
+end
+
 ---@param ... number
 ---@return string space separated numbers
 function FileHandler.formatNumbers(...)

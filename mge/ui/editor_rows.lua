@@ -414,16 +414,27 @@ end
 ---@param rows NumberRow[]
 ---@param read fun(item: any, key: string): number? nil: not set
 ---@param write fun(key: string, value: number)
-function Rows.numberRows(holder, items, rows, read, write)
+---@param readText (fun(item: any, key: string): string?)? the file's text: shown as is (trailing zeros tell
+---the precision) when every item has the same
+function Rows.numberRows(holder, items, rows, read, write, readText)
     for _, row in ipairs(rows) do
         local name, key, min, whole = row[1], row[3], row[4], row[6]
+        local hints = Rows.sharedHints(items, 1, function(it) return read(it, key) end, Rows.numberHint)
+        local hint = hints[1]
+        if readText and type(hint) == "table" then
+            local text = readText(items[1], key)
+            for k = 2, #items do
+                if not text then break end
+                if readText(items[k], key) ~= text then text = nil end
+            end
+            if text then hints[1] = { text = text, value = hint.value } end
+        end
         Rows.inputs[name] = createInputRow(row[2], holder, function()
             local typed = readInputs(Rows.inputs[name], 1)[1]
             if not typed or #items == 0 then return end
             if whole then typed = math.floor(typed + 0.5) end
             write(key, min and math.max(typed, min) or typed)
-        end, Rows.sharedHints(items, 1, function(it) return read(it, key) end, Rows.numberHint),
-            row[5] .. "\nSet on all selected.", nil, whole and { whole = true } or nil)
+        end, hints, row[5] .. "\nSet on all selected.", nil, whole and { whole = true } or nil)
     end
 end
 
@@ -620,13 +631,15 @@ local PROPERTIES = {
     hardness = { min = 0, default = 0, decimals = 6 },
 }
 
----As the game writes it, e.g. mass 0.1 -> "0.1000"
+---At least the game's decimals (mass 0.1 -> "0.1000") or the old line's, more when typed; never rounds
 ---@param property EditorProperty
 ---@param value number
+---@param old string? the line before
 ---@return string
-local function formatProperty(property, value)
-    return string.format("%." .. property.decimals .. "f", value)
+local function formatProperty(property, value, old)
+    return MGE.FileHandler.formatPrecise(value, property.decimals, old)
 end
+Rows.formatProperty = formatProperty
 
 ---Sets a property on the edit selection (atmo: lines only); the row raised it to the property's min
 ---@param key "mass"|"friction"|"bounce"|"hardness"
@@ -638,7 +651,7 @@ local function setProperty(key, value)
 
     local property = PROPERTIES[key]
     for _, v in ipairs(selectedObjects) do
-        v.props[key] = formatProperty(property, value)
+        v.props[key] = formatProperty(property, value, v.props[key])
         if property.setter and not atmo then property.setter(v.id - 1, value) end
     end
     History.commit()
@@ -663,18 +676,28 @@ local PROPERTY_ROWS = {
 Rows.PROPERTY_INPUTS = {}
 for i, row in ipairs(PROPERTY_ROWS) do Rows.PROPERTY_INPUTS[i] = row[1] end
 
----Mass, Friction, Bounce, Hardness rows (Rows.numberRows): the line, else the live value, else the default
+---@param obj FileParserEnvObj
+---@param key string
+---@return number
+local function propertyValue(obj, key)
+    local property = PROPERTIES[key]
+    return tonumber(obj.props[key])
+        or (property.getter and obj.kind ~= "atmo" and property.getter(obj.id - 1))
+        or property.default
+end
+
+---Mass, Friction, Bounce, Hardness rows (Rows.numberRows): the line, else the live value, else the default.
+---Shown as the line writes it, else in the game's decimals (trailing zeros tell the precision)
 ---@param holder UIElement
 ---@param selected FileParserEnvObj[]
 local function buildPropertyRows(holder, selected)
     local rows = {}
     for i, row in ipairs(PROPERTY_ROWS) do rows[i] = { row[1], row[2], row[3], PROPERTIES[row[3]].min, row[4] } end
-    Rows.numberRows(holder, selected, rows, function(obj, key)
-        local property = PROPERTIES[key]
-        return tonumber(obj.props[key])
-            or (property.getter and obj.kind ~= "atmo" and property.getter(obj.id - 1))
-            or property.default
-    end, setProperty)
+    Rows.numberRows(holder, selected, rows, propertyValue, setProperty, function(obj, key)
+        local line = (obj.props[key] or ""):match("^%s*(%S+)")
+        if tonumber(line) then return line end
+        return formatProperty(PROPERTIES[key], propertyValue(obj, key))
+    end)
 end
 
 ---Writes a prop on the edit selection; commits and applies if anything changed
