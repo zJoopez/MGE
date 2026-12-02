@@ -71,11 +71,15 @@ Config.ENTRIES = {
         set = function(v)
             if MGE.Playable.cacheBefore() == nil then MGE.Playable.giveCacheBack(v) end
             Config.values.replayCache = MGE.Playable.cacheBefore()
+            -- out of the file too, or each start gives it back again (apply saves once all are set)
+            if Config.values.replayCache == nil then Config.saveAfterApply = true end
         end },
 }
 
 ---@type table<string, number|boolean> values read from the file, by key
 Config.values = {}
+---@type boolean? an entry's set changed the file's value: apply writes the file once all are set
+Config.saveAfterApply = nil
 ---@type number[][] the color picker's saved colors, r g b a with 1 for 255
 Config.palette = {}
 
@@ -185,6 +189,10 @@ function Config.apply()
     for _, entry in ipairs(Config.ENTRIES) do
         local v = Config.values[entry.key]
         if v ~= nil then pcall(entry.set, v) end
+    end
+    if Config.saveAfterApply then
+        Config.saveAfterApply = nil
+        Config.save()
     end
 end
 

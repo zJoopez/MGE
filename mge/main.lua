@@ -852,7 +852,8 @@ local function onKeyDown(key)
 end
 add_hook("key_down", MGE.hookname, function(key)
     local result = onKeyDown(key)
-    if result == 1 then consumedKeys[key] = true end
+    -- a press passed on clears a mark whose release never came (focus lost before it)
+    consumedKeys[key] = result == 1 or nil
     return result
 end)
 

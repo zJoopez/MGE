@@ -57,7 +57,7 @@ end
 ---@field frames integer
 ---@field audio boolean
 ---@field divs integer[]
----@field bytes integer? its files together (converters before 2026-12-01: none)
+---@field bytes integer? its files together (older converters write none)
 ---@field frame string "WxH"
 ---@field texture string "WxH"
 ---@field sizes string "1,2,4"

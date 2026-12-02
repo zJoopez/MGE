@@ -599,11 +599,38 @@ run("MGE open: the mod is forgotten, read again once MGE closes", function(game)
         game.lm("arena.tbm")
         T.eq(Runtime.state.loaded, first, "MGE plays it: Atmo Play's left as it was")
         MGE.running = false
+        local before = #game.log
+        game.play(3, false, 5) -- MGE closed mid-fight: the old mod's ids may be another mod's now
+        T.eq(#game.since(before), 0, "nothing moved till the next fight reads the mod")
         game.lm("arena.tbm")
         T.ok(Runtime.state.loaded ~= first, "MGE closed: read again (MGE may have changed it)")
+        T.ok(#game.play(3) > 0, "moving again")
     end)
     MGE = nil
     assert(ok, err)
+end)
+
+run("MGE open, no fight under it: the mod keeps playing once it closes", function(game)
+    startRuntime()
+    game.lm("arena.tbm")
+    MGE = { running = true }
+    local moved = #game.play(3)
+    MGE = nil
+    T.eq(moved, 0, "MGE open: MGE plays it")
+    T.ok(#game.play(3, false, 3) > 0, "closed, still the world's mod: moved")
+end)
+
+run("the cache atmo not written: none of it drawn, the player's stays", function(game)
+    local Runtime = startRuntime()
+    local open = Files.Open
+    Files.Open = function(path, mode) -- read-only atmospheres folder
+        if mode == FILES_MODE_WRITE and path:match("%.atmo$") then return {} end
+        return open(path, mode)
+    end
+    game.lm("arena.tbm")
+    T.eq(Runtime.state.drawer, nil, "no plain shapes over the player's atmo")
+    T.eq(Runtime.state.drawnByUs, false)
+    T.ok(table.concat(game.said, "\n"):find("isn't drawn", 1, true) ~= nil, "said")
 end)
 
 run("the window's side: its setters, kept in atmoplay.cfg, silent", function(game)

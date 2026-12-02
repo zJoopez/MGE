@@ -61,6 +61,34 @@ T.test("config: apply and save reach the modules", function()
     Config.values = {}
 end)
 
+T.test("config: a replaycache given back on start leaves the file", function()
+    local saved = { Playable = MGE.Playable, save = Config.save, get = get_option, set = set_option }
+    local cache, before = 0, nil
+    get_option = function(name) if name == "replaycache" then return cache end end
+    set_option = function(name, v) if name == "replaycache" then cache = v end end
+    MGE.Playable = {
+        cacheBefore = function() return before end,
+        giveCacheBack = function(v) if cache == 0 then cache = v end end,
+    }
+    local writes = {}
+    Config.save = function() writes[#writes + 1] = Config.values.replayCache or "none" end
+    local ok, err = pcall(function()
+        Config.values = Config.parse("replayCache 50\n")
+        Config.apply()
+        T.eq(cache, 50, "given back")
+        T.eq(table.concat(writes, ","), "none", "saved once, without it")
+        Config.apply() -- the next start: nothing to give back, nothing written
+        T.eq(#writes, 1)
+        before = 50 -- a restart while props have it off: kept, not written
+        Config.values = Config.parse("replayCache 50\n")
+        Config.apply()
+        T.eq(#writes, 1)
+    end)
+    MGE.Playable, Config.save, get_option, set_option = saved.Playable, saved.save, saved.get, saved.set
+    Config.values = {}
+    assert(ok, err)
+end)
+
 T.test("config: the wheel steps", function()
     local saved = { Config.wheelStep, Config.wheelFineStep }
     Config.values = Config.parse("wheelStep 1\nwheelFineStep 0.01\n")

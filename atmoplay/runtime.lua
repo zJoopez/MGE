@@ -41,6 +41,7 @@ local state = {
     ourLoad = false, -- Atmospheres.LoadAtmo is Atmo Play's call right now
     playerAtmo = nil, ---@type string? the player's own atmo (what comes back)
     cacheBefore = nil, ---@type number? the player's replaycache while a mod with props has it off
+    stale = false, -- a fight began under MGE: the loaded mod may not be the world's any more, idle till read again
 }
 Runtime.state = state
 
@@ -241,16 +242,17 @@ local function drawModAtmo(atmoLines, dynamics, own)
     -- the next fight's start reloads, onMatchBegin)
     state.level = Drawer.graphicsLevel()
     local split = Drawer.split(atmoLines, dynamics and dynamics.byIndex, state.level)
-    state.drawer = Drawer.new(split, dynamics and dynamics.byIndex)
-    state.drawer.left = split.game
-    state.drawer.gameObjects = Drawer.gameObjects(own)
-    if split.screens[1] then state.occluders = Video.occludersOf(split.items, dynamics and dynamics.byIndex) end
     if not writeLines(Runtime.ATMO_FOLDER .. Runtime.CACHE_ATMO, split.gameLines) then
         say("couldn't write data/atmospheres/" .. Runtime.CACHE_ATMO .. ", the atmo isn't drawn")
         return false
     end
     local drawn = loadAtmo(Runtime.CACHE_ATMO)
     state.drawnByUs = drawn
+    if not drawn then return false end -- the plain shapes alone would mix with the player's atmo
+    state.drawer = Drawer.new(split, dynamics and dynamics.byIndex)
+    state.drawer.left = split.game
+    state.drawer.gameObjects = Drawer.gameObjects(own)
+    if split.screens[1] then state.occluders = Video.occludersOf(split.items, dynamics and dynamics.byIndex) end
     return drawn, split.screens
 end
 
@@ -439,6 +441,7 @@ end
 ---@param mod AtmoPlayRead? readMod's, if already read
 local function switchMod(name, mod)
     state.modName = name
+    state.stale = false
     mod = mod or readMod(name)
     state.modRaw, state.signature = mod.raw, mod.signature
     state.drawError, state.ghostError = nil, nil -- each mod reports its own once
@@ -472,6 +475,11 @@ function Runtime.mgeRunning()
     return type(mge) == "table" and mge.running == true
 end
 
+---The loaded mod moves and draws: not while MGE runs, nor after it until the next match_begin reads the mod
+local function playing()
+    return not state.stale and not Runtime.mgeRunning()
+end
+
 ---Runs a dynamics.lua call; an error stops the props, not the static pool
 local function runDynamics(fn, ws)
     local loaded = state.loaded
@@ -488,6 +496,7 @@ local function onMatchBegin()
     debugCall("event", "match_begin")
     if Runtime.mgeRunning() then
         state.modName = nil -- read again once MGE closes
+        state.stale = true -- MGE may switch or change the mod: its pool ids may be another mod's
         return
     end
     local name = get_game_rules().mod
@@ -522,7 +531,7 @@ end
 
 ---pre_draw: replays are watched here (before draw3d draws the props; in draw2d a swap showed one frame late)
 local function onPreDraw()
-    if state.loaded and state.loaded.dynamics and not Runtime.mgeRunning() then
+    if state.loaded and state.loaded.dynamics and playing() then
         local ws = get_world_state()
         if ws.replay_mode > 0 then drawProps(ws) end
     end
@@ -531,7 +540,7 @@ end
 ---enter_frame, every physics frame drawn or not: replays watched here too (every take and release at its own frame),
 ---and far props' samples in fights and replays alike
 local function onEnterFrame()
-    if state.loaded and state.loaded.dynamics and not Runtime.mgeRunning() then
+    if state.loaded and state.loaded.dynamics and playing() then
         local ws = get_world_state()
         if ws.replay_mode > 0 then drawProps(ws) end
         local dynamics = state.loaded.dynamics
@@ -542,7 +551,7 @@ end
 ---draw2d, between physics steps: fights move the pools here
 local function onDraw2d()
     local loaded = state.loaded
-    if loaded and (loaded.driver or loaded.dynamics or NS.DebugLog) and not Runtime.mgeRunning() then
+    if loaded and (loaded.driver or loaded.dynamics or NS.DebugLog) and playing() then
         local ws = get_world_state()
         debugCall("frame", ws)
         drawProps(ws)
@@ -571,18 +580,18 @@ end
 ---draw3d: screens, our own atmo, then the props' ghosts. See-through shapes write depth, so anything drawn
 ---after one is hidden behind it: opaque screens go first, ghosts after their props
 local function onDraw3d()
-    -- MGE plays its own preview: ours stops (its sound too); its close reloads the mod, which starts ours again
-    if Runtime.mgeRunning() and state.loaded and state.loaded.video then
+    -- MGE plays its own preview: ours stops (its sound too); the next fight after MGE reads the mod, ours starts again
+    if not playing() and state.loaded and state.loaded.video then
         pcall(state.loaded.video.close, state.loaded.video)
         state.loaded.video = nil
     end
     local needsView = state.drawer or (state.loaded and (state.loaded.dynamics or state.loaded.video))
     local view = needsView and Drawer.measureView() or nil
     local loaded = state.loaded
-    if loaded and loaded.screens and loaded.screens[1] and not loaded.video and not Runtime.mgeRunning() then
+    if loaded and loaded.screens and loaded.screens[1] and not loaded.video and playing() then
         Video.drawScreens(nil, loaded.screens) -- videos off: black screens
     end
-    if loaded and loaded.video and not Runtime.mgeRunning() then
+    if loaded and loaded.video and playing() then
         local video = loaded.video
         seenView = view
         local ok, ended = pcall(playVideo, video, loaded.screens, view and seenNow or nil)
@@ -594,7 +603,7 @@ local function onDraw3d()
         if (not ok or ended) and NS.UI and NS.UI.shown and NS.UI.shown() then NS.UI.refresh() end
     end
     local drawer = state.drawer
-    if drawer and not Runtime.mgeRunning() then
+    if drawer and playing() then
         local t = Runtime.measure and os.clock()
         local ok, drawn = pcall(Drawer.draw, drawer, view, Runtime.settings.maxDraws,
             Runtime.settings.shade and Drawer.SHADE_STRENGTH or 0)
@@ -607,7 +616,7 @@ local function onDraw3d()
             Runtime.measure.own((os.clock() - t) * 1000, drawn)
         end
     end
-    if loaded and loaded.dynamics and Runtime.settings.ghosts and not Runtime.mgeRunning() then
+    if loaded and loaded.dynamics and Runtime.settings.ghosts and playing() then
         local onScreen = view and function(x, y, z, r) return Drawer.onScreen(view, x, y, z, r) end or nil
         local ok, err = pcall(Dynamics.drawGhosts, loaded.dynamics, get_world_state(), onScreen)
         if not ok and not state.ghostError then
