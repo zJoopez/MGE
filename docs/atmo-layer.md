@@ -25,7 +25,15 @@ its history is in git). User-facing description: README, "Atmo".
   atmo, nearest first. Hiding and giving back across quit, mod switch, reload and draw errors caused bugs, hidden
   objects lose the move-prediction ghost, see-through ones broke the draw order, and Lua pills get the Ray tracing
   artifact; mods have at most 256 objects, so their share stays bounded.
-  The nearest `AtmoLayer.maxDraws` (Settings > Max draws) are drawn; Generate adds at most `MAX_GENERATE`.
+  Max draws per frame (`AtmoLayer.maxDraws`, Highlight's `startRoom`): the game's objects on screen, the hovered
+  pick, what's edited (Generate preview pieces and joint anchors, selected objects: `collectEdited` /
+  `planEdited`, on screen only, nearest first by `orderNearestIn`, one plain draw each), then the nearest atmo and
+  the Atmo list's faint objects; detail (outlines, anchor halos) for the nearest 16 before the atmo, the rest only
+  with what the atmo leaves (scenery over highlight detail). The preview is drawn before the atmo, selection
+  highlights after. Max draws set above what the graphics settings allow: the game drops the last drawn
+  (selection highlights first); left so on purpose (2026-12-02), the user picks Max draws. Generate adds at most
+  `MAX_GENERATE`. Map placement keeps its own 512 with outlines last
+  (`MapPlace.maxDraws`).
   `AtmoLayer.shade` (Settings > Shade, config `atmoShade`): unselected atmo fades by distance with Atmo Play's
   `Drawer.shadeAt` (drawer.lua is loaded into MGE.AtmoPlay for it).
 - **The game's loaded atmo** is unloaded once when MGE starts (`Atmospheres.Unload`, only when `_ATMO` says

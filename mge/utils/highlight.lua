@@ -15,8 +15,6 @@ local Highlight = {
     fillAlpha = 0.25,
     previewColor = { 1.0, 0.6, 0.0 },
     previewAlpha = 0.2,
-    -- the selection highlights' share of the game's shapes a frame
-    drawRoom = 256,
     ---@type (fun(): HighlightBox[]?, number[][]?)? Generate tab: boxes and joint anchors to draw this frame
     preview = nil,
     ---@type fun()? map placement view's drawing (ui/map_place.lua)
@@ -81,8 +79,9 @@ end
 
 ---The Generate tab's preview boxes
 ---@param box HighlightBox
-local function drawPreviewBox(box)
-    Highlight.drawBox(box, Highlight.previewColor, Highlight.previewAlpha, true)
+---@param fillOnly boolean? short of Max draws (takeRoom)
+local function drawPreviewBox(box, fillOnly)
+    Highlight.drawBox(box, Highlight.previewColor, Highlight.previewAlpha, not fillOnly)
 end
 
 ---get_obj_rot returns a flat array, draw_*_m expects a MatrixTB (r0..r15)
@@ -197,19 +196,22 @@ end
 -- drawAtmo's on-screen ghosts this frame (reused): ghost, color, alpha, grow, distance, draw order
 local visG, visC, visA, visGrow, visDist, visOrder = {}, {}, {}, {}, {}, {}
 local visN = 0
-local function nearerVis(i, j) return visDist[i] < visDist[j] end
+local sortDist = visDist -- orderNearestIn's distances, for its comparator
+local function nearerSort(i, j) return sortDist[i] < sortDist[j] end
 
 -- orderNearest's buckets: sorting thousands with table.sort was most of a frame
 local BUCKETS = 256
 local bucketCount, bucketEnd, visKey, boundary = {}, {}, {}, {}
 
----visOrder[1..n] near to far by distance buckets, exactly sorted in the bucket holding the most-th, so
----visOrder[1..most] are exactly the nearest most
-local function orderNearest(n, most)
+---order[1..n]: indices of dist[1..n] (squared distances) near to far by buckets, exactly sorted in the bucket
+---holding the most-th, so order[1..most] are exactly the nearest most
+---@param dist number[]
+---@param order integer[]
+local function orderNearestIn(dist, order, n, most)
     if n == 0 then return end
     local sqrt, lo, hi = math.sqrt, math.huge, 0
     for i = 1, n do
-        local d = sqrt(visDist[i])
+        local d = sqrt(dist[i])
         visKey[i] = d
         if d < lo then lo = d end
         if d > hi then hi = d end
@@ -229,7 +231,7 @@ local function orderNearest(n, most)
     for i = 1, n do
         local b = visKey[i]
         local slot = bucketEnd[b]
-        visOrder[slot] = i
+        order[slot] = i
         bucketEnd[b] = slot + 1
     end
     if most >= n then return end
@@ -240,12 +242,16 @@ local function orderNearest(n, most)
     local m = 0
     for k = first, last do
         m = m + 1
-        boundary[m] = visOrder[k]
+        boundary[m] = order[k]
     end
     for k = #boundary, m + 1, -1 do boundary[k] = nil end
-    table.sort(boundary, nearerVis)
-    for k = 1, m do visOrder[first + k - 1] = boundary[k] end
+    sortDist = dist
+    table.sort(boundary, nearerSort)
+    for k = 1, m do order[first + k - 1] = boundary[k] end
 end
+
+---visOrder[1..n]: the atmo's (orderNearestIn)
+local function orderNearest(n, most) orderNearestIn(visDist, visOrder, n, most) end
 -- Squared-distance cutoff from last frame's maxDraws-th (with a margin). A pass that finds too few under
 -- it reruns without one, so the drawn ones are always the nearest
 local visCut = math.huge
@@ -485,15 +491,17 @@ local function drawObjects(n)
     for k = 1, n do Drawer.drawObject(objectsOn[k], alpha) end
 end
 
+-- This frame's Max draws left (startRoom): the game's objects, then what's edited (planEdited: previews and
+-- highlights, plain), then drawAtmo, then the edited ones' detail (outlines, anchor halos) with what's left
+local frameRoom = math.huge
+
 ---@param full boolean
 ---@param plain boolean? with full: as when played (window hidden), no selection highlight
 ---@param objects integer? the objects MGE draws faint on screen (collectObjects, Atmo list): the room the atmo
 ---leaves, nearest first, drawn last (the atmo shows inside them)
----@param reserved integer? shapes the game draws itself (countGameObjects): Max draws is for both
-local function drawAtmo(full, plain, objects, reserved)
-    local most = MGE.AtmoLayer.maxDraws
-    if not (most and most > 0) then most = math.huge end
-    most = math.max(most - (reserved or 0), 0)
+---@param beforeDraw fun(used: integer)? called once planned, before anything is drawn, with the draws it takes
+local function drawAtmo(full, plain, objects, beforeDraw)
+    local most = frameRoom
     if not view then visCut = math.huge end
     collectAtmo(full, plain, most)
     local room = most - math.min(selN, most) -- draws left for the unselected
@@ -516,6 +524,7 @@ local function drawAtmo(full, plain, objects, reserved)
     end
     local objectsShown = 0
     if objects and objects > 0 then objectsShown = math.max(math.min(objects, room - n), 0) end
+    if beforeDraw then beforeDraw(n + math.min(selN, most) + objectsShown) end
     -- one function call per shape (up to Max draws a frame): the rotation kept on the ghost (AtmoLayer.ghost's
     -- are rebuilt when their lines change; liveGhost's and moved props' copies are new or set it), set_color
     -- only on change (thousands of shapes mostly share a color)
@@ -604,6 +613,24 @@ local function highlightPlan(count, room)
     return true, math.min(count, room)
 end
 
+---A frame's room: Max draws less the shapes the game draws itself (countGameObjects)
+---@param reserved integer
+local function startRoom(reserved)
+    local most = MGE.AtmoLayer.maxDraws
+    if not (most and most > 0) then most = math.huge end
+    frameRoom = math.max(most - reserved, 0)
+end
+
+---Room for count previews or highlights, taken before the atmo's (highlightPlan: outlines while all fit)
+---@param count integer
+---@return boolean fillOnly
+---@return integer drawn
+local function takeRoom(count)
+    local fillOnly, drawn = highlightPlan(count, frameRoom)
+    frameRoom = frameRoom - drawn * (fillOnly and 1 or 2)
+    return fillOnly, drawn
+end
+
 ---One body part's highlight: a translucent fill and an outline, scaled by f around where `at` puts it
 ---@param player integer 0-based
 ---@param id integer body part
@@ -668,10 +695,12 @@ Highlight.anchorPickRadius = JOINT_ANCHOR_RADIUS * 2
 
 ---A joint's anchor: solid core plus translucent halo (readable inside objects). Faint: unselected
 ---@param faint boolean?
-local function drawAnchor(x, y, z, faint)
+---@param noHalo boolean? short of Max draws: the core alone
+local function drawAnchor(x, y, z, faint, noHalo)
     local c = Highlight.previewColor
     set_color(c[1], c[2], c[3], faint and 0.35 or 1.0)
     draw_sphere(x, y, z, JOINT_ANCHOR_RADIUS)
+    if noHalo then return end
     set_color(c[1], c[2], c[3], faint and 0.1 or 0.3)
     draw_sphere(x, y, z, JOINT_ANCHOR_RADIUS * 2)
 end
@@ -682,6 +711,83 @@ end
 local function drawJointAnchor(joint, faint)
     local p = MGE.Joints.anchorOf(joint)
     if p then drawAnchor(p[1], p[2], p[3], faint) end
+end
+
+-- What's edited this frame on the Objects / Atmo list (Generate's preview pieces and joint anchors, the selected
+-- objects): on screen only, nearest first. Each is one plain draw (fill, anchor core) taken before the atmo; its
+-- detail (outline, anchor halo) is one more, for the nearest DETAIL_FIRST before the atmo and the rest only with
+-- what the atmo leaves: better plain highlights than missing scenery. Reused each frame
+local edKind, edRef, edDist, edOrder = {}, {}, {}, {}
+local edN = 0
+local DETAIL_FIRST = 16
+
+---Adds an edited shape if it can show; x y z its center, r its bounding radius
+---@param kind "box"|"anchor"|"object"
+local function addEdited(kind, ref, x, y, z, r)
+    if not objectShows(x, y, z, r) then return end
+    edN = edN + 1
+    edKind[edN], edRef[edN] = kind, ref
+    local e = view and view.eye
+    edDist[edN] = e and (x - e[1]) ^ 2 + (y - e[2]) ^ 2 + (z - e[3]) ^ 2 or 0
+end
+
+---Collects this frame's edited shapes
+---@param boxes HighlightBox[]
+---@param anchors number[][]
+---@param selected boolean the selected objects too (not on the Atmo list: its selection is drawAtmo's)
+local function collectEdited(boxes, anchors, selected)
+    edN = 0
+    for _, box in ipairs(boxes) do
+        local s = box.sides
+        addEdited("box", box, box.pos[1], box.pos[2], box.pos[3], math.sqrt(s[1] ^ 2 + s[2] ^ 2 + s[3] ^ 2) / 2)
+    end
+    for _, p in ipairs(anchors) do addEdited("anchor", p, p[1], p[2], p[3], JOINT_ANCHOR_RADIUS * 2) end
+    if selected then
+        local Shape = MGE.Shape
+        for _, obj in ipairs(ModData.parsed.env_obj) do
+            if obj.selected then
+                local id = obj.id - 1
+                local x, y, z = get_obj_pos(id)
+                if x then
+                    local sx, sy, sz = get_obj_sides(id)
+                    addEdited("object", id, x, y, z, Shape.radius(sx, sy, sz, Shape.nameOf(get_obj_shape(id))))
+                end
+            end
+        end
+    end
+    for i = 1, edN do edOrder[i] = i end
+    for i = #edOrder, edN + 1, -1 do edOrder[i] = nil end
+end
+
+---Takes the plain draws (nearest first) and the first details from frameRoom
+---@return integer shown
+---@return integer details
+local function planEdited()
+    local shown = math.min(edN, frameRoom)
+    if view and shown > 0 then orderNearestIn(edDist, edOrder, edN, shown) end
+    frameRoom = frameRoom - shown
+    local details = math.min(shown, DETAIL_FIRST, frameRoom)
+    frameRoom = frameRoom - details
+    return shown, details
+end
+
+---Draws the edited shapes among edOrder[1..shown], detail on the nearest `details`. The preview before the atmo
+---(drawn after see-through atmo it hid behind it), the selected objects' highlights after
+---@param objects boolean the selected objects, else the preview
+local function drawEdited(shown, details, objects)
+    for k = 1, shown do
+        local i = edOrder[k]
+        local kind, ref, plain = edKind[i], edRef[i], k > details
+        if (kind == "object") == objects then
+            if kind == "box" then
+                drawPreviewBox(ref, plain)
+            elseif kind == "anchor" then
+                drawAnchor(ref[1], ref[2], ref[3], false, plain)
+            else
+                drawObjectHighlight(ref, nil, plain)
+            end
+        end
+    end
 end
 
 ---Joints tab: selected joints' objects highlighted and anchors bright; other anchors faint (clickable)
@@ -752,12 +858,16 @@ add_hook("draw3d", MGE.hookname, function()
             -- window hidden (F1): the atmo as in game. The placement view draws alone
             local placing = MGE.isPlacing()
             drawVideo(not placing)
-            if not placing then drawAtmo(true, true, nil, countGameObjects()) end
+            if not placing then
+                startRoom(countGameObjects())
+                drawAtmo(true, true)
+            end
             return
         end
         if Main.listTab == "players" and not Main.partsShown() then
             drawVideo(false)
-            drawAtmo(false, nil, nil, countGameObjects()) -- faint ghosts
+            startRoom(countGameObjects())
+            drawAtmo(false) -- faint ghosts
             -- selected players, or the scaled ones during a scale drag
             local Players = MGE.Players
             local scale = Players and Players.scalePreview
@@ -768,7 +878,8 @@ add_hook("draw3d", MGE.hookname, function()
         end
         if Main.partsShown() then
             drawVideo(false)
-            drawAtmo(false, nil, nil, countGameObjects())
+            startRoom(countGameObjects())
+            drawAtmo(false)
             local Players, PartTarget = MGE.Players, MGE.PartTarget
             local scale = PartTarget and PartTarget.scalePreview
             if scale then -- a scale drag: the parts (and twins) at their new size
@@ -824,32 +935,34 @@ add_hook("draw3d", MGE.hookname, function()
             end
             return
         end
-        -- the game caps shapes a frame: preview, atmo and selection each get a share
+        -- the game caps shapes a frame (Max draws): the game's objects, the hovered pick, what's edited (on screen,
+        -- nearest first, plain), the atmo and on the Atmo list MGE's faint objects, then the edited ones' detail
         local atmo = Main.listTab == "atmo"
         drawVideo(atmo)
-        for _, box in ipairs(boxes or {}) do drawPreviewBox(box) end
-        for _, p in ipairs(anchors or {}) do drawAnchor(p[1], p[2], p[3]) end -- Generate's joints
-        -- the objects: the game's (their share of Max draws), on the Atmo list MGE's faint ones after the atmo
-        drawAtmo(atmo, nil, collectObjects(), countGameObjects())
+        startRoom(countGameObjects())
         -- a pick in progress (color picker): the hovered object in white
         local WorldSelect = MGE.WorldSelect
         local hover = WorldSelect and WorldSelect.picking and WorldSelect.hover
-        if hover and hover.kind == "atmo" then -- picks that take atmo (Align): its ids are the atmo list's own
-            local g = MGE.AtmoLayer.ghost(hover)
-            if g then
-                local d = g.shape == "box" and g.sides or { 2 * g.radius, 2 * g.radius, 2 * g.radius }
-                Highlight.drawBox({ pos = g.pos, sides = d, frame = g.frame }, HOVER_COLOR, 0.25, true)
+        local hoverFill, hoverN = takeRoom(hover and 1 or 0)
+        collectEdited(boxes or {}, anchors or {}, not atmo)
+        local shown, details = planEdited()
+        local left = frameRoom
+        drawAtmo(atmo, nil, collectObjects(), function(used)
+            -- the detail the atmo leaves room for (all of it with Max draws off)
+            details = left == math.huge and shown or details + math.max(math.min(shown - details, left - used), 0)
+            drawEdited(shown, details, false)
+        end)
+        drawEdited(shown, details, true)
+        if hover and hoverN > 0 then
+            if hover.kind == "atmo" then -- picks that take atmo (Align): its ids are the atmo list's own
+                local g = MGE.AtmoLayer.ghost(hover)
+                if g then
+                    local d = g.shape == "box" and g.sides or { 2 * g.radius, 2 * g.radius, 2 * g.radius }
+                    Highlight.drawBox({ pos = g.pos, sides = d, frame = g.frame }, HOVER_COLOR, 0.25, not hoverFill)
+                end
+            else
+                drawObjectHighlight(hover.id - 1, HOVER_COLOR, hoverFill)
             end
-        elseif hover then
-            drawObjectHighlight(hover.id - 1, HOVER_COLOR)
-        end
-        if not atmo then -- the Atmo list shows its selection through drawAtmo
-            local ids = {}
-            for _, obj in ipairs(ModData.parsed.env_obj) do
-                if obj.selected then ids[#ids + 1] = obj.id - 1 end
-            end
-            local fillOnly, drawn = highlightPlan(#ids, Highlight.drawRoom)
-            for i = 1, drawn do drawObjectHighlight(ids[i], nil, fillOnly) end
         end
     end)
     if not ok and not Highlight.errorShown then -- report once

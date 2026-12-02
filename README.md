@@ -128,7 +128,8 @@ the mod.
 - **Drawing:** the game draws only so many shapes per frame, and how many depends on its graphics settings.
   MGE draws the nearest atmo objects on screen: in color on the Atmo list, as faint ghosts on the Objects
   list. **Settings → Max draws** (5000 / 2000 / 1000 / 512, default 512) caps the shapes a frame: the mod's
-  objects on screen count first, the atmo gets the rest. Lower keeps big maps' fps steady.
+  objects on screen count first, then the Generate preview and selection highlights on screen (nearest first),
+  then the atmo; outlines past the nearest 16 only use what the atmo leaves. Lower keeps big maps' fps steady.
   **Settings → Shade** (off by default) fades atmo slightly with distance, so walls of one color stay apart.
   On the Atmo list the selected atmo objects show in the highlight color (no extra shape each), so every
   selected one shows however many there are.

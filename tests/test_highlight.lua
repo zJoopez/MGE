@@ -165,3 +165,41 @@ T.test("highlight: atmo cells follow edits (a new undo state), not a drag in pro
         assert(ok, err)
     end)
 end)
+
+T.test("highlight: Generate preview takes Max draws first, on screen and nearest first; outlines only as room allows", function()
+    run(function()
+        local boxes = {}
+        local function box(x) boxes[#boxes + 1] = { pos = { x, 0, 0 }, sides = { 1, 1, 1 }, frame = MGE.Mat3.IDENTITY } end
+        box(-10) -- behind the camera
+        for x = 29, 10, -1 do box(x) end -- 20 ahead, farthest first
+        Highlight.preview = function() return boxes, {} end
+        Utils3D = { MatrixToMatrixTB = function(m) return m end } -- the preview's rotation (restore puts it back)
+        local outlines
+        local function count(maxDraws)
+            local drawn = {}
+            local stubbed = draw_box_m
+            frame({ atmo(100, 0) }, "objects", maxDraws) -- sets the stubs up
+            outlines = 0
+            draw_box_m = function(x, _, _, sx)
+                if sx < 0 then outlines = outlines + 1 else drawn[#drawn + 1] = x end
+            end
+            draw3d()
+            draw_box_m = stubbed
+            return drawn
+        end
+        local ok, err = pcall(function()
+            local drawn = count(40)
+            T.eq(#drawn, 21, "20 pieces (the one behind skipped) and the atmo")
+            T.eq(drawn[21], 100, "the preview before the atmo")
+            T.eq(outlines, 19, "16 outlines first, 3 more with what the atmo left")
+            drawn = count(37)
+            T.eq(outlines, 16, "nothing left after the atmo: the first 16 only")
+            T.eq(drawn[21], 100, "the atmo still drawn")
+            drawn = count(5)
+            T.eq(table.concat(drawn, " "), "10 11 12 13 14", "short of room: the nearest pieces, plain")
+            T.eq(outlines, 0, "no room for outlines")
+        end)
+        Highlight.preview = nil
+        assert(ok, err)
+    end)
+end)
