@@ -115,7 +115,7 @@ local BODY_SCORING = {
         "MGE doesn't edit the trigger itself.", true },
 }
 
-local FLAG_TEXT_SCALE = 0.38 * Widgets.UI_SCALE -- "Weapon" fits a fifth of the row
+local FLAG_TEXT_SCALE = 0.38 * Widgets.UI_SCALE -- "Weapon" fits a quarter of the row
 
 ---The flag's bits, lit when every selected body has one (inverted: none has the bit); a click flips it on all
 ---@param holder UIElement

@@ -251,8 +251,8 @@ function BodyParts.setJointNumber(section, names, key, value, mirror)
 end
 
 -- the body flag's bits; inverted ones (game's "No grip", "No DQ") are named for what the bit turns off.
--- Bit 1 (classic hands) isn't one of them
-BodyParts.FLAG_BITS = { { "Shield", 2 }, { "Weapon", 4 }, { "Static", 8 }, { "Grip", 16, true }, { "DQ", 32, true } }
+-- Bit 1 (classic hands) and 8 (static: does nothing on a player) aren't offered, a file's are kept
+BodyParts.FLAG_BITS = { { "Shield", 2 }, { "Weapon", 4 }, { "Grip", 16, true }, { "DQ", 32, true } }
 
 ---@param value number
 ---@param bit number a single bit
