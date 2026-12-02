@@ -550,9 +550,10 @@ end
 ---@param parent UIElement
 ---@param toggles { label: string, active: boolean, onClick: function }[]
 ---@param help string?
-local function createToggleButtonRow(label, parent, toggles, help)
+---@param textScale number?
+local function createToggleButtonRow(label, parent, toggles, help, textScale)
     local holder = buttonHolder(createRow(label, parent, help))
-    for i, btn in ipairs(Widgets.buttonRow(holder, 0, holder.size.h, toggles, Widgets.GAP, nil, Widgets.PANEL_STYLE)) do
+    for i, btn in ipairs(Widgets.buttonRow(holder, 0, holder.size.h, toggles, Widgets.GAP, textScale, Widgets.PANEL_STYLE)) do
         if toggles[i].active then btn.bgColor = Widgets.ACTIVE_COLOR end
     end
 end

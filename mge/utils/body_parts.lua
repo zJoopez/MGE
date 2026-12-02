@@ -193,8 +193,9 @@ function BodyParts.setNumber(section, names, key, value, mirror)
     end
 end
 
--- the body flag's bits, as the game's old menu names them; bit 1 (classic hands) isn't one of them
-BodyParts.FLAG_BITS = { { "Shield", 2 }, { "Weapon", 4 }, { "Static", 8 }, { "No Grip", 16 }, { "No DQ", 32 } }
+-- the body flag's bits; inverted ones (game's "No grip", "No DQ") are named for what the bit turns off.
+-- Bit 1 (classic hands) isn't one of them
+BodyParts.FLAG_BITS = { { "Shield", 2 }, { "Weapon", 4 }, { "Static", 8 }, { "Grip", 16, true }, { "DQ", 32, true } }
 
 ---@param value number
 ---@param bit number a single bit

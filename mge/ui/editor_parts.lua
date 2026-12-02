@@ -104,26 +104,29 @@ local BODY_SCORING = {
         "MGE doesn't edit the trigger itself.", true },
 }
 
----The flag's bits, lit when every selected body has one; a click clears it then, else sets it on all
+local FLAG_TEXT_SCALE = 0.38 * Widgets.UI_SCALE -- "Weapon" fits a fifth of the row
+
+---The flag's bits, lit when every selected body has one (inverted: none has the bit); a click flips it on all
 ---@param holder UIElement
 ---@param parts PartItem[]
 local function flagRow(holder, parts)
     local toggles = {}
     for _, entry in ipairs(BodyParts.FLAG_BITS) do
-        local label, bit = entry[1], entry[2]
+        local label, bit, inverted = entry[1], entry[2], entry[3]
         local all = #parts > 0
         for _, it in ipairs(parts) do
-            all = all and BodyParts.hasFlag(BodyParts.number(it.section, it.name, "flag") or 0, bit)
+            local has = BodyParts.hasFlag(BodyParts.number(it.section, it.name, "flag") or 0, bit)
+            all = all and has ~= (inverted == true)
         end
         toggles[#toggles + 1] = { label = label, active = all, onClick = function()
             if #parts == 0 then return end
             editSelected(function(section, _, names, mirrorX)
-                BodyParts.setFlag(section, names, bit, not all, mirrorX ~= nil)
+                BodyParts.setFlag(section, names, bit, all == (inverted == true), mirrorX ~= nil)
             end)
         end }
     end
     Rows.createToggleButtonRow("Flags", holder, toggles, "Lit when every selected body has it.\n" ..
-        "No DQ: touching the ground doesn't\ndisqualify. Hands keep their grip bit.")
+        "Grip: hands can grab. DQ: touching the\nground disqualifies. Hands keep their grip bit.", FLAG_TEXT_SCALE)
 end
 
 ---Grip size (alt_sides): a hand's size while gripping. Selected hands only (Mirror: the twin too)
