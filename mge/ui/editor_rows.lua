@@ -232,6 +232,8 @@ local function addWheelStep(input, placeholder, exact, apply, opts)
         local step ---@type number
         if angle then
             step = shift and 1 or Config.rotateStep
+        elseif opts.step then
+            step = shift and (opts.fineStep or 1) or opts.step
         elseif whole then
             step = 1
         else
@@ -289,6 +291,8 @@ end
 ---@field mode InputMode? default "live"
 ---@field whole boolean? wheel results rounded to whole numbers
 ---@field angle boolean? degrees: the wheel steps by Config.rotateStep (Shift: 1)
+---@field step number? the wheel's own step (Shift: fineStep, default 1), over Settings' steps
+---@field fineStep number?
 
 ---@alias InputPlaceholder string|number|{ text: string, value: number? }
 ---A placeholder's shown text and the exact value the wheel steps from. Numbers show rounded; { text,

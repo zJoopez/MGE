@@ -30,6 +30,30 @@ T.test("360 loop without a gap", function() checkLoop(0) end)
 -- the loop from where their turn belongs (seen in game 2026-11-15)
 T.test("360 loop with a gap", function() checkLoop(1) end)
 
+---The y angle of a piece's rot line, degrees
+local function yRot(piece) return piece.rot[2] end
+
+T.test("360 loop rests on a flat first piece", function()
+    for _, amount in ipairs({ 8, 35 }) do
+        local pieces = ShapeGen.plan(amount, 0, 360, { 1, 1, 1 }, { 0, 0 })
+        T.near(yRot(pieces[1]), 0, 1e-9, amount .. " pieces: first flat")
+        T.near(math.abs(yRot(pieces[2])), 360 / amount, 1e-9, amount .. " pieces: next one a step on")
+        T.near(pieces[1].pos[3], 0.5, 1e-9, amount .. " pieces: on the floor") -- align out: half its thickness up
+    end
+end)
+
+T.test("an arc: first piece flat, last turned by Angle, even steps", function()
+    local Mat3 = MGE.Mat3
+    local pieces = ShapeGen.plan(10, 0, 90, { 1, 1, 1 }, { 0, 0 })
+    T.near(yRot(pieces[1]), 0, 1e-9, "first flat")
+    -- the last piece's X axis stands straight up
+    T.nearList({ pieces[10].frame[1][1], pieces[10].frame[2][1], pieces[10].frame[3][1] }, { 0, 0, 1 }, 1e-9,
+        "last turned 90")
+    T.nearList(Mat3.apply(pieces[2].frame, { 1, 0, 0 }), { math.cos(math.rad(10)), 0, math.sin(math.rad(10)) },
+        1e-9, "steps of 90 / 9")
+    T.near(yRot(ShapeGen.plan(1, 0, 90, { 1, 1, 1 }, { 0, 0 })[1]), 0, 1e-9, "one piece: flat")
+end)
+
 T.test("gap between neighbours", function()
     -- a straight line: piece centers as far apart as a piece and the gap
     local pieces = ShapeGen.plan(3, 0.5, 0, { 1, 1, 1 }, { 0, 0 }, { align = "center" })
@@ -60,7 +84,7 @@ end)
 
 T.test("a world turn of the first piece (Rotate gizmo) becomes the pieces' own rotation", function()
     local Mat3 = MGE.Mat3
-    -- a bend (90 over 2 pieces): the first piece is tilted, a world turn around Z must turn it around world Z
+    -- a bend (90 over 2 pieces): a world turn around Z must turn the first piece around world Z
     local q = Mat3.rotZ(math.rad(30))
     local plain = ShapeGen.plan(2, 0, 90, { 1, 1, 1 }, { 0, 0 })
     local turned = ShapeGen.plan(2, 0, 90, { 1, 1, 1 }, { 0, 0 }, { firstTurn = q })

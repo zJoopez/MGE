@@ -4,7 +4,8 @@ MGE.ShapeGen = ShapeGen
 local Mat3 = MGE.Mat3
 
 -- Shape generator (Generate tab): a chain of boxes along X bending up toward Z by Angle in total
--- (0 straight, 360 a loop); pieces are chords of the arc. They touch along the bend's inside ("in"),
+-- (0 straight, 360 a loop). The first piece lies flat and the last is turned by Angle (a loop: one step short
+-- of it, so it closes and rests on a flat piece). They touch along the bend's inside ("in"),
 -- outside ("out") or middle ("center"), Gap apart. Piece i has sides + i * increment (stairs,
 -- pyramids). Y is always centered
 
@@ -66,22 +67,23 @@ local function planGenerate(amount, gap, angle, sides, center, options)
     options = options or {}
     local increment = options.increment or { 0, 0, 0 }
     local liftHalves = ALIGN_LIFT[options.align] or ALIGN_LIFT.out
-    local step = math.rad(angle) / amount
+    -- piece i turned step * i: ends flat and at Angle; a whole loop (360, 720...) has amount steps to close
+    local loop = angle ~= 0 and math.fmod(angle, 360) == 0
+    local step = 0
+    if loop then step = math.rad(angle) / amount elseif amount >= 2 then step = math.rad(angle) / (amount - 1) end
     local axis = { 0, -1, 0 } -- turning around -Y tilts X up toward Z
     -- nil: none (keeps the plain shape's numbers exact)
     local rotation = options.rotation
     if options.firstTurn then
-        -- world turn Q of the first piece (frame bend1 * R): bend1 * R' = Q * bend1 * R, R' = bend1^T Q bend1 R
-        local bend1 = rotationAbout(axis, step * 0.5)
-        local local1 = Mat3.mul(Mat3.transpose(bend1), Mat3.mul(options.firstTurn, bend1))
-        rotation = rotation and Mat3.mul(local1, rotation) or local1
+        -- world turn Q of the first piece (flat: its frame is R), R' = Q R
+        rotation = rotation and Mat3.mul(options.firstTurn, rotation) or options.firstTurn
     end
     local vertex = { 0, 0, 0 } -- on the touching line, where the next piece starts
     local pieces = {}
     local min, max = { math.huge, math.huge, math.huge }, { -math.huge, -math.huge, -math.huge }
     for i = 0, amount - 1 do
         local s = pieceSides(sides, increment, i)
-        local bend = rotationAbout(axis, step * (i + 0.5))
+        local bend = rotationAbout(axis, step * i)
         local dir, up = Mat3.apply(bend, { 1, 0, 0 }), Mat3.apply(bend, { 0, 0, 1 })
         local lift = liftHalves * s[3] / 2 -- out: on the line, in: under it
         -- each piece sits mid-stretch (half the gap on each side), so its turn matches its place

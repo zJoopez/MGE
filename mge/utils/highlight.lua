@@ -150,6 +150,22 @@ end
 
 -- selected atmo objects (Atmo list) are at least this opaque
 local SELECTED_ALPHA = 0.75
+-- and their own color this much toward the highlight color, so a color edit shows while selected
+local SELECTED_TINT = 0.5
+
+-- tinted colors by colorOf's shared table (shared too: drawAtmo sets a color only when the table changes)
+local tintOf = setmetatable({}, { __mode = "k" })
+
+---@param c number[] colorOf's
+---@return number[]
+local function tinted(c)
+    local t = tintOf[c]
+    if t then return t end
+    local h, k = Highlight.color, SELECTED_TINT
+    t = { c[1] + (h[1] - c[1]) * k, c[2] + (h[2] - c[2]) * k, c[3] + (h[3] - c[3]) * k, c[4] }
+    tintOf[c] = t
+    return t
+end
 
 ---@type CameraProjection? this frame's view, measured at the start of draw3d
 local view = nil
@@ -191,8 +207,8 @@ local function ghostOnScreen(x, y, z, r)
 end
 
 -- Atmo drawing: at most AtmoLayer.maxDraws on-screen ghosts a frame, the nearest (solid near to far, see-through
--- far to near). Objects list: translucent ghosts in AtmoLayer.color. Atmo list: own colors, selected ones in the
--- highlight color (color only, so thousands selected all show), where a drag has them
+-- far to near). Objects list: translucent ghosts in AtmoLayer.color. Atmo list: own colors, selected ones tinted
+-- toward the highlight color (color only, so thousands selected all show), where a drag has them
 
 -- drawAtmo's on-screen ghosts this frame (reused): ghost, color, alpha, grow, distance, draw order
 local visG, visC, visA, visGrow, visDist, visOrder = {}, {}, {}, {}, {}, {}
@@ -279,7 +295,7 @@ local function addVisible(g, c, alpha, grow)
 end
 
 -- Selected ghosts on screen (Atmo list): counted first (they always fit), drawn last in list order, unsorted
-local selG, selA, selGrow = {}, {}, {}
+local selG, selC, selA, selGrow = {}, {}, {}, {}
 local selN = 0
 
 -- Each atmo object's ghost, kept per undo state: every atmo change commits a new state (drags preview through
@@ -382,7 +398,8 @@ local function collectAtmo(full, plain, most)
             if g and live then g = AtmoLayer.liveGhost(g, live, atmoObj) end
             if g and onScreen(g) then
                 selN = selN + 1
-                selG[selN], selA[selN], selGrow[selN] = g, math.max(colorOf(atmoObj)[4], SELECTED_ALPHA), grow
+                local c = colorOf(atmoObj)
+                selG[selN], selC[selN], selA[selN], selGrow[selN] = g, c, math.max(c[4], SELECTED_ALPHA), grow
             end
         end
     end
@@ -585,8 +602,12 @@ local function drawAtmo(full, plain, objects, beforeDraw)
             draw(visG[i], visC[i], visA[i], visGrow[i], shade)
         end
     end
-    local color = Highlight.color -- selected last: see-through, they'd hide what's behind
-    for k = 1, math.min(selN, most) do draw(selG[k], color, selA[k], selGrow[k], 1) end
+    -- selected last (see-through, they'd hide what's behind), tinted; their own color while the picker is open
+    local own = MGE.colorOverlay ~= nil
+    for k = 1, math.min(selN, most) do
+        local c = selC[k]
+        draw(selG[k], own and c or tinted(c), selA[k], selGrow[k], 1)
+    end
     drawObjects(objectsShown)
     visN, selN = 0, 0
 end

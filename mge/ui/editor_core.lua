@@ -159,7 +159,7 @@ local function buildColor(holder, selected)
     local _
     inwuts.color, _, colorLabel = createInputRow("Color", holder, function() adjustColor() end, colorHints,
         "RGBA 0-255 (up to 500: brighter), empty fields\nkeep each object's own. Click the name: color picker.",
-        pickColor)
+        pickColor, { whole = true, step = 5 }) -- half steps round back to the same 0-255 value
     Rows.setHighlighted(colorLabel, colorPicking)
 end
 

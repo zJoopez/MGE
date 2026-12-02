@@ -87,8 +87,24 @@ T.test("highlight: Shade fades the atmo by distance (Atmo Play's formula); selec
         local factors = Drawer.shadeFactors(Drawer.SHADE_STRENGTH)
         T.near(colors[3][1], Drawer.shadeAt(factors, 80 * 80), 1e-9, "the far one faded")
         T.ok(colors[3][1] < colors[2][1] and colors[2][1] > 0.98, "the near one about as set")
-        T.eq(colors[4][1] .. " " .. colors[4][3], Highlight.color[1] .. " " .. Highlight.color[3], "selected: plain")
+        local h = Highlight.color
+        T.eq(colors[4][1] .. " " .. colors[4][3], (1 + h[1]) / 2 .. " " .. (1 + h[3]) / 2, "selected: tinted, not faded")
         T.eq(colors[3][4], 1, "alpha kept")
+    end)
+end)
+
+T.test("highlight: selected atmo tinted by its own color; its own while the color picker is open", function()
+    run(function()
+        local list = { atmo(10, 0, true, "1 0 0 1"), atmo(20, 0, true, "0 1 0 1") }
+        local _, colors = frame(list, "atmo")
+        T.ok(colors[2][1] > colors[2][2] and colors[3][2] > colors[3][1], "each keeps its hue")
+        list[1].props.color = "1 1 0 1" -- an edit shows while selected
+        _, colors = frame(list, "atmo")
+        T.ok(colors[2][2] > 0.1, "the new color")
+        MGE.colorOverlay = {}
+        _, colors = frame(list, "atmo")
+        MGE.colorOverlay = nil
+        T.eq(colors[2][1] .. " " .. colors[2][2] .. " " .. colors[2][3], "1 1 0", "picker open: own color")
     end)
 end)
 
