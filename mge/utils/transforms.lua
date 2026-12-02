@@ -464,10 +464,10 @@ pickGroupFrame = function(objects)
     return best and best.frame or Mat3.IDENTITY
 end
 
----rotBy offsets that turn the group from `frame` to the angles `target` (radians)
+---The world rotation (rotBy's W) that turns the group from `frame` to the angles `target` (radians)
 ---@param frame number[][]
 ---@param target number[]
----@return number[]
+---@return number[][]
 local function rotationTo(frame, target)
     local wanted = Mat3.mul(Mat3.rotX(target[1]), Mat3.mul(Mat3.rotY(target[2]), Mat3.rotZ(target[3])))
     return Mat3.mul(wanted, Mat3.transpose(frame))

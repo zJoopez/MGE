@@ -458,9 +458,36 @@ T.test("drawer: max draws reached exactly within a cell: the threshold is the fa
     T.eq(table.concat(out, " "), "10 20 29.99 29.995", "the nearest 4")
 end)
 
-T.test("drawer: the mod's objects share Max draws with the atmo, nearest first; models stay the game's", function()
-    T.eq(table.concat(Drawer.objectsToTake({ { id = 1 }, { id = 2, visible = "0" }, { id = 3, model = true },
-        { id = 4, visible = "1" } }), " "), "0 3", "0-based, visible by their line, no model")
+T.test("drawer: which own objects are taken; static solid ones without a model", function()
+    local names = { "get_obj_pos", "get_obj_flag", "get_obj_color" }
+    local saved = {}
+    for _, n in ipairs(names) do saved[n] = _G[n] end
+    -- 0-based: 0 plain, 1 hidden line, 2 model, 3 visible line, 4 dynamic, 5 see-through, 6 table color alpha 0,
+    -- 7 not in the world, 8 color unreadable (white)
+    local flag = { [0] = 8, 8, 8, 9, 0, 8, 8, nil, 8 }
+    local alpha = { [0] = 1, 1, 1, 1, 1, 0.5, 0, nil, 1 }
+    get_obj_pos = function(id) if id ~= 7 then return 0, 0, 0 end end
+    get_obj_flag = function(id) return flag[id] end
+    get_obj_color = function(id)
+        if id == 8 then error("no color") end
+        if id == 6 then return { 1, 1, 1, alpha[id] } end
+        return 1, 1, 1, alpha[id]
+    end
+    local ok, err = pcall(function()
+        local own = {}
+        for i = 1, 9 do own[i] = { id = i } end
+        own[2].visible, own[3].model, own[4].visible = "0", true, "1"
+        local taken, left = Drawer.objectsToTake(own)
+        T.eq(table.concat(taken, " "), "0 3 8", "visible by their line, no model, static (any other bits), solid")
+        T.eq(table.concat(left, " "), "2 4 5 6", "the game keeps the model, the dynamic and see-through ones")
+        local none, noneLeft = Drawer.objectsToTake(nil)
+        T.eq(#none + #noneLeft, 0, "no own objects")
+    end)
+    for _, n in ipairs(names) do _G[n] = saved[n] end
+    assert(ok, err)
+end)
+
+T.test("drawer: the mod's objects share Max draws with the atmo, nearest first; the game's own take theirs", function()
     local split = Drawer.split(T.lines([[
 env_obj near
    shape box
@@ -470,7 +497,7 @@ env_obj far
    pos 30 0 0]]))
     local d = Drawer.new(split)
     d.objects = { 0, 1 } -- one at x 20, one at x 50
-    local objects = { [0] = 20, [1] = 50 }
+    local objects = { [0] = 20, [1] = 50, [2] = 5, [3] = -40 } -- 2, 3: the game's (3 behind the eye)
     local view = { eye = { 0, 0, 0 }, forward = { 1, 0, 0 }, right = { 0, -1, 0 }, up = { 0, 0, 1 }, cx = 500, cy = 500,
         m11 = 1000, m12 = 0, m21 = 0, m22 = -1000, w = 1000, h = 1000 }
     local names = { "set_color", "draw_box_m", "get_obj_pos", "get_obj_sides", "get_obj_shape", "get_obj_rot",
@@ -493,6 +520,15 @@ env_obj far
         T.eq(Drawer.draw(d, view, 10), 4, "room for all")
         T.eq(Drawer.share(3, 2, function(i) return ({ 1, 4 })[i] end, 2, function(k) return ({ 2, 3 })[k] end), 2,
             "share: objects 2 and 3 beat atmo 4")
+        d.gameObjects = { 2, 3 }
+        drawn = {}
+        T.eq(Drawer.draw(d, view, 2), 1, "the game's object on screen takes one of Max draws")
+        T.eq(table.concat(drawn, " "), "10", "the nearest of ours in the room left")
+        drawn = {}
+        T.eq(Drawer.draw(d, view, 1), 0, "no room left: nothing drawn")
+        T.eq(#drawn, 0, "nothing drawn")
+        T.eq(Drawer.draw(d, view, 0), 4, "Max draws off: all, no reserve")
+        d.gameObjects = nil
     end)
     for _, n in ipairs(names) do _G[n] = saved[n] end
     assert(ok, err)

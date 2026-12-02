@@ -20,11 +20,13 @@ its history is in git). User-facing description: README, "Atmo".
   game draws every visible object whatever the atmo needs, so they're hidden live (`set_obj_vis`, they still
   collide; shown on quit, hidden again after reloads) and share Max draws with the atmo (Atmo Play's
   `Drawer.collectObjects` / `share` / `drawObject`). F1: nearest first, as in game. Editing, short of room: the
-  shown list's first (Atmo list: atmo; Objects, Players, Parts: objects), the other gets the rest. Visible by their line, no model: models stay the
-  game's and keep their share. Opaque ones go after the solid atmo and before the see-through (after it they'd
+  shown list's first (Atmo list: atmo; Objects, Players, Parts: objects), the other gets the rest. Visible by
+  their line, no model, static and solid (`Drawer.takesObject`): models, dynamic ones (their move-prediction
+  ghost) and see-through ones stay the game's and keep their share; a color edit rechecks (`recheckObject`). A
+  draw error gives them all back. Taken ones go after the solid atmo and before the see-through (after it they'd
   vanish behind it); on the Atmo list they're faint (`AtmoLayer.seeThroughAlpha`) and last, so the atmo shows
   inside them. On Objects the atmo objects are ghosts.
-  The nearest `AtmoLayer.maxDraws` (Settings > Max atmos) are drawn; Generate adds at most `MAX_GENERATE`.
+  The nearest `AtmoLayer.maxDraws` (Settings > Max draws) are drawn; Generate adds at most `MAX_GENERATE`.
   `AtmoLayer.shade` (Settings > Shade, config `atmoShade`): unselected atmo fades by distance with Atmo Play's
   `Drawer.shadeAt` (drawer.lua is loaded into MGE.AtmoPlay for it).
 - **The game's loaded atmo** is unloaded once when MGE starts (`Atmospheres.Unload`, only when `_ATMO` says

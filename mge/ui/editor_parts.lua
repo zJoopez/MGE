@@ -22,7 +22,6 @@ local hint, degreeHint, numberRows = Rows.numberHint, Rows.degreeHint, Rows.numb
 ---@return number[]
 local function gizmoHints(values) return { values[1], values[2], values[3] } end
 
-
 ---@param edit fun(section: BodySection, player: integer, names: string[], mirrorX: number?)
 local function editSelected(edit) MGE.PartList.edit(edit) end
 

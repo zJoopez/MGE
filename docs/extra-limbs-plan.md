@@ -208,7 +208,7 @@ Parts, Joints. Each page is collapsible groups, one open at a time (user's pick 
 row): `PartList.openGroup` / `toggleGroup`, `Rows.createHeaderRow`; every header plus the open group fits the 9
 rows. A closed header's hover lists its rows. Headers are dark bars, text left
 (not the selection's color, user 2026-11-29). Link picks only while Place is open.
-- Parts: Transform (Pos, Rot, Sides, Grip size: hands' `alt_sides`, classic 0.3 0.1 0.15, scaled with the hand by both Scales; Shape), Physics
+- Parts: Transform (Pos, Rot, Scale, Grip size: hands' `alt_sides`, classic 0.3 0.1 0.15, scaled with the hand by both Scales; Shape), Physics
   (Density for Mass, Friction, Bounce, Hardness, Flags as the old menu: Shield 2, Weapon 4, Static 8, No Grip 16,
   No DQ 32, bit 1 kept; values seen in data/mod),
   Thrust (Frames, Direction, Axes Off / World / Body: `thrust f x y z space` as on objects; Mirror reverses the

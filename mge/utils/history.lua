@@ -162,6 +162,7 @@ local function applyLive(parsed)
             if p.color then
                 local v = parseNumbers(p.color)
                 set_obj_color(id, v[1] or 1, v[2] or 1, v[3] or 1, v[4] or 1)
+                if MGE.AtmoLayer and not p.visible then MGE.AtmoLayer.recheckObject(id, p.use_model == "1") end
             end
             if p.mass then
                 set_obj_mass(id, math.max(tonumber(p.mass) or 1, 0.0001)) -- zero mass breaks physics

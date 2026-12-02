@@ -58,8 +58,8 @@ function Mat3.rotZ(t)
     return { { c, -s, 0 }, { s, c, 0 }, { 0, 0, 1 } }
 end
 
----rotX(x) * rotY(y) * rotZ(z) from angles in degrees, the inverse of toEulerXYZ (which gives radians): the
----Rot rows' and engageplayerrot's x y z
+---rotX(x) * rotY(y) * rotZ(z) from angles in degrees, the inverse of toEulerXYZ (which gives radians):
+---engageplayerrot's x y z (rot lines: fromRotLine)
 ---@param x number degrees
 ---@param y number degrees
 ---@param z number degrees

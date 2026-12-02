@@ -495,18 +495,48 @@ end
 
 -- The mod's own objects: the game draws every visible one whatever the atmo needs, so they're hidden from its
 -- drawing (Drawer.hideObjects; they still collide) and drawn here with the atmo, the nearest Max draws of both.
--- Ones with a model stay the game's (only boxes, spheres and pills are drawn here). MGE uses these too
+-- Only static solid ones without a model: the game keeps moving ones (their move-prediction ghost), see-through
+-- ones (drawn here they'd hide what's behind) and models. MGE uses these too
 local OBJECT_SHAPES = { [0] = "sphere", [1] = "box", [2] = "cylinder" }
+local STATIC = 8 -- the static flag bit
 
----0-based ids of the own objects to draw here: visible by their line, no model
+---A live object's color, white when unreadable
+---@return number r
+---@return number g
+---@return number b
+---@return number a
+local function objectColor(id)
+    local ok, r, g, b, a = pcall(get_obj_color, id)
+    if ok and type(r) == "table" then r, g, b, a = r[1], r[2], r[3], r[4] end
+    if not (ok and tonumber(r)) then return 1, 1, 1, 1 end
+    return tonumber(r) or 1, tonumber(g) or 1, tonumber(b) or 1, tonumber(a) or 1
+end
+
+---Whether an object in the world can be drawn here: static and solid (its line's visible and model are the caller's)
+---@param id integer 0-based
+---@return boolean
+function Drawer.takesObject(id)
+    if get_obj_pos(id) == nil then return false end
+    local ok, flag = pcall(get_obj_flag, id)
+    if not ok or math.floor((tonumber(flag) or 0) / STATIC) % 2 == 0 then return false end
+    local _, _, _, a = objectColor(id)
+    return a >= 1
+end
+
+---0-based ids of the own objects to draw here (visible by their line, no model, takesObject), and of the visible
+---ones the game keeps drawing (they take their share of Max draws)
 ---@param own AtmoPlayOwnObject[]?
----@return integer[]
+---@return integer[] taken
+---@return integer[] left
 function Drawer.objectsToTake(own)
-    local ids = {}
+    local taken, left = {}, {}
     for _, o in ipairs(own or {}) do
-        if o.visible ~= "0" and not o.model then ids[#ids + 1] = o.id - 1 end
+        local id = o.id - 1
+        if o.visible ~= "0" and get_obj_pos(id) ~= nil then
+            if not o.model and Drawer.takesObject(id) then taken[#taken + 1] = id else left[#left + 1] = id end
+        end
     end
-    return ids
+    return taken, left
 end
 
 ---Hides the objects from the game's drawing, or shows them again
@@ -530,6 +560,37 @@ local function objectRot(id)
         r8 = r[1][3], r9 = r[2][3], r10 = r[3][3], r11 = 0 }
 end
 
+---A live object's shape, sides and bounding radius
+---@return string shape
+---@return number sx
+---@return number sy
+---@return number sz
+---@return number r
+local function objectSize(id)
+    local abs = math.abs
+    local sx, sy, sz = get_obj_sides(id)
+    local shape = OBJECT_SHAPES[get_obj_shape(id)] or "box"
+    sx, sy, sz = abs(sx), abs(sy), abs(sz)
+    local r = shape == "sphere" and sx or shape == "cylinder" and sy / 2 + sx or math.sqrt(sx * sx + sy * sy + sz * sz) / 2
+    return shape, sx, sy, sz, r
+end
+
+---How many of ids show on screen
+---@param ids integer[]? 0-based
+---@param shows fun(x: number, y: number, z: number, r: number): boolean
+---@return integer
+function Drawer.countObjects(ids, shows)
+    local n = 0
+    for _, id in ipairs(ids or {}) do
+        local x, y, z = get_obj_pos(id)
+        if x then
+            local _, _, _, _, r = objectSize(id)
+            if shows(x, y, z, r) then n = n + 1 end
+        end
+    end
+    return n
+end
+
 ---The objects among ids that can show, into out (entries reused), nearest first with an eye
 ---@param ids integer[] 0-based
 ---@param eye number[]? nil: unordered
@@ -537,15 +598,11 @@ end
 ---@param out table[]
 ---@return integer n
 function Drawer.collectObjects(ids, eye, shows, out)
-    local n, abs = 0, math.abs
+    local n = 0
     for _, id in ipairs(ids) do
         local x, y, z = get_obj_pos(id)
         if x then
-            local sx, sy, sz = get_obj_sides(id)
-            local shape = OBJECT_SHAPES[get_obj_shape(id)] or "box"
-            sx, sy, sz = abs(sx), abs(sy), abs(sz)
-            local r = shape == "sphere" and sx or shape == "cylinder" and sy / 2 + sx
-                or math.sqrt(sx * sx + sy * sy + sz * sz) / 2
+            local shape, sx, sy, sz, r = objectSize(id)
             if shows(x, y, z, r) then
                 n = n + 1
                 local o = out[n] or {}
@@ -564,10 +621,8 @@ end
 ---@param o table collectObjects' entry
 ---@param maxAlpha number
 function Drawer.drawObject(o, maxAlpha)
-    local ok, r, g, b, a = pcall(get_obj_color, o.id)
-    if ok and type(r) == "table" then r, g, b, a = r[1], r[2], r[3], r[4] end
-    if not (ok and tonumber(r)) then r, g, b, a = 1, 1, 1, 1 end
-    set_color(tonumber(r) or 1, tonumber(g) or 1, tonumber(b) or 1, math.min(tonumber(a) or 1, maxAlpha))
+    local r, g, b, a = objectColor(o.id)
+    set_color(r, g, b, math.min(a, maxAlpha))
     local rot = objectRot(o.id)
     if o.shape == "sphere" then
         draw_sphere_m(o.x, o.y, o.z, o.sx, rot)
@@ -593,8 +648,9 @@ end
 
 local objectsOn = {} -- Drawer.draw's objects this frame (reused)
 
----draw3d: the nearest maxDraws on-screen shapes, the atmo's and the mod's objects' (d.objects) together. Solid
----atmo near to far, then the objects, then see-through atmo far to near
+---draw3d: the nearest maxDraws on-screen shapes, the atmo's and the mod's objects' (d.objects) together, less the
+---own objects the game still draws on screen (d.gameObjects). Solid atmo near to far, then the objects, then
+---see-through atmo far to near
 ---@param view table? Drawer.measureView's (nil: unordered, the first maxDraws)
 ---@param maxDraws integer? nil or 0: all
 ---@param shade number? Shade strength 0-1 (Drawer.SHADE_STRENGTH when on); nil or 0: off
@@ -602,8 +658,15 @@ local objectsOn = {} -- Drawer.draw's objects this frame (reused)
 function Drawer.draw(d, view, maxDraws, shade)
     lastColor, lastShade = nil, 1 -- others drew in between
     local cap = (maxDraws and maxDraws > 0) and maxDraws or math.huge
+    local function shows(x, y, z, r) return onScreen(view, x, y, z, r) end
+    if cap < math.huge and d.gameObjects and d.gameObjects[1] then
+        cap = math.max(cap - Drawer.countObjects(d.gameObjects, shows), 0)
+    end
     local n
-    if view and kept.d == d and kept.cap == cap and sameView(view) then
+    if cap == 0 then
+        n = 0
+        kept.d = nil
+    elseif view and kept.d == d and kept.cap == cap and sameView(view) then
         n = kept.n
     else
         n = collect(d, view, cap)
@@ -620,9 +683,9 @@ function Drawer.draw(d, view, maxDraws, shade)
     local ids = d.objects
     if ids and ids[1] then
         local e = view and view.eye
-        local m = Drawer.collectObjects(ids, e, function(x, y, z, r) return onScreen(view, x, y, z, r) end, objectsOn)
+        local m = Drawer.collectObjects(ids, e, shows, objectsOn)
         if e and not kept.sorted then
-            table.sort(visible, nearer) -- visible holds exactly n
+            table.sort(visible, nearer) -- may hold more than n: the nearest n come first all the same
             kept.sorted = kept.d == d
         end
         objects, n = Drawer.share(cap, n, function(i) return visible[i].dist end, m,

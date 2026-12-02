@@ -460,7 +460,8 @@ local function collectObjects()
     return MGE.AtmoPlay.Drawer.collectObjects(objectIds, view and view.eye, objectShows, objectsOn)
 end
 
----Objects the game still draws itself on screen (with a model): drawAtmo leaves them their share of Max draws
+---Objects the game still draws itself on screen (models, moving or see-through ones): drawAtmo leaves them their
+---share of Max draws
 ---@return integer
 local function countGameObjects()
     local Shape, hidden = MGE.Shape, MGE.AtmoLayer.hiddenObjects() or {}
@@ -890,6 +891,7 @@ add_hook("draw3d", MGE.hookname, function()
             for i = 1, drawn do drawObjectHighlight(ids[i], nil, fillOnly) end
         end
     end)
+    if not ok then pcall(MGE.AtmoLayer.setObjectsHidden, false) end -- the game draws the objects again
     if not ok and not Highlight.errorShown then -- report once
         Highlight.errorShown = true
         MGE.say("highlight error: " .. tostring(err))

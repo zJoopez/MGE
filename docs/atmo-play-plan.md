@@ -195,9 +195,13 @@ nearest on screen, predicted `PREDICT_MS` 2 a drawn frame, a new prediction swap
 last, shrunk `GHOST_SHRINK` so the prop shows through.
 
 **Mod objects:** the game draws every visible object whatever the atmo needs, so both drawers take the mod's own
-objects (`Format.read`'s `own`: visible by their line, no model) from the game's drawing (`set_obj_vis 0`, they
-still collide; given back when the drawer goes, hidden again each fight start) and draw them with the atmo: the
-nearest Max draws of both (`Drawer.share`). Opaque objects go between the solid and the see-through atmo.
+objects (`Format.read`'s `own`: visible by their line, no model; `Drawer.takesObject`: live static flag and alpha 1)
+from the game's drawing (`set_obj_vis 0`, they still collide; hidden again each fight start) and draw them with the
+atmo: the nearest Max draws of both (`Drawer.share`), less the own objects the game still draws on screen
+(`gameObjects`). Dynamic ones stay the game's (hidden objects get no move-prediction ghost), so do see-through ones
+(drawn here they'd write depth over the see-through atmo). Given back on quit, when another atmo replaces ours and
+on a draw error; a mod switch only forgets them (the ids are the next mod's by then). Taken objects go between the
+solid and the see-through atmo.
 
 **Drawing:** both drawers (Atmo Play's and MGE's `drawAtmo`) cull to the screen and draw the nearest **Max
 draws** (default 512 since 2026-12-01, was 1000; 512 safe on every graphics setting (user); past ~5k fps drops) by 256 distance buckets,

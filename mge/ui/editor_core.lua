@@ -79,7 +79,10 @@ end
 local function setColors(objects, colorFor)
     for _, v in ipairs(objects) do
         local color = colorFor(v)
-        if v.kind ~= "atmo" then set_obj_color(v.id - 1, color[1], color[2], color[3], color[4]) end
+        if v.kind ~= "atmo" then
+            set_obj_color(v.id - 1, color[1], color[2], color[3], color[4])
+            MGE.AtmoLayer.recheckObject(v.id - 1, v.props.use_model == "1") -- see-through: the game draws it
+        end
         Transforms.writeVector(v, "color", color)
     end
     History.commit()
@@ -164,7 +167,6 @@ local function buildColor(holder, selected)
 end
 
 -- Shape applies by reloading; visibility live
-
 
 ---@param obj FileParserEnvObj
 ---@return string

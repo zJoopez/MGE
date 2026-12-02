@@ -196,8 +196,8 @@ Camera.resetDistance = 12
 ---@type number[]? last target placed, kept when the target goes bad
 local lastTarget = nil
 
-local function warnBad(what)
-    echo("^04[MGE] camera " .. what .. " NaN, reset")
+local function warnBad(what, ignored)
+    echo("^04[MGE] camera " .. what .. " not a number, " .. (ignored and "ignored" or "reset"))
 end
 
 ---Places the camera from target, yaw, pitch and distance, above the floor. Clamps the pitch itself, so
@@ -297,7 +297,7 @@ end
 ---@param fit boolean?
 function Camera.focusOn(center, radius, fit)
     if not finiteVec(center) or not finite(radius) then
-        warnBad("target") -- e.g. bodies after a physics blow-up
+        warnBad("target", true) -- e.g. bodies after a physics blow-up
         return
     end
     local c = get_camera_info()

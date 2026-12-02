@@ -687,7 +687,7 @@ function Players.setParts(players, key, value)
     changeParts(list, key, function() return value end)
 end
 
----Rough world bounds of a player's body parts, extra limbs too (rotation ignored)
+---World bounds of a player's body parts, extra limbs too, each part turned (Shape.halfAlong)
 ---@param player integer
 ---@return { min: number[], max: number[] }
 function Players.bounds(player)

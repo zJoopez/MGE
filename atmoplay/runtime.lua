@@ -155,7 +155,8 @@ local function loadAtmo(name)
     return ok
 end
 
----The mod's objects Atmo Play drew (Drawer.hideObjects) back to the game's drawing
+---The mod's objects Atmo Play drew (Drawer.hideObjects) back to the game's drawing. Only while that mod's objects
+---are still in the world: after a mod switch the ids are the next mod's
 local function giveObjectsBack()
     if state.hiddenObjects then Drawer.hideObjects(state.hiddenObjects, false) end
     state.hiddenObjects = nil
@@ -240,7 +241,7 @@ end
 ---@return table[]? screens
 local function drawModAtmo(atmoLines, dynamics, own)
     state.drawer, state.occluders = nil, nil
-    giveObjectsBack()
+    state.hiddenObjects = nil -- the last mod's (leavePlayable gave them back or they're gone)
     if not manager() then
         say("the game's atmosphere manager isn't loaded, the atmo isn't drawn")
         return false
@@ -251,7 +252,7 @@ local function drawModAtmo(atmoLines, dynamics, own)
     local split = Drawer.split(atmoLines, dynamics and dynamics.byIndex, state.level)
     state.drawer = Drawer.new(split, dynamics and dynamics.byIndex)
     state.drawer.left = split.game
-    state.drawer.objects = Drawer.objectsToTake(own)
+    state.drawer.objects, state.drawer.gameObjects = Drawer.objectsToTake(own)
     state.hiddenObjects = state.drawer.objects
     Drawer.hideObjects(state.hiddenObjects, true)
     if split.screens[1] then state.occluders = Video.occludersOf(split.items, dynamics and dynamics.byIndex) end
@@ -377,7 +378,7 @@ local function leavePlayable(switching)
     if state.loaded and state.loaded.video then pcall(state.loaded.video.close, state.loaded.video) end
     state.loaded, state.drawer, state.occluders = nil, nil, nil
     Drawer.release()
-    giveObjectsBack()
+    if switching then state.hiddenObjects = nil else giveObjectsBack() end -- switching: the next mod's are loaded
     Dynamics.release()
     if Runtime.measure then Runtime.measure.stop() end
     if switching then return end
@@ -612,6 +613,12 @@ local function onDraw3d()
         local ok, drawn = pcall(Drawer.draw, drawer, view, Runtime.settings.maxDraws,
             Runtime.settings.shade and Drawer.SHADE_STRENGTH or 0)
         if not ok then
+            if drawer.objects then -- the game draws them again, in their share of Max draws
+                giveObjectsBack()
+                drawer.gameObjects = drawer.gameObjects or {}
+                for _, id in ipairs(drawer.objects) do drawer.gameObjects[#drawer.gameObjects + 1] = id end
+                drawer.objects = nil
+            end
             if not state.drawError then -- once a mod; it tries again every frame
                 state.drawError = true
                 say("drawing failed: " .. tostring(drawn))

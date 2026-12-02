@@ -841,7 +841,7 @@ function BodyParts.reset(section, bodies, joints, mirror)
     return removed
 end
 
----grip: a hand's grip size (alt_sides), apart from sides so typing Sides leaves it
+---grip: a hand's grip size (alt_sides), apart from sides so typing Scale leaves it
 ---@alias BodyPartFns { pos: (fun(p: number[], name: string): number[])?, rot: (fun(r: number[], name: string): number[])?, sides: (fun(s: number[], name: string): number[])?, grip: (fun(s: number[], name: string): number[])? }
 
 ---The same edit seen in the mirror: pos and rot mirrored in, edited, mirrored back; sides as they are

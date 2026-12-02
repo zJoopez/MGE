@@ -652,9 +652,9 @@ end
 
 -- Physics rows: input name, label, key, min, help (min from PROPERTIES)
 local PROPERTY_ROWS = {
-    { "propMass", "Mass", "mass", "Applies live." },
+    { "propMass", "Mass", "mass", "Objects: applies live." },
     { "propFriction", "Friction", "friction", "Applied by saving, the game can't change it live." },
-    { "propBounce", "Bounce", "bounce", "Bounciness, applies live." },
+    { "propBounce", "Bounce", "bounce", "Bounciness. Objects: applies live." },
     { "propHardness", "Hardness", "hardness", "Points multiplier when it touches a player.\n0 (default): no points, " ..
         "still damages. 0.5: half,\n1: full, 2: double. Applied by saving." },
 }

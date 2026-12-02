@@ -368,16 +368,18 @@ end
 local hidden = nil
 
 ---Takes the mod's objects from the game's drawing for MGE's (Highlight: with the atmo, the nearest Max draws of
----both; Atmo Play does the same in game), or gives them back. Visible by their line, no model (the game keeps
----those); hidden live (set_obj_vis: they still collide), lines untouched. A reload shows them again: reapplyHidden
+---both; Atmo Play does the same in game), or gives them back. Visible by their line, no model, static and solid
+---(Drawer.takesObject; the game keeps the rest); hidden live (set_obj_vis: they still collide), lines untouched. A
+---reload shows them again: reapplyHidden
 ---@param on boolean
 function AtmoLayer.setObjectsHidden(on)
     if on then
         if hidden then return end
         hidden = {}
+        local takes = MGE.AtmoPlay.Drawer.takesObject
         for _, obj in ipairs(ModData.parsed.env_obj) do
             local id = obj.id - 1
-            if obj.props.visible ~= "0" and obj.props.use_model ~= "1" and get_obj_pos(id) ~= nil then
+            if obj.props.visible ~= "0" and obj.props.use_model ~= "1" and takes(id) then
                 hidden[id] = true
                 pcall(set_obj_vis, id, 0)
             end
@@ -402,10 +404,23 @@ end
 ---@param model boolean? use_model 1: the game draws it
 function AtmoLayer.setObjectVis(id, visible, model)
     if hidden then
-        hidden[id] = (visible ~= 0 and not model) or nil
+        hidden[id] = (visible ~= 0 and not model and MGE.AtmoPlay.Drawer.takesObject(id)) or nil
         if hidden[id] then visible = 0 end
     end
     set_obj_vis(id, visible)
+end
+
+---After a live color change: a see-through object goes back to the game's drawing, a solid one to MGE's
+---@param id integer 0-based
+---@param model boolean? use_model 1
+function AtmoLayer.recheckObject(id, model)
+    if not hidden then return end
+    local visible = 1
+    if not hidden[id] then
+        local live = get_obj_vis(id)
+        if type(live) == "boolean" then visible = live and 1 or 0 else visible = tonumber(live) or 1 end
+    end
+    AtmoLayer.setObjectVis(id, visible, model)
 end
 
 ---After a reload: hidden again

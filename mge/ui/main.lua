@@ -685,7 +685,7 @@ function Main.toggleSelectAllJoints()
     Main.updateWindow()
 end
 
----Shows a list, on `tab` if given (the Atmo list makes the mod's objects see-through)
+---Shows a list, on `tab` if given
 ---@param id "objects"|"atmo"|"players"|"misc"
 ---@param tab string? panel id to make its active one
 function Main.show(id, tab)
