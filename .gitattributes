@@ -1,0 +1,4 @@
+# LF everywhere (the game reads either); Windows batch files keep CRLF
+* text=auto eol=lf
+*.cmd text eol=crlf
+*.bat text eol=crlf
