@@ -413,7 +413,7 @@ function MGE.hasUnsavedChanges()
         or (ModData.parsed.playable ~= nil) ~= (MGE.savedPlayable == true)
 end
 
----The mod as Save writes it (no video: World > Export > Video mod writes the copy with it)
+---The mod as Save writes it (no video: World > Export > +Video writes the copy with it)
 ---@return string text
 ---@return table? plan a playable mod's pool plan
 local function modText()
@@ -424,7 +424,7 @@ local function modText()
 end
 
 ---Writes the mod to path, which becomes the source, then applies. No video goes in (versions stay small; World >
----Export > Video mod writes the copy with it)
+---Export > +Video writes the copy with it)
 ---@param path string
 local function writeMod(path)
     local text, plan = modText()
@@ -440,7 +440,7 @@ local function writeMod(path)
     MGE.apply()
 end
 
----World > Export > Video mod: the mod with its screens' videos packed in, one file to share (written fresh: only the
+---World > Export > +Video: the mod with its screens' videos packed in, one file to share (written fresh: only the
 ---videos in use)
 function MGE.exportVideoMod()
     if not MGE.Video.names()[1] then

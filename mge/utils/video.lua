@@ -1,6 +1,6 @@
 -- Video screens (docs/atmo-video-plan.md): attaching converted videos (MGE's assets/videos/<name>/, from
 -- tools/video_convert.ps1) to atmo boxes, previewing them with Atmo Play's player, and the blocks World > Export >
--- Video mod writes (Save writes none: versions stay small). Screens showing the same video share its playback and
+-- +Video writes (Save writes none: versions stay small). Screens showing the same video share its playback and
 -- loop; one video of the mod has the sound
 
 local ModData = MGE.ModData
@@ -500,7 +500,7 @@ function Video.stopWriting() finishJob(false, "stopped") end
 
 ---------------------------------------------------------------------------------------------------- export
 
--- World > Export > Video mod: the copy to share, the mod with its screens' videos. Written fresh, so only the videos
+-- World > Export > +Video: the copy to share, the mod with its screens' videos. Written fresh, so only the videos
 -- in use; at most MAX_PACK of them
 
 ---What an export writes: a block for each video the screens show, copied from the open mod's file when it holds the

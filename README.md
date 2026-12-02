@@ -24,7 +24,7 @@ The window has four lists, each with its own tabs. Rows are in collapsible group
 | **Objects** | **Core**: Transform (position, rotation, scale, color, shape, align), Physics (mass, friction, bounce, hardness, flags), Misc (visibility, model, reindexing ids, To atmo), Thrust (frames, direction, axes). **Joints**: the 24 joint slots; Place (position, Link, Align), Motor (axis, range, strength, velocity), Other (type, visibility). **Generate**: rows, rings and grids of new objects, each piece turned with Rot or the Rotate gizmo. |
 | **Atmo** | **Core**: Transform's rows as on Objects and To objects, no groups. **Generate**: as on Objects. **Atmo Play**: what only Atmo Play reads: Physics, Props (visibility, Collision, Motion), Thrust, Video (screens). |
 | **Players** | **Player**: start position, rotation, scale and part averages of the selected players, model reset. **Parts**: Transform, Physics, Thrust and Scoring of the selected body parts. **Joints**: Place, Motor, Physics and Scoring of the selected joints. |
-| **World** | The mod's name (where Save writes), its message lines (`|` starts the next one), the atmo's shader, map import, Export (Atmo, Mod, Video mod), Atmo: Playable / Default (a playable atmo mod, or the atmo only drawn), Reset all (loads the classic mod). |
+| **World** | The mod's name (where Save writes), its message lines (`|` starts the next one), the atmo's shader, Export (Atmo, Mod, +Video), Atmo: Playable / Default (a playable atmo mod, or the atmo only drawn), map import, Reset all (loads the classic mod). |
 
 - Number fields apply what you type when you leave them (click elsewhere) or press Enter, then show the
   new value as their placeholder. Esc while typing drops it. The Generate tab's fields keep their text:
@@ -181,7 +181,7 @@ A box in the atmo can show a video, with sound, for players running **Atmo Play*
 3. **Save** as usual: it writes no video, so saving stays quick and your versions small. The screens play
    from their folders on your PC. A mod that already holds video (one you exported) is saved without it:
    Save asks first.
-4. **Share:** small videos (up to a few hundred MB): **World → Export → Video mod** writes
+4. **Share:** small videos (up to a few hundred MB): **World → Export → +Video** writes
    `modmaker/exp_<name>_video.tbm`, the mod with its videos packed in (a little each frame, progress in chat),
    the one file others need. Big ones: share the mod and the video folders apart; players put each folder in
    `data/script/atmoplay/videos/<name>/` (MGE lists those too). That has no size limit, the mod loads fast

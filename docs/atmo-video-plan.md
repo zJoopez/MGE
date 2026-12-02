@@ -10,7 +10,7 @@ Write ahead (2026-11-30, dust3 export, both videos): 61-64 of 63 textures a 5 s 
 
 **User decisions:** 2026-11-29: ~5 min videos (Bad Apple) the target, higher resolution a bonus; everything in the
 .tbm; real time first, match frames later; sound nice to have; streaming, no extraction; several videos a mod;
-per-video on / off, no Play / Pause / Stop. 2026-12-01: Save writes no video; Export > Video mod makes the copy to
+per-video on / off, no Play / Pause / Stop. 2026-12-01: Save writes no video; Export > +Video makes the copy to
 share; a mod can be shared apart from its video folders (no cap, small `/lm`); mod audio put off (too complex).
 
 **Dropped:**
@@ -96,7 +96,7 @@ gray 192 19 MB. 640x352: full color 640 MB, 256 colors 222, 64 colors 140.
   side (same-plane faces z-fought).
 - **Save** writes no video; `Video.saveWarning` when the file held some. Same-name `/lm` doesn't reread: the probe
   reloads as `mge_tests//`.
-- **Export > Video mod:** `exp_<name>_video.tbm`, videos in use only, copied from the open file when it holds the
+- **Export > +Video:** `exp_<name>_video.tbm`, videos in use only, copied from the open file when it holds the
   same (header and first texture match), else packed from the folder. `Video.startExport`: coroutine from draw2d,
   `WRITE_SLICE` 25 ms a frame, chat progress every 3 s, Save waits, quitting leaves it incomplete, writes checked.
   In game 2026-12-01: 61 s / 26 s jobs at 21-25 fps.
@@ -164,7 +164,7 @@ Frame cost (2026-11-30, dust3 export, cap 360, `tools/frame_timing.lua`): Video 
 - In game (`/atmoplay video`): dust3 back to half with `BUDGET` 0.2. Two 720p stay half by design; convert at
   360-480 for sharper. Tune `FIT`.
 - Not confirmed in game: item lengths, wall / view tests, yield under 60 fps, edge / flicker fixes, reload after a
-  graphics change, `mge/assets/videos`, Save without video, Export > Video mod, `atmoplay/videos/`, budget ratios,
+  graphics change, `mge/assets/videos`, Save without video, Export > +Video, `atmoplay/videos/`, budget ratios,
   preview restart on Loop / Sound, stop under another atmo / MGE, converter rotation and defaults, Explorer drag
   onto the converter, 1.5-1.9 GB mods.
 - Start: first 2 s 7.6-8.5 ms a frame, then 7.0 (averages, 2026-11-30); worst frames not measured.

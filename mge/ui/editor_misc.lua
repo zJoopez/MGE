@@ -1,5 +1,5 @@
--- World list panel, about the whole mod: Name (Save's target), Message, Shader, Map (Convert map),
--- Mod (Reset all), Atmo (Playable / Default), Export, credits
+-- World list panel, about the whole mod: Name (Save's target), Message, Shader, Export, Atmo (Playable / Default),
+-- Map (Convert map), Reset (Reset all), credits
 local Rows = MGE.EditorRows
 local Widgets = MGE.Widgets
 local ModData = MGE.ModData
@@ -193,15 +193,15 @@ local function buildExportRow(holder)
     createToggleButtonRow("Export", holder, {
         { label = "Atmo", active = false, onClick = function() MGE.AtmoLayer.exportAtmo() end },
         { label = "Mod", active = false, onClick = function() MGE.exportCleanMod() end },
-        { label = "Video mod", active = false, onClick = function() MGE.exportVideoMod() end },
-    }, "Copies named exp_<name>. Atmo: an .atmo file.\nMod: without the atmo. Video mod: the videos\npacked in, to share (Save writes none).")
+        { label = "+Video", active = false, onClick = function() MGE.exportVideoMod() end },
+    }, "Copies named exp_<name>. Atmo: an .atmo file.\nMod: without the atmo. +Video: the videos\npacked in, to share (Save writes none).")
 end
 
----Mod row: Reset all
+---Reset row: Reset all
 ---@param holder UIElement
 local function buildModRow(holder)
     Rows.begin()
-    createToggleButtonRow("Mod", holder, {
+    createToggleButtonRow("Reset", holder, {
         { label = "Reset all", active = false, onClick = resetAll },
     }, "Loads the classic mod (/lm classic): a fresh start.\nAsks first when there are unsaved changes.")
 end
@@ -216,13 +216,13 @@ end
 ---@type EditorPanelModule
 return {
     fixed = {
-        { build = buildMapRow, panel = "misc", row = 3, rows = 1 },
-        { build = buildExportRow, panel = "misc", row = 4, rows = 1 },
+        { build = buildExportRow, panel = "misc", row = 3, rows = 1 },
+        { build = buildMapRow, panel = "misc", row = 5, rows = 1 },
         { build = buildModRow, panel = "misc", row = 6, rows = 1 },
         { build = buildCredits, panel = "misc", row = 9, rows = 1 },
     },
     blocks = {
         { name = "miscFile", build = buildFileRows, panel = "misc", row = 0, rows = 3 },
-        { name = "playable", build = buildPlayableRow, panel = "misc", row = 5, rows = 1 },
+        { name = "playable", build = buildPlayableRow, panel = "misc", row = 4, rows = 1 },
     },
 }

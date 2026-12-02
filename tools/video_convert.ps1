@@ -3,7 +3,7 @@
 #   .\video_convert.ps1 "C:\clip.webm"                                     folder MGE's assets\videos\clip
 #   .\video_convert.ps1 "C:\clip.webm" -Name tv -Height 360 -Color         in color (256 a texture)
 #   .\video_convert.ps1 "C:\clip.webm" -Color -Colors 0 -Fps 10            full color: 3x bigger, loads 2.4x slower
-# Then in MGE: Atmo list, Atmo Play tab, Video, Add screen, pick it; World > Export > Video mod packs it to share.
+# Then in MGE: Atmo list, Atmo Play tab, Video, Add screen, pick it; World > Export > +Video packs it to share.
 # A box face shows a slice of its texture (u 0-0.8, a quarter high), and turning the box picks which: each PNG
 # holds 4 video frames, the last two turned 180 as their faces show them. Each texture also comes at half and
 # quarter height while 120+ high (f00001_2.png, f00001_4.png): Atmo Play loads those for screens small on screen.
@@ -231,4 +231,4 @@ if ($hasAudio) { $lines += 'audio audio.ogg' }
 Set-Content -LiteralPath $info -Value $lines -Encoding Ascii
 
 Write-Host ("{0}: {1} frames, {2:N1} MB" -f $Out, $total, ($bytes / 1MB))
-Write-Host "In MGE: Atmo list, Atmo Play tab, Video, Add screen, pick $Name; World > Export > Video mod packs it to share."
+Write-Host "In MGE: Atmo list, Atmo Play tab, Video, Add screen, pick $Name; World > Export > +Video packs it to share."
