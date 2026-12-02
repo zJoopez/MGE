@@ -205,6 +205,13 @@ end
 
 local function openVideo(screens, mods)
     if not (screens and screens[1]) or not Runtime.settings.video then return nil end
+    if not Video.canShow() then
+        if not state.videoNoteSaid then
+            state.videoNoteSaid = true
+            say("this Toribash version can't show the mod's videos (5.78 can)")
+        end
+        return nil
+    end
     local set, errors = Video.newSet(screens, mods)
     for _, err in ipairs(errors) do say(err) end
     if set then

@@ -4,7 +4,7 @@ A Toribash script for editing mods. The game's own editor changes one object at 
 many objects, players or joints and moves, rotates, scales or edits them together, with a gizmo in
 the world and undo / redo.
 
-Built for Toribash 5.76 and up; extra limbs need the 5.78 alpha. Work in progress.
+Built for Toribash 5.76 and up; extra limbs and videos need the 5.78 alpha. Work in progress.
 
 ## Install
 

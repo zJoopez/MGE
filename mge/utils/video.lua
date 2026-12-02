@@ -491,6 +491,7 @@ function Video.saveWarning(plan)
 end
 
 local preview = nil
+local cantShowSaid = false
 
 function Video.close()
     if not preview then return end
@@ -500,6 +501,14 @@ function Video.close()
 end
 
 local function open(names, key)
+    if not Player.canShow() then
+        if not cantShowSaid then
+            cantShowSaid = true
+            MGE.say("this Toribash version can't show videos (5.78 can)")
+        end
+        preview = { set = nil, key = key }
+        return
+    end
     local sound = Video.soundName()
     local own = false
     for _, name in ipairs(names) do own = own or name == sound end
