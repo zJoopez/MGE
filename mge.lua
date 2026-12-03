@@ -13,38 +13,47 @@ end
 -- leftovers from a start that failed halfway (hooks, window)
 if MGE and MGE.quit then pcall(MGE.quit) end
 
--- this file's folder under data/script ("mge/", a renamed copy, or "mge/mge/" from a nested unzip);
--- the code is in its mge/ subfolder
-local function isRoot(dir)
+-- this build's id, matched against build.txt beside each copy; tools/package.ps1 stamps both
+local BUILD = "dev"
+
+-- The game gives scripts no chunk names, so this file can't know its own path. Its folder is the copy
+-- under data/script (or one level down: a zip unzipped into its own folder) whose build.txt names BUILD
+---@return string? id nil: no MGE here, "": no build.txt
+local function buildOf(dir)
     local file = io.open(dir .. "mge/main.lua", "r")
-    if file then file:close() end
-    return file ~= nil
+    if not file then return nil end
+    file:close()
+    file = io.open(dir .. "build.txt", "r")
+    if not file then return "" end
+    local id = file:read("*l") or ""
+    file:close()
+    return id
 end
 
 local function findRoot()
-    -- the path /ls loaded this file from
-    local info = debug and debug.getinfo and debug.getinfo(1, "S")
-    local source = (info and info.source or ""):gsub("^@", ""):gsub("\\", "/")
-    source = source:match("data/script/(.*)$") or source:gsub("^%./", "")
-    local dir = source:match("^(.*)mge%.lua$")
-    if dir and isRoot(dir) then return dir end
-
-    -- no usable path: search for it, also one level down
-    local found = {}
-    for _, name in ipairs(get_folders and get_folders("data/script") or {}) do
-        if isRoot(name .. "/") then found[#found + 1] = name .. "/" end
-        for _, sub in ipairs(get_folders("data/script/" .. name) or {}) do
-            if isRoot(name .. "/" .. sub .. "/") then found[#found + 1] = name .. "/" .. sub .. "/" end
+    local matching, others = {}, {}
+    local function check(dir)
+        local id = buildOf(dir)
+        if id == BUILD then matching[#matching + 1] = dir elseif id then others[#others + 1] = dir end
+    end
+    for _, name in ipairs(get_folders("data/script") or {}) do
+        if not name:match("^%.") then
+            check(name .. "/")
+            for _, sub in ipairs(get_folders("data/script/" .. name) or {}) do check(name .. "/" .. sub .. "/") end
         end
     end
-    for _, root in ipairs(found) do
-        if root == "mge/" then return root end
+    -- copies of the same build run the same code
+    for _, dir in ipairs(matching) do
+        if dir == "mge/" then return dir end
     end
-    if found[1] then
-        echo("^04[MGE] running from " .. found[1] .. (#found > 1 and " (more copies in data/script)" or ""))
-        return found[1]
+    if matching[1] then
+        if #matching > 1 then echo("^04[MGE] ^07two copies of this version, running " .. matching[1]) end
+        return matching[1]
     end
-    return "mge/"
+    -- build.txt missing or from another version: files mixed from two downloads
+    local dir = others[1] or "mge/"
+    echo("^04[MGE] ^07couldn't tell which copy this is, running " .. dir .. ". Unzip MGE again.")
+    return dir
 end
 
 MGE = { scriptPath = findRoot() .. "mge/" }

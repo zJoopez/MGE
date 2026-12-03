@@ -75,10 +75,14 @@ try {
         }
     } elseif ($dirty) { Write-Warning "uncommitted changes go into the zip:`n$($dirty -join "`n")" }
     # any file: textures and other assets the scripts load are shipped from git too
-    $untracked = @(git ls-files --others --exclude-standard -- "mge.lua" "mge" "atmoplay.lua" "atmoplay")
+    $untracked = @(git ls-files --others --exclude-standard -- "mge.lua" "mge" "atmoplay.lua" "atmoplay" "build.txt")
     if ($untracked.Count -gt 0) {
         throw "untracked files would be missing from the zip (git add them):`n$($untracked -join "`n")"
     }
+    # each copy's entries find their own folder by this id (the game gives scripts no path): build.txt
+    # beside them holds it, and so does their BUILD line
+    $Build = "{0}-{1}" -f (git rev-parse --short HEAD).Trim(), (Get-Date -Format "yyyyMMddHHmm")
+    $Stamped = @{ "build.txt" = "dev"; "mge.lua" = 'local BUILD = "dev"'; "atmoplay.lua" = 'local BUILD = "dev"' }
     $strip = -not $KeepComments
     if ($strip -and -not ((Test-Path $Lua) -and (Test-Path $Luac))) {
         throw "Lua 5.1 ($Lua, $Luac) is needed to strip comments (-KeepComments to build without)"
@@ -97,9 +101,8 @@ try {
     $script:stripped, $script:before, $script:after = 0, 0, 0
     $script:shipped = @{} # repo file -> its shipped copy: Atmo Play's files go in both zips, stripped once
 
-    # the file that goes into a zip for a repo file: a .lua file's stripped copy (checked: the same code),
-    # anything else as it is
-    function Get-Shipped([string]$file) {
+    # a repo file without comments: a .lua file's stripped copy (checked: the same code), anything else as it is
+    function Get-Stripped([string]$file) {
         $source = Join-Path $repo $file
         if (-not ($strip -and $file -match "\.lua$")) { return $source }
         if ($script:shipped.ContainsKey($file)) { return $script:shipped[$file] }
@@ -119,6 +122,20 @@ try {
         $script:stripped++
         $script:shipped[$file] = $staged
         return $staged
+    }
+
+    # the file that goes into a zip for a repo file: stripped, and the build's id in the files that name it
+    function Get-Shipped([string]$file) {
+        $path = Get-Stripped $file
+        if (-not $Stamped.ContainsKey($file)) { return $path }
+        $text = [System.IO.File]::ReadAllText($path)
+        $mark = $Stamped[$file]
+        $at = $text.IndexOf($mark)
+        if ($at -lt 0 -or $text.IndexOf($mark, $at + 1) -ge 0) { throw "$file needs exactly one '$mark' to stamp" }
+        $text = $text.Substring(0, $at) + $mark.Replace("dev", $Build) + $text.Substring($at + $mark.Length)
+        $out = Join-Path $stage ("stamped_" + ($file -replace "[\\/]", "_"))
+        [System.IO.File]::WriteAllText($out, $text, (New-Object System.Text.UTF8Encoding $false))
+        return $out
     }
 
     # writes a zip from @{ file = <repo path>; entry = <path in the zip> } pairs (forward slashes: the zip
@@ -155,6 +172,7 @@ try {
         $atmoPlay += @{ file = "videos/readme.txt"; entry = "atmoplay/videos/readme.txt" }
         $atmoPlay += @{ file = "docs/atmoplay-readme.md"; entry = "atmoplay/README.md" }
         $atmoPlay += @{ file = "LICENSE"; entry = "atmoplay/LICENSE" }
+        $atmoPlay += @{ file = "build.txt"; entry = "atmoplay/build.txt" }
         Write-Zip $atmoPlayOut $atmoPlay
     } finally {
         Remove-Item $stage -Recurse -Force -ErrorAction SilentlyContinue

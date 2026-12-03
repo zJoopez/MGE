@@ -988,7 +988,7 @@ T.test("video: a folder's textures aren't written ahead (nothing to write)", fun
     end)
 end)
 
-T.test("video: video folders: the players' videos/ beside atmoplay.lua, then MGE's assets/videos", function()
+T.test("video: video folders: this copy's videos/ and MGE assets/videos, then the release copies'", function()
     local path, folders = ATMOPLAY.scriptPath, Video.FOLDERS
     local ok, err = pcall(function()
         Video.FOLDERS = nil
@@ -998,10 +998,10 @@ T.test("video: video folders: the players' videos/ beside atmoplay.lua, then MGE
         end
         T.eq(of("atmoplay/atmoplay/"), "atmoplay/videos/ atmoplay/mge/assets/videos/ mge/mge/assets/videos/",
             "atmoplay.zip: its players' folder, then mge.zip's assets")
-        T.eq(of("mgeDev/atmoplay/"), "mgeDev/videos/ atmoplay/videos/ mgeDev/mge/assets/videos/ mge/mge/assets/videos/",
-            "a dev copy: the release's players' folder too")
-        T.eq(of("mge/atmoplay/"), "mge/videos/ atmoplay/videos/ mge/mge/assets/videos/", "from mge.zip")
-        T.eq(of("mgeDev/mge/../atmoplay/"), "mgeDev/videos/ atmoplay/videos/ mgeDev/mge/assets/videos/ " ..
+        T.eq(of("mgeDev/atmoplay/"), "mgeDev/videos/ mgeDev/mge/assets/videos/ atmoplay/videos/ mge/mge/assets/videos/",
+            "a dev copy: its own, then the releases'")
+        T.eq(of("mge/atmoplay/"), "mge/videos/ mge/mge/assets/videos/ atmoplay/videos/", "from mge.zip")
+        T.eq(of("mgeDev/mge/../atmoplay/"), "mgeDev/videos/ mgeDev/mge/assets/videos/ atmoplay/videos/ " ..
             "mge/mge/assets/videos/", "without ../")
         Video.FOLDERS = { "x/" }
         T.eq(of("mgeDev/atmoplay/"), "x/", "MGE's copy: MGE's own")

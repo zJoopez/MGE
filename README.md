@@ -12,6 +12,9 @@ Built for Toribash 5.76 and up; extra limbs and videos need the 5.78 alpha. Work
    `data/script/mge/mge.lua` and `data/script/mge/mge/...`.
 2. In game, load a mod, then type `/ls mge/mge.lua` in chat.
 
+Another folder name works too (`/ls <folder>/mge.lua`), also one folder deeper. Keep each copy's files
+together: `build.txt` tells MGE which copy it is.
+
 F1 hides or shows the window. Running `/ls mge/mge.lua` again shows the running window instead of
 starting a second one.
 
@@ -129,8 +132,8 @@ the mod.
   objects on screen count first, then the Generate preview and selection highlights on screen (nearest first),
   then the atmo; outlines past the nearest 16 only use what the atmo leaves. Lower keeps big maps' fps steady.
   **Settings → Shade** (off by default) fades atmo slightly with distance, so walls of one color stay apart.
-  On the Atmo list selected atmo objects show in the highlight color (no extra shape each), so all of them
-  show however many are selected.
+  On the Atmo list selected atmo objects show their own color tinted toward the highlight color (no extra shape
+  each), so all of them show however many are selected; with the color picker open, their own color.
 - **Convert map** has two budgets: **Budget** is how many boxes become objects (up to the free ids),
   **Atmo** is how many more go to the atmo (the smaller boxes). Budget 0 puts every box in the atmo and
   leaves the object ids free. The placement view draws those boxes in purple.

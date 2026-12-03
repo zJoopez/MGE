@@ -24,23 +24,44 @@ if ATMOPLAY then
     if ATMOPLAY.quit then pcall(ATMOPLAY.quit) end
 end
 
--- the folder this file is in, under data/script; the modules are in its atmoplay/ subfolder
-local function isRoot(dir)
+-- this build's id, matched against build.txt beside each copy; tools/package.ps1 stamps both
+local BUILD = "dev"
+
+-- The game gives scripts no chunk names, so this file can't know its own path. Its folder is the copy
+-- under data/script (or one level down: a zip unzipped into its own folder) whose build.txt names BUILD.
+-- The modules are in its atmoplay/ subfolder
+---@return string? id nil: no Atmo Play here, "": no build.txt
+local function buildOf(dir)
     local file = io.open(dir .. "atmoplay/runtime.lua", "r")
-    if file then file:close() end
-    return file ~= nil
+    if not file then return nil end
+    file:close()
+    file = io.open(dir .. "build.txt", "r")
+    if not file then return "" end
+    local id = file:read("*l") or ""
+    file:close()
+    return id
 end
 
 local function findRoot()
-    local info = debug and debug.getinfo and debug.getinfo(1, "S")
-    local source = (info and info.source or ""):gsub("^@", ""):gsub("\\", "/")
-    source = source:match("data/script/(.*)$") or source:gsub("^%./", "")
-    local dir = source:match("^(.*)atmoplay%.lua$")
-    if dir and isRoot(dir) then return dir end
-    for _, name in ipairs(get_folders and get_folders("data/script") or {}) do
-        if isRoot(name .. "/") then return name .. "/" end
+    local matching, others = {}, {}
+    local function check(dir)
+        local id = buildOf(dir)
+        if id == BUILD then matching[#matching + 1] = dir elseif id then others[#others + 1] = dir end
     end
-    return "atmoplay/"
+    for _, name in ipairs(get_folders("data/script") or {}) do
+        if not name:match("^%.") then
+            check(name .. "/")
+            for _, sub in ipairs(get_folders("data/script/" .. name) or {}) do check(name .. "/" .. sub .. "/") end
+        end
+    end
+    -- the same build in atmoplay.zip and mge.zip runs the same code: the player's own copy first
+    for _, dir in ipairs(matching) do
+        if dir == "atmoplay/" then return dir end
+    end
+    if matching[1] then return matching[1] end
+    local dir = others[1] or "atmoplay/"
+    echo("^04[Atmo Play] ^07couldn't tell which copy this is, running " .. dir .. ". Unzip Atmo Play again.")
+    return dir
 end
 
 ATMOPLAY = { scriptPath = findRoot() .. "atmoplay/", running = false }
