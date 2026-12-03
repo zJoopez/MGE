@@ -517,6 +517,31 @@ env_obj floorFar
     T.eq(pool.entries[1].target and pool.entries[1].target.name, "floorFar", "the floor under the object")
 end)
 
+T.test("driver: the first fight frame after a replay sets pool objects already in place (the ghost's copy)", function()
+    stubEngine()
+    local Driver, Pool = ATMOPLAY.Driver, ATMOPLAY.Pool
+    world.players = { { 30, 0, 1 }, { 90, 90, 1 } }
+    local colliders = Colliders.build(T.lines([[
+env_obj floor
+   shape box
+   pos 30 0 0
+   sides 4 4 1]]))
+    local pool = Pool.new({ { id = 4, shape = "box" } }, colliders, { radius = 4 })
+    get_obj_bounce, set_obj_flag = function() return nil end, function() end
+    local d = Driver.new(pool)
+    d.fromFrame = 0
+    Driver.draw(d, { replay_mode = 0, match_frame = 1, num_players = 2 })
+    T.eq(callsOf("pos", 3), 1, "placed")
+    Driver.draw(d, { replay_mode = 1, match_frame = 1, num_players = 2 }) -- the replay put it back in place
+    local n = #calls
+    Driver.draw(d, { replay_mode = 0, match_frame = 2, num_players = 2 })
+    T.eq(callsOf("pos", 3, n), 1, "set again though in place")
+    T.eq(callsOf("sides", 3, n), 1, "its size too")
+    n = #calls
+    Driver.draw(d, { replay_mode = 0, match_frame = 3, num_players = 2 })
+    T.eq(callsOf("pos", 3, n), 0, "later frames skip it")
+end)
+
 T.test("a fight frame with props reads the players' body parts once: the static pool takes the props' centers", function()
     stubEngine()
     local Driver, Pool = ATMOPLAY.Driver, ATMOPLAY.Pool

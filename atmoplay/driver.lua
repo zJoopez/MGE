@@ -18,6 +18,7 @@ local Colliders = NS.Colliders
 ---(each reads 21 body parts a player)
 ---@field follow integer[]? 0-based ids of the mod's own dynamic objects: covered too
 ---@field fromFrame integer
+---@field force boolean? the next move sets every pool object, even one already in place (after a replay)
 
 ---@class AtmoPlayDriverModule
 local Driver = {
@@ -55,17 +56,18 @@ local function sameRot(id, tb)
     return true
 end
 
----Puts a pool object on a collider, setting only what differs (after a replay most are already right)
-local function place(entry, c)
+---Puts a pool object on a collider, setting only what differs unless forced. The ghost keeps its own copy of the
+---objects that a replay doesn't update and set_obj_* does: after a replay it fell through unset ones
+local function place(entry, c, force)
     local id = entry.id - 1
     c.matrixTB = c.matrixTB or Driver.matrixTB(c.frame)
     local px, py, pz = get_obj_pos(id)
-    if not (near(px, c.pos[1]) and near(py, c.pos[2]) and near(pz, c.pos[3]) and sameRot(id, c.matrixTB)) then
+    if force or not (near(px, c.pos[1]) and near(py, c.pos[2]) and near(pz, c.pos[3]) and sameRot(id, c.matrixTB)) then
         set_obj_pos(id, c.pos[1], c.pos[2], c.pos[3])
         set_obj_rot_m(id, c.matrixTB)
     end
     local ok, x, y, z = pcall(get_obj_sides, id)
-    if not (ok and near(x, c.sides[1]) and near(y, c.sides[2]) and near(z, c.sides[3])) then
+    if force or not (ok and near(x, c.sides[1]) and near(y, c.sides[2]) and near(z, c.sides[3])) then
         set_obj_sides(id, c.sides[1], c.sides[2], c.sides[3])
     end
 end
@@ -147,8 +149,10 @@ function Driver.drive(d, ws)
     end
     local changes = Pool.step(d.pool, centers)
     if d.onDrive then d.onDrive(changes, ws) end
+    local force = d.force
+    d.force = nil
     for _, change in ipairs(changes) do
-        if change.collider then place(change.entry, change.collider) else park(change.entry) end
+        if change.collider then place(change.entry, change.collider, force) else park(change.entry) end
     end
 end
 
@@ -168,6 +172,7 @@ function Driver.draw(d, ws)
     if d.wasReplay then
         d.wasReplay = false
         Driver.reset(d)
+        d.force = true
     end
     if ws.match_frame ~= d.lastFrame then Driver.drive(d, ws) end
 end

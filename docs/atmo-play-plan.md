@@ -78,6 +78,9 @@ builds only (`atmoplay/debuglog.lua`, not zipped): `/atmoplay status|reload|time
 - Cached replay: simulated inside `open_replay` (~620 ms / 500 frames), no `enter_frame`; `enter_frame` later
   reports frames one higher. Cache 1 uses a cache only if one exists. Uncached: `rewind_replay_to_frame` does
   nothing, `rewind_replay()` fires only `leave_game`.
+- The ghost keeps its own copy of objects: `set_obj_*` updates it, a replay doesn't. Editing from a replay (E) gives
+  replay 0 and the ghost fell through pool objects the replay had put in place; the first fight frame after a replay
+  sets every pool object (`Driver` `force`). Confirmed in game.
 - R mid-fight fires `leave_game` only; an opened replay fires `match_begin` first. Past the recorded frames
   script-moved objects go to 0,0,0.
 - Body state stored once per turn: plain dynamic objects drift in some fights without a script (0.46 from frame
