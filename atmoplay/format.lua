@@ -56,12 +56,27 @@ local SECTION_WORDS = {
     env_obj = true,
     env_obj_joint = true,
 }
+Format.SECTION_WORDS = SECTION_WORDS -- read only (MGE's file_handler.lua)
 
 ---@param line string
 ---@return boolean
 function Format.isSectionStart(line)
     local word = line:match("^%s*(%S+)")
     return word ~= nil and SECTION_WORDS[word] == true
+end
+
+---The loaded mod's path under data/mod, nil for the built-in classic ("classic" without .tbm). The mod gamerule
+---keeps the /lm folder: a file at that path wins, else find_mod's (it ignores the folder; measured in game)
+---@param name string? the mod gamerule
+---@param folder string data/mod as a Files path
+---@return string?
+function Format.resolveModPath(name, folder)
+    name = tostring(name or "")
+    if not name:match("%.tbm$") then return nil end
+    if Files.Exists(folder .. name) then return name end
+    local found = find_mod and find_mod(name)
+    if type(found) == "string" and found ~= "" then return found end
+    return nil
 end
 
 -- Video blocks (docs/atmo-video-plan.md) run to hundreds of MB: a mod's are found by reading it a chunk at a time,

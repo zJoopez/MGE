@@ -60,36 +60,16 @@ local function boxBox(A, B, mx, my, mz)
     return best
 end
 
-local function clamp(v) return v < 0 and 0 or v > 1 and 1 or v end
+local segmentsDist2 = MGE.AtmoPlay.Colliders.segmentsDist2
 
 ---Two rounded segments (spheres, pills): their segments' distance less the radii
 local function roundRound(A, B, mx, my, mz)
-    -- segment p + s u, q + t v, s and t in 0..1
-    local ux, uy, uz = 2 * A.a[1], 2 * A.a[2], 2 * A.a[3]
-    local vx, vy, vz = 2 * B.a[1], 2 * B.a[2], 2 * B.a[3]
+    -- segments p + s u and q + t v (s, t in 0..1); from p, q sits at -w
     local wx = A.c[1] + mx - A.a[1] - (B.c[1] - B.a[1])
     local wy = A.c[2] + my - A.a[2] - (B.c[2] - B.a[2])
     local wz = A.c[3] + mz - A.a[3] - (B.c[3] - B.a[3])
-    local uu, vv = ux * ux + uy * uy + uz * uz, vx * vx + vy * vy + vz * vz
-    local uw, vw = ux * wx + uy * wy + uz * wz, vx * wx + vy * wy + vz * wz
-    local uv = ux * vx + uy * vy + uz * vz
-    local s, t = 0, 0
-    if uu <= 1e-12 then
-        t = vv > 1e-12 and clamp(vw / vv) or 0
-    elseif vv <= 1e-12 then
-        s = clamp(-uw / uu)
-    else
-        local den = uu * vv - uv * uv
-        if den > 1e-12 then s = clamp((uv * vw - uw * vv) / den) end
-        t = (uv * s + vw) / vv
-        if t < 0 then
-            t, s = 0, clamp(-uw / uu)
-        elseif t > 1 then
-            t, s = 1, clamp((uv - uw) / uu)
-        end
-    end
-    local x, y, z = wx + s * ux - t * vx, wy + s * uy - t * vy, wz + s * uz - t * vz
-    return sqrt(x * x + y * y + z * z) - A.r - B.r
+    return sqrt(segmentsDist2(2 * A.a[1], 2 * A.a[2], 2 * A.a[3], -wx, -wy, -wz, 2 * B.a[1], 2 * B.a[2], 2 * B.a[3]))
+        - A.r - B.r
 end
 
 ---A box and a rounded segment: the segment's distance to the box less the radius

@@ -83,14 +83,7 @@ end
 local indent = "   "
 
 -- first words that start a section; indentation ignored (some mods indent headers)
-local SECTION_WORDS = {
-    gamerule = true,
-    body = true,
-    joint = true,
-    player = true,
-    env_obj = true,
-    env_obj_joint = true,
-}
+local SECTION_WORDS = MGE.AtmoPlay.Format.SECTION_WORDS
 
 -- write order for props not in an object's original lines
 local KEY_ORDER = {
@@ -128,11 +121,7 @@ local function getBlockKind(line)
     end
 end
 
----@param line string
----@return boolean
-local function isSectionHeader(line)
-    return SECTION_WORDS[firstWord(line) or ""] == true
-end
+local isSectionHeader = MGE.AtmoPlay.Format.isSectionStart
 
 ---Removes trailing blank lines, else every save adds one (readAll drops the last empty line)
 ---@param list string[]

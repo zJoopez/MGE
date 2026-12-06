@@ -55,7 +55,7 @@ local function viewAt(eye, target)
     local fw = norm({ target[1] - eye[1], target[2] - eye[2], target[3] - eye[3] })
     local right = norm(cross(fw, { 0, 0, 1 }))
     return { eye = eye, forward = fw, right = right, up = cross(right, fw), cx = 500, cy = 500,
-        m11 = 1000, m12 = 0, m21 = 0, m22 = -1000, det = -1e6 }
+        m11 = 1000, m12 = 0, m21 = 0, m22 = -1000, det = -1e6, w = 1000, h = 1000 }
 end
 local VIEWS = { out = viewAt({ 0, -150, 120 }, { 0, 0, 0 }), inside = viewAt({ 0, 0, 3 }, { 50, 10, 2 }) }
 

@@ -17,7 +17,12 @@ if mode ~= "record" and mode ~= "check" then
 end
 
 local root = (arg[0]:match("^(.*[/\\])") or "./") .. "../"
-MGE = { scriptPath = root .. "mge/" }
+MGE = { scriptPath = root .. "mge/", AtmoPlay = { scriptPath = root .. "atmoplay/" } }
+for _, m in ipairs({ "mat3.lua", "format.lua", "colliders.lua" }) do -- what MGE's mat3 and file_handler build on
+    ATMOPLAY_LOADING = MGE.AtmoPlay
+    dofile(MGE.AtmoPlay.scriptPath .. m)
+end
+ATMOPLAY_LOADING = nil
 for _, m in ipairs({ "utils/mat3.lua", "utils/file_handler.lua", "utils/mod_export.lua" }) do
     dofile(MGE.scriptPath .. m)
 end

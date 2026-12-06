@@ -137,6 +137,15 @@ runCmd("reset") --Fixes sync if there are unsaved rotations
 -- config first: the window needs the UI size
 loadModule("utils/config.lua")
 MGE.Config.load()
+-- Atmo Play's modules in MGE's own namespace, so a running Atmo Play keeps its own. First: MGE's mat3, file_handler,
+-- atmo_layer, highlight and world_select build on them
+MGE.AtmoPlay = { scriptPath = MGE.scriptPath .. "../atmoplay/" }
+for _, module in ipairs({ "mat3.lua", "format.lua", "colliders.lua", "pool.lua", "driver.lua", "flight.lua", "dynamics.lua", "drawer.lua", "video.lua" }) do
+    ATMOPLAY_LOADING = MGE.AtmoPlay
+    local ok, err = pcall(dofile, MGE.AtmoPlay.scriptPath .. module)
+    ATMOPLAY_LOADING = nil
+    if not ok then error(err, 0) end
+end
 loadModule("utils/mat3.lua")
 loadModule("utils/file_handler.lua")
 loadModule("utils/mod_export.lua")
@@ -145,17 +154,8 @@ loadModule("utils/history.lua")
 loadModule("utils/selection_history.lua")
 loadModule("utils/atmo_layer.lua") -- after history
 loadModule("utils/atmo.lua")
--- Atmo Play's modules in MGE's own namespace, so a running Atmo Play keeps its own
-MGE.AtmoPlay = { scriptPath = MGE.scriptPath .. "../atmoplay/" }
--- (drawer.lua: Shade's formula, shared with highlight.lua)
-for _, module in ipairs({ "mat3.lua", "format.lua", "colliders.lua", "pool.lua", "driver.lua", "flight.lua", "dynamics.lua", "drawer.lua", "video.lua" }) do
-    ATMOPLAY_LOADING = MGE.AtmoPlay
-    local ok, err = pcall(dofile, MGE.AtmoPlay.scriptPath .. module)
-    ATMOPLAY_LOADING = nil
-    if not ok then error(err, 0) end
-end
-loadModule("utils/playable.lua") -- after atmo_layer, history and MGE.AtmoPlay
-loadModule("utils/video.lua") -- after atmo and MGE.AtmoPlay
+loadModule("utils/playable.lua") -- after atmo_layer and history
+loadModule("utils/video.lua") -- after atmo
 loadModule("utils/joints.lua")
 loadModule("utils/highlight.lua")
 loadModule("utils/world_select.lua")
@@ -175,17 +175,8 @@ local ModData = MGE.ModData
 local History = MGE.History
 local Atmo = MGE.Atmo
 
----The loaded mod's path under data/mod, nil for the built-in classic. The mod gamerule is the /lm text
----with .tbm added ("classic" without .tbm is the built-in one). A file at that path wins; otherwise the
----game searched like find_mod, which ignores the folder, so it's only the fallback (measured in game)
----@param name string? the mod gamerule
 ---@return string?
-local function resolveModPath(name)
-    name = tostring(name or "")
-    if name == "" or not name:match("%.tbm$") then return nil end
-    if Files.Exists(MGE.modFolder .. name) then return name end
-    return find_mod(name)
-end
+local function resolveModPath(name) return MGE.AtmoPlay.Format.resolveModPath(name, MGE.modFolder) end
 
 function MGE.updateSource()
     if MGE.Players then MGE.Players.forgetParts() end -- extra limbs are read again

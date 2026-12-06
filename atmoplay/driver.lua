@@ -27,15 +27,7 @@ local Driver = {
     FIRST_FRAME = 1,
 }
 
----@param frame number[][]
----@return table MatrixTB (set_obj_rot_m)
-function Driver.matrixTB(frame)
-    return {
-        r0 = frame[1][1], r1 = frame[1][2], r2 = frame[1][3], r3 = 0,
-        r4 = frame[2][1], r5 = frame[2][2], r6 = frame[2][3], r7 = 0,
-        r8 = frame[3][1], r9 = frame[3][2], r10 = frame[3][3], r11 = 0,
-    }
-end
+Driver.matrixTB = NS.Mat3.toTB
 
 ---Equal to the engine (written and engine floats differ in the last digits)
 local function near(a, b)

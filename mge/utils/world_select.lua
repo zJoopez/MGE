@@ -27,7 +27,7 @@ local pendingBox = nil
 local pendingClick = nil
 
 local V = MGE.Mat3.vec
-local sub, add, scale, dot, cross, length, normalize = V.sub, V.add, V.scale, V.dot, V.cross, V.length, V.normalize
+local sub, add, scale, dot, normalize = V.sub, V.add, V.scale, V.dot, V.normalize
 
 ---@class CameraProjection
 ---@field eye number[]
@@ -41,27 +41,8 @@ local sub, add, scale, dot, cross, length, normalize = V.sub, V.add, V.scale, V.
 ---@field m21 number
 ---@field m22 number
 ---@field det number
-
--- measuring offsets as shares of the camera distance: far first (less rounding), closer if off screen
-local MEASURE_SHARES = { 0.25, 0.05 }
--- depths along the view axis to measure at: past the game's near clip (~5 units)
-local MEASURE_MIN_DEPTH = 10
-
----@param dist number eye to look-at point
----@return number[] depths to try, nearest usable first
-local function measureDepths(dist)
-    if dist >= MEASURE_MIN_DEPTH then return { dist, MEASURE_MIN_DEPTH } end
-    return { MEASURE_MIN_DEPTH, MEASURE_MIN_DEPTH * 3 }
-end
-WorldSelect.measureDepths = measureDepths -- Atmo Play's drawer has its own copy
-
----Screen position of target + dir * e, nil off screen (get_screen_pos, draw3d only)
----@return number? x, number? y
-local function screenAt(target, dir, e)
-    local x, y, z = get_screen_pos(target[1] + dir[1] * e, target[2] + dir[2] * e, target[3] + dir[3] * e)
-    if x == nil or z ~= 0 then return nil end
-    return x, y
-end
+---@field w number screen size when measured
+---@field h number
 
 -- Measured once a frame (gizmo and highlight both ask). Not cached by camera info: the drawn view eases
 -- toward the camera, and a frozen measurement left the gizmo off until the camera moved
@@ -75,53 +56,8 @@ local frameMeasured = nil -- UIElement.frameIndex it was measured in
 function WorldSelect.measureProjection()
     local frame = UIElement and UIElement.frameIndex
     if frame and frame == frameMeasured then return frameProjection end
-    frameProjection, frameMeasured = WorldSelect.measureProjectionNow(), frame
+    frameProjection, frameMeasured = MGE.AtmoPlay.Drawer.measureView(), frame
     return frameProjection
-end
-
----Measures the camera's projection now, uncached
----@return CameraProjection?
-function WorldSelect.measureProjectionNow()
-    local info = get_camera_info()
-    local eye = { info.pos.x, info.pos.y, info.pos.z }
-    local target = { info.lookat.x, info.lookat.y, info.lookat.z }
-    local toTarget = sub(target, eye)
-    local dist = length(toTarget)
-    local forward = normalize(toTarget)
-    if not forward then return nil end
-    local right = normalize(cross(forward, { 0, 0, 1 })) or { 1, 0, 0 } -- straight down: any right works
-    local up = cross(right, forward)
-
-    -- screen offset = M * (sideways / depth), the same at any depth along the view axis. get_screen_pos
-    -- rounds to pixels, so measure pairs on both sides far out: their average is the center, their
-    -- difference M, with ~10x less rounding (close points made the gizmo shake). Measured at least
-    -- MEASURE_MIN_DEPTH out: free camera's look-at point is close to the eye, inside the near clip
-    for _, depth in ipairs(measureDepths(dist)) do
-        local anchor = { eye[1] + forward[1] * depth, eye[2] + forward[2] * depth, eye[3] + forward[3] * depth }
-        for _, share in ipairs(MEASURE_SHARES) do
-            local e = depth * share
-            local rx1, ry1 = screenAt(anchor, right, e)
-            local rx2, ry2 = screenAt(anchor, right, -e)
-            local ux1, uy1 = screenAt(anchor, up, e)
-            local ux2, uy2 = screenAt(anchor, up, -e)
-            local m11, m21, m12, m22, det
-            if rx1 and rx2 and ux1 and ux2 then
-                local k = depth / (2 * e) -- 1 / (sideways / depth) between the pair's points
-                m11, m21 = (rx1 - rx2) * k, (ry1 - ry2) * k
-                m12, m22 = (ux1 - ux2) * k, (uy1 - uy2) * k
-                det = m11 * m22 - m12 * m21
-            end
-            -- a degenerate measure: the next share or depth may measure fine
-            if det and math.abs(det) >= 1e-9 then
-                -- the anchor sits halfway between each pair (same depth: right and up are across the view)
-                local cx = (rx1 + rx2 + ux1 + ux2) / 4
-                local cy = (ry1 + ry2 + uy1 + uy2) / 4
-                return { eye = eye, forward = forward, right = right, up = up, cx = cx, cy = cy,
-                    m11 = m11, m12 = m12, m21 = m21, m22 = m22, det = det, w = WIN_W, h = WIN_H }
-            end
-        end
-    end
-    return nil
 end
 
 ---Camera ray through a screen position for a measured projection (works outside draw3d)

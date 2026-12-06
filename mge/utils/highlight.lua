@@ -24,17 +24,8 @@ local Highlight = {
 }
 MGE.Highlight = Highlight
 
----Row-major rotation (as get_obj_rot gives it) for draw_*_m
----@param m number[][]
----@return MatrixTB
-local function toMatrixTB(m)
-    return Utils3D.MatrixToMatrixTB({
-        m[1][1], m[1][2], m[1][3], 0,
-        m[2][1], m[2][2], m[2][3], 0,
-        m[3][1], m[3][2], m[3][3], 0,
-    })
-end
-
+-- row-major rotation (as get_obj_rot gives it) for draw_*_m
+local toMatrixTB = MGE.Mat3.toTB
 Highlight.toMatrixTB = toMatrixTB
 
 -- Converted rotations by frame table: frames are never changed in place, so each converts once.
@@ -170,41 +161,19 @@ end
 ---@type CameraProjection? this frame's view, measured at the start of draw3d
 local view = nil
 
--- onScreen's screen-radius factor for the last view (a sqrt per shape was measurable at 5k shapes)
-local scaleView, viewScale = nil, 0.0
+-- Atmo Play's on-screen tests (a sphere at x y z, radius r, against the view); true without a view
+local sphereOnScreen, sphereAllOnScreen = MGE.AtmoPlay.Drawer.onScreen, MGE.AtmoPlay.Drawer.allOnScreen
 
 ---Whether a ghost's bounding sphere (or a cell's) can overlap the screen this frame (with a margin). True without a view
 ---@param g { pos: number[], radius: number? }
 ---@return boolean
 local function onScreen(g)
-    local v = view
-    if not v then return true end
-    if v ~= scaleView then
-        scaleView, viewScale = v, math.sqrt(v.m11 * v.m11 + v.m21 * v.m21) * 1.5
-    end
-    local e, f = v.eye, v.forward
-    local rx, ry, rz = g.pos[1] - e[1], g.pos[2] - e[2], g.pos[3] - e[3]
-    local r = g.radius or 0
-    local depth = rx * f[1] + ry * f[2] + rz * f[3]
-    if depth < -r then return false end -- behind the camera
-    if depth <= r then return true end -- around the camera: some of it can be in view
-    local a = (rx * v.right[1] + ry * v.right[2] + rz * v.right[3]) / depth
-    local b = (rx * v.up[1] + ry * v.up[2] + rz * v.up[3]) / depth
-    local x, y = v.cx + v.m11 * a + v.m12 * b, v.cy + v.m21 * a + v.m22 * b
-    -- generous screen radius: spheres near the edge project bigger
-    local sr = r / depth * viewScale + 8
-    return x + sr >= 0 and x - sr <= WIN_W and y + sr >= 0 and y - sr <= WIN_H
+    local p = g.pos
+    return sphereOnScreen(view, p[1], p[2], p[3], g.radius or 0)
 end
 
--- reused probe for props' ghosts (Playable.drawGhosts)
-local ghostProbe = { pos = { 0, 0, 0 }, radius = 0 }
-
----Whether a prop's ghost at x y z with bounding radius r can show this frame
-local function ghostOnScreen(x, y, z, r)
-    local p = ghostProbe.pos
-    p[1], p[2], p[3], ghostProbe.radius = x, y, z, r
-    return onScreen(ghostProbe)
-end
+---Whether a sphere at x y z with radius r can show this frame (props' ghosts, the mod's objects)
+local function shows(x, y, z, r) return sphereOnScreen(view, x, y, z, r) end
 
 -- Atmo drawing: at most AtmoLayer.maxDraws on-screen ghosts a frame, the nearest (solid near to far, see-through
 -- far to near). Objects list: translucent ghosts in AtmoLayer.color. Atmo list: own colors, selected ones tinted
@@ -359,20 +328,9 @@ end
 ---@param c { pos: number[], radius: number }
 ---@return boolean
 local function allOnScreen(c)
-    local v = view
-    if not v then return true end
-    local e, f = v.eye, v.forward
-    local rx, ry, rz = c.pos[1] - e[1], c.pos[2] - e[2], c.pos[3] - e[3]
-    local depth = rx * f[1] + ry * f[2] + rz * f[3]
-    if depth <= c.radius then return false end
-    if v ~= scaleView then
-        scaleView, viewScale = v, math.sqrt(v.m11 * v.m11 + v.m21 * v.m21) * 1.5
-    end
-    local a = (rx * v.right[1] + ry * v.right[2] + rz * v.right[3]) / depth
-    local b = (rx * v.up[1] + ry * v.up[2] + rz * v.up[3]) / depth
-    local x, y = v.cx + v.m11 * a + v.m12 * b, v.cy + v.m21 * a + v.m22 * b
-    local sr = c.radius / depth * viewScale * 1.5
-    return x - sr >= 0 and x + sr <= WIN_W and y - sr >= 0 and y + sr <= WIN_H
+    if not view then return true end
+    local p = c.pos
+    return sphereAllOnScreen(view, p[1], p[2], p[3], c.radius)
 end
 
 ---Collects ghosts that can show: selected ones into sel (up to `most`), the rest under the cutoff into vis
@@ -441,7 +399,7 @@ local function collectAtmo(full, plain, most)
                     local q = g.pos
                     local gx, gy, gz = q[1] - ex, q[2] - ey, q[3] - ez
                     local dist = gx * gx + gy * gy + gz * gz
-                    if dist < cut and (inside or onScreen(g)) then
+                    if dist < cut and (inside or sphereOnScreen(view, q[1], q[2], q[3], g.radius or 0)) then
                         local n = visN + 1
                         visN = n
                         visG[n], visOrder[n], visDist[n] = g, n, dist
@@ -461,14 +419,6 @@ end
 -- The mod's objects: the game draws them (countGameObjects keeps them their share of Max draws), except on the Atmo
 -- list, where MGE draws them faint (AtmoLayer.setObjectsSeeThrough) with Atmo Play's Drawer helpers. Reused each frame
 local objectsOn, objectIds = {}, {}
-local probe = { pos = { 0, 0, 0 }, radius = 0 }
-
----@return boolean on screen (onScreen with a reused probe)
-local function objectShows(x, y, z, r)
-    local p = probe.pos
-    p[1], p[2], p[3], probe.radius = x, y, z, r
-    return onScreen(probe)
-end
 
 ---The objects MGE draws that are on screen, into objectsOn nearest first
 ---@return integer count
@@ -481,7 +431,7 @@ local function collectObjects()
         objectIds[n] = id
     end
     for i = #objectIds, n + 1, -1 do objectIds[i] = nil end
-    return MGE.AtmoPlay.Drawer.collectObjects(objectIds, view and view.eye, objectShows, objectsOn)
+    return MGE.AtmoPlay.Drawer.collectObjects(objectIds, view and view.eye, shows, objectsOn)
 end
 
 ---Objects the game draws on screen: drawAtmo leaves them their share of Max draws
@@ -495,7 +445,7 @@ local function countGameObjects()
             local x, y, z = get_obj_pos(id)
             if x then
                 local sx, sy, sz = get_obj_sides(id)
-                if objectShows(x, y, z, Shape.radius(sx, sy, sz, Shape.nameOf(get_obj_shape(id)))) then n = n + 1 end
+                if shows(x, y, z, Shape.radius(sx, sy, sz, Shape.nameOf(get_obj_shape(id)))) then n = n + 1 end
             end
         end
     end
@@ -746,7 +696,7 @@ local DETAIL_FIRST = 16
 ---Adds an edited shape if it can show; x y z its center, r its bounding radius
 ---@param kind "box"|"anchor"|"object"
 local function addEdited(kind, ref, x, y, z, r)
-    if not objectShows(x, y, z, r) then return end
+    if not shows(x, y, z, r) then return end
     edN = edN + 1
     edKind[edN], edRef[edN] = kind, ref
     local e = view and view.eye
@@ -996,6 +946,6 @@ add_hook("draw3d", MGE.hookname, function()
     -- Last: drawn earlier, a ghost fills the depth and its prop shows faded through it
     local ghosts = not Main.window.displayed or Main.listTab == "atmo"
     if ghosts and not MGE.isPlacing() and MGE.Playable and MGE.Playable.drawGhosts then
-        MGE.Playable.drawGhosts(ghostOnScreen) -- catches its own errors
+        MGE.Playable.drawGhosts(shows) -- catches its own errors
     end
 end)

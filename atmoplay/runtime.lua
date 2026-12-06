@@ -125,16 +125,8 @@ function Runtime.saveSettings()
     end
 end
 
----The mod gamerule as a file under data/mod (it keeps the /lm folder; find_mod for others). nil for built-in classic
 ---@return string?
-local function resolveModPath(name)
-    name = tostring(name or "")
-    if not name:match("%.tbm$") then return nil end
-    if Files.Exists(Runtime.MOD_FOLDER .. name) then return name end
-    local found = find_mod and find_mod(name)
-    if type(found) == "string" and found ~= "" then return found end
-    return nil
-end
+local function resolveModPath(name) return Format.resolveModPath(name, Runtime.MOD_FOLDER) end
 
 ---------------------------------------------------------------------------------------------------- atmo
 

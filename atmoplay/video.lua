@@ -75,18 +75,9 @@ function Video.slice(screen, strip)
     screen.turned = screen.turned or {}
     local found = screen.turned[strip]
     if not found then
-        local m, s = screen.rot, screen.size
-        local rows = { { m.r0, m.r1, m.r2 }, { m.r4, m.r5, m.r6 }, { m.r8, m.r9, m.r10 } }
-        local r = {}
-        for i = 1, 3 do
-            r[i] = {}
-            for j = 1, 3 do
-                r[i][j] = rows[i][1] * turn[1][j] + rows[i][2] * turn[2][j] + rows[i][3] * turn[3][j]
-            end
-        end
+        local Mat3, s = NS.Mat3, screen.size
         found = {
-            rot = { r0 = r[1][1], r1 = r[1][2], r2 = r[1][3], r3 = 0, r4 = r[2][1], r5 = r[2][2], r6 = r[2][3], r7 = 0,
-                r8 = r[3][1], r9 = r[3][2], r10 = r[3][3], r11 = 0, r12 = 0, r13 = 0, r14 = 0, r15 = 1 },
+            rot = Mat3.toTB(Mat3.mul(Mat3.fromTB(screen.rot), turn)),
             size = strip == 3 and s or { s[1], s[3], s[2] },
         }
         screen.turned[strip] = found
@@ -847,37 +838,7 @@ local function slab(u, e, cx, cy, cz, dx, dy, dz, tmin, tmax)
     return tmin, tmax
 end
 
-local function clamp01(v)
-    if v < 0 then return 0 elseif v > 1 then return 1 end
-    return v
-end
-
----Squared distance between the segments 0 -> d and b -> b + e (Ericson, Real-Time Collision Detection 5.1.9)
-local function segmentsDist2(dx, dy, dz, bx, by, bz, ex, ey, ez)
-    local rx, ry, rz = -bx, -by, -bz
-    local a, e, f = dx * dx + dy * dy + dz * dz, ex * ex + ey * ey + ez * ez, ex * rx + ey * ry + ez * rz
-    local s, t = 0, 0
-    if a <= 1e-12 then
-        if e > 1e-12 then t = clamp01(f / e) end
-    else
-        local c = dx * rx + dy * ry + dz * rz
-        if e <= 1e-12 then
-            s = clamp01(-c / a)
-        else
-            local b = dx * ex + dy * ey + dz * ez
-            local denom = a * e - b * b
-            if denom > 1e-12 then s = clamp01((b * f - c * e) / denom) end
-            t = (b * s + f) / e
-            if t < 0 then
-                t, s = 0, clamp01(-c / a)
-            elseif t > 1 then
-                t, s = 1, clamp01((b - c) / a)
-            end
-        end
-    end
-    local qx, qy, qz = rx + dx * s - ex * t, ry + dy * s - ey * t, rz + dz * s - ez * t
-    return qx * qx + qy * qy + qz * qz
-end
+local segmentsDist2 = NS.Colliders.segmentsDist2
 
 ---Whether the segment from a to b passes through any occluder
 ---@param occluders table[] Video.occluder's

@@ -86,8 +86,12 @@ end
 ---@param text string?
 ---@return number[]
 local function numbers(text)
+    -- fast path for the usual three numbers: big atmos load, and MGE re-reads thousands of ghosts after an edit
+    text = tostring(text or "")
+    local a, b, c, rest = text:match("^%s*(%S+)%s+(%S+)%s+(%S+)%s*(.*)$")
+    if a and rest == "" then return { tonumber(a) or 0, tonumber(b) or 0, tonumber(c) or 0 } end
     local out = {}
-    for n in tostring(text or ""):gmatch("%S+") do out[#out + 1] = tonumber(n) or 0 end
+    for n in text:gmatch("%S+") do out[#out + 1] = tonumber(n) or 0 end
     return out
 end
 Colliders.numbers = numbers
@@ -295,6 +299,39 @@ function Colliders.distance(c, p)
     y = math.max(0, math.abs(y) - c.sides[2] / 2)
     z = math.max(0, math.abs(z) - c.sides[3] / 2)
     return math.sqrt(x * x + y * y + z * z)
+end
+
+local function clamp01(v)
+    if v < 0 then return 0 elseif v > 1 then return 1 end
+    return v
+end
+
+---Squared distance between the segments 0 -> d and b -> b + e (Ericson, Real-Time Collision
+---Detection 5.1.9). Video occluders' pills, MGE's sphere / pill contact
+function Colliders.segmentsDist2(dx, dy, dz, bx, by, bz, ex, ey, ez)
+    local rx, ry, rz = -bx, -by, -bz
+    local a, e, f = dx * dx + dy * dy + dz * dz, ex * ex + ey * ey + ez * ez, ex * rx + ey * ry + ez * rz
+    local s, t = 0, 0
+    if a <= 1e-12 then
+        if e > 1e-12 then t = clamp01(f / e) end
+    else
+        local c = dx * rx + dy * ry + dz * rz
+        if e <= 1e-12 then
+            s = clamp01(-c / a)
+        else
+            local b = dx * ex + dy * ey + dz * ez
+            local denom = a * e - b * b
+            if denom > 1e-12 then s = clamp01((b * f - c * e) / denom) end
+            t = (b * s + f) / e
+            if t < 0 then
+                t, s = 0, clamp01(-c / a)
+            elseif t > 1 then
+                t, s = 1, clamp01((b - c) / a)
+            end
+        end
+    end
+    local qx, qy, qz = rx + dx * s - ex * t, ry + dy * s - ey * t, rz + dz * s - ez * t
+    return qx * qx + qy * qy + qz * qz
 end
 
 NS.Colliders = Colliders

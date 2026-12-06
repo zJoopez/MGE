@@ -197,10 +197,7 @@ local function bodyOf(prop, simple)
 end
 Flight.bodyOf = bodyOf
 
----MatrixTB as rows
-local function rowsOf(m)
-    return { { m.r0, m.r1, m.r2 }, { m.r4, m.r5, m.r6 }, { m.r8, m.r9, m.r10 } }
-end
+local rowsOf = NS.Mat3.fromTB -- MatrixTB as rows
 
 ---Gram-Schmidt on the columns, in place (steps add up rounding)
 local function orthonormalize(m)

@@ -1,4 +1,4 @@
--- 3x3 matrices (row-major number[][]), right-handed rotations: what Atmo Play needs of MGE's mge/utils/mat3.lua
+-- 3x3 matrices (row-major number[][]), right-handed rotations. MGE's mge/utils/mat3.lua starts from these
 
 local NS = ATMOPLAY_LOADING
 
@@ -35,6 +35,23 @@ end
 function Mat3.rotZ(t)
     local c, s = math.cos(t), math.sin(t)
     return { { c, -s, 0 }, { s, c, 0 }, { 0, 0, 1 } }
+end
+
+---Rows from a MatrixTB (get_body_info's rot, draw_*_m's)
+---@param r table r0..r10
+---@return number[][]
+function Mat3.fromTB(r)
+    return { { r.r0, r.r1, r.r2 }, { r.r4, r.r5, r.r6 }, { r.r8, r.r9, r.r10 } }
+end
+
+---@param m number[][]
+---@return table MatrixTB (set_obj_rot_m, draw_*_m)
+function Mat3.toTB(m)
+    return {
+        r0 = m[1][1], r1 = m[1][2], r2 = m[1][3], r3 = 0,
+        r4 = m[2][1], r5 = m[2][2], r6 = m[2][3], r7 = 0,
+        r8 = m[3][1], r9 = m[3][2], r10 = m[3][3], r11 = 0,
+    }
 end
 
 NS.Mat3 = Mat3

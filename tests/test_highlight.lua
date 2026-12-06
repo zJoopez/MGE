@@ -19,7 +19,7 @@ add_hook = saved.add_hook
 
 -- camera at 0 0 0 looking down +x, 1000 x 1000 screen
 local view = { eye = { 0, 0, 0 }, forward = { 1, 0, 0 }, right = { 0, -1, 0 }, up = { 0, 0, 1 }, cx = 500, cy = 500,
-    m11 = 1000, m12 = 0, m21 = 0, m22 = -1000, det = -1e6 }
+    m11 = 1000, m12 = 0, m21 = 0, m22 = -1000, det = -1e6, w = 1000, h = 1000 }
 
 local function atmo(x, y, selected, color)
     return { kind = "env_obj", selected = selected or nil,

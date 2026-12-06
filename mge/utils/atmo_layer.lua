@@ -27,17 +27,7 @@ local AtmoLayer = {
 }
 MGE.AtmoLayer = AtmoLayer
 
----@param value string?
----@return number[]
-local function numbers(value)
-    -- fast path for the usual three numbers: thousands of ghosts are re-read after an edit
-    local text = tostring(value or "")
-    local a, b, c, rest = text:match("^%s*(%S+)%s+(%S+)%s+(%S+)%s*(.*)$")
-    if a and rest == "" then return { tonumber(a) or 0, tonumber(b) or 0, tonumber(c) or 0 } end
-    local out = {}
-    for n in text:gmatch("%S+") do out[#out + 1] = tonumber(n) or 0 end
-    return out
-end
+local numbers = MGE.AtmoPlay.Colliders.numbers
 
 ---@param obj FileParserEnvObj
 ---@return string "box", "sphere" or "cylinder" (a pill in game)
@@ -46,7 +36,7 @@ local function shapeOf(obj)
 end
 AtmoLayer.shapeOf = shapeOf
 
----@return number bounding sphere radius from the center (Atmo Play's, loaded after this file)
+---@return number bounding sphere radius from the center (Atmo Play's)
 local function ghostRadius(shape, sides)
     return MGE.AtmoPlay.Colliders.radius(shape, sides)
 end
@@ -79,7 +69,6 @@ end
 ---@param rot number[]
 ---@return number[][]
 function AtmoLayer.frameOf(rot)
-    -- looked up at call time: MGE.AtmoPlay loads after this file
     return MGE.AtmoPlay.Colliders.frameOf(rot)
 end
 
