@@ -104,8 +104,21 @@ local function build()
     local c = colors()
     local Runtime = NS.Runtime
     local settings = Runtime.settings
-    local rows = 6 -- detail, ghosts, far props, max draws, shade, video; then quit
-    local h = UI.BAR_H + UI.PAD + rows * (UI.ROW_H + UI.GAP) + UI.PAD + UI.ROW_H + UI.PAD
+    local onOff = { { "On", true }, { "Off", false } }
+    local draws = {}
+    for i, n in ipairs({ 5000, 2000, 1000, 512 }) do draws[i] = { tostring(n), n } end
+    -- label, setter, Runtime.settings field, choices, narrow (choiceRow's last argument); then Quit
+    local rows = {
+        { "Detail", Runtime.setFlight, "flight", { { "Low", "simple" }, { "Medium", "shapes" }, { "High", "full" } } },
+        { "Ghosts", Runtime.setGhosts, "ghosts", onOff },
+        { "Distant", Runtime.setFarProps, "pauseFar", { { "Move", false }, { "Pause", true } } },
+        -- the nearest this many atmo shapes a frame: steadier fps on big maps
+        { "Max draws", Runtime.setMaxDraws, "maxDraws", draws, true },
+        -- distance shading: same-colored faces at different depths tell apart
+        { "Shade", Runtime.setShade, "shade", onOff },
+        { "Video", Runtime.setVideo, "video", onOff },
+    }
+    local h = UI.BAR_H + UI.PAD + #rows * (UI.ROW_H + UI.GAP) + UI.PAD + UI.ROW_H + UI.PAD
     local pos = UI.position()
     local window = UIElement.new({
         globalid = TB_MENU_HUB_GLOBALID,
@@ -151,27 +164,12 @@ local function build()
         size = { UI.W - UI.PAD * 2, h - UI.BAR_H - UI.PAD * 2 },
     })
     local y = 0
-    choiceRow(content, y, "Detail", Runtime.setFlight, function() return settings.flight end,
-        { { "Low", "simple" }, { "Medium", "shapes" }, { "High", "full" } }, c)
-    y = y + UI.ROW_H + UI.GAP
-    choiceRow(content, y, "Ghosts", Runtime.setGhosts, function() return settings.ghosts end,
-        { { "On", true }, { "Off", false } }, c)
-    y = y + UI.ROW_H + UI.GAP
-    choiceRow(content, y, "Distant", Runtime.setFarProps, function() return settings.pauseFar end,
-        { { "Move", false }, { "Pause", true } }, c)
-    y = y + UI.ROW_H + UI.GAP
-    -- the nearest this many atmo shapes a frame: steadier fps on big maps
-    local draws = {}
-    for i, n in ipairs({ 5000, 2000, 1000, 512 }) do draws[i] = { tostring(n), n } end
-    choiceRow(content, y, "Max draws", Runtime.setMaxDraws, function() return settings.maxDraws end, draws, c, true)
-    y = y + UI.ROW_H + UI.GAP
-    -- distance shading: same-colored faces at different depths tell apart
-    choiceRow(content, y, "Shade", Runtime.setShade, function() return settings.shade end,
-        { { "On", true }, { "Off", false } }, c)
-    y = y + UI.ROW_H + UI.GAP
-    choiceRow(content, y, "Video", Runtime.setVideo, function() return settings.video end,
-        { { "On", true }, { "Off", false } }, c)
-    y = y + UI.ROW_H + UI.GAP + UI.PAD
+    for _, row in ipairs(rows) do
+        local field = row[3]
+        choiceRow(content, y, row[1], row[2], function() return settings[field] end, row[4], c, row[5])
+        y = y + UI.ROW_H + UI.GAP
+    end
+    y = y + UI.PAD
     button(content, 0, y, content.size.w, UI.ROW_H, "Quit Atmo Play", function() run(Runtime.stop) end, c)
 
     window:hide(true)

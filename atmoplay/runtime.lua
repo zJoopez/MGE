@@ -88,19 +88,40 @@ function Runtime.settingsPath()
     return tostring(NS.scriptPath or "atmoplay/"):gsub("atmoplay/$", "") .. "atmoplay.cfg"
 end
 
+---A two-word setting's reader (nil for other words) and writer
+---@return fun(word: string): boolean? read
+---@return fun(on: boolean): string write
+local function switch(on, off)
+    return function(word)
+        if word == on then return true elseif word == off then return false end
+        return nil
+    end, function(value) return value and on or off end
+end
+
+-- atmoplay.cfg's one-value lines in file order: key, Runtime.settings field, read (nil: the line is ignored), write
+local LINES = {}
+local function settingLine(key, field, read, write)
+    LINES[#LINES + 1] = { key = key, field = field, read = read, write = write }
+end
+settingLine("flight", "flight", Dynamics.level, tostring)
+settingLine("ghosts", "ghosts", switch("on", "off"))
+settingLine("farprops", "pauseFar", switch("pause", "move"))
+settingLine("maxdraws", "maxDraws", function(word)
+    local n = tonumber(word)
+    return n and n >= 1 and math.floor(n) or nil
+end, tostring)
+settingLine("shade", "shade", switch("on", "off"))
+settingLine("video", "video", switch("on", "off"))
+settingLine("ui", "ui", switch("on", "off"))
+
 function Runtime.loadSettings()
     for _, line in ipairs(readLines(Runtime.settingsPath()) or {}) do
         local key, value = tostring(line):match("^%s*(%S+)%s+(%S+)")
-        if key == "flight" then Runtime.settings.flight = Dynamics.level(value) end
-        if key == "ghosts" and (value == "on" or value == "off") then Runtime.settings.ghosts = value == "on" end
-        if key == "ui" and (value == "on" or value == "off") then Runtime.settings.ui = value == "on" end
-        if key == "video" and (value == "on" or value == "off") then Runtime.settings.video = value == "on" end
-        if key == "shade" and (value == "on" or value == "off") then Runtime.settings.shade = value == "on" end
-        if key == "maxdraws" and tonumber(value) and tonumber(value) >= 1 then
-            Runtime.settings.maxDraws = math.floor(tonumber(value))
-        end
-        if key == "farprops" and (value == "move" or value == "pause") then
-            Runtime.settings.pauseFar = value == "pause"
+        for _, spec in ipairs(LINES) do
+            if key == spec.key then
+                local v = spec.read(value)
+                if v ~= nil then Runtime.settings[spec.field] = v end
+            end
         end
         if key == "uipos" then
             local x, y = tostring(line):match("^%s*%S+%s+(%-?[%d%.]+)%s+(%-?[%d%.]+)")
@@ -111,12 +132,8 @@ function Runtime.loadSettings()
 end
 
 function Runtime.saveSettings()
-    local lines = { "flight " .. Runtime.settings.flight,
-        "ghosts " .. (Runtime.settings.ghosts and "on" or "off"),
-        "farprops " .. (Runtime.settings.pauseFar and "pause" or "move"),
-        "maxdraws " .. Runtime.settings.maxDraws, "shade " .. (Runtime.settings.shade and "on" or "off"),
-        "video " .. (Runtime.settings.video and "on" or "off"),
-        "ui " .. (Runtime.settings.ui and "on" or "off") }
+    local lines = {}
+    for _, spec in ipairs(LINES) do lines[#lines + 1] = spec.key .. " " .. spec.write(Runtime.settings[spec.field]) end
     local pos = Runtime.settings.uiPos
     if pos then lines[#lines + 1] = string.format("uipos %d %d", pos[1], pos[2]) end
     if Runtime.settings.cacheBefore then lines[#lines + 1] = "replaycache " .. Runtime.settings.cacheBefore end
@@ -645,6 +662,14 @@ end
 ---------------------------------------------------------------------------------------------------- the player's settings
 -- Set from the window (ui.lua), silently, and kept in atmoplay.cfg
 
+---Sets an on / off setting and saves
+---@return boolean on
+local function setSwitch(field, on)
+    Runtime.settings[field] = on and true or false
+    Runtime.saveSettings()
+    return Runtime.settings[field]
+end
+
 ---Detail; a running mod takes it from its next fight
 function Runtime.setFlight(level)
     level = Dynamics.level(level)
@@ -663,8 +688,7 @@ end
 
 ---Videos on or off (the player's): off stops them and loads nothing, on starts them from the beginning
 function Runtime.setVideo(on)
-    Runtime.settings.video = on and true or false
-    Runtime.saveSettings()
+    setSwitch("video", on)
     local loaded = state.loaded
     if not loaded then return end
     closeVideo(loaded)
@@ -673,8 +697,7 @@ end
 
 ---Ghosts; off frees the predictions at once
 function Runtime.setGhosts(on)
-    Runtime.settings.ghosts = on and true or false
-    Runtime.saveSettings()
+    setSwitch("ghosts", on)
     local loaded = state.loaded
     if not on and loaded and loaded.dynamics then Dynamics.dropPrediction(loaded.dynamics) end
 end
@@ -686,23 +709,18 @@ function Runtime.setMaxDraws(n)
 end
 
 ---Shade: the atmo fading slightly with distance, on or off
-function Runtime.setShade(on)
-    Runtime.settings.shade = on and true or false
-    Runtime.saveSettings()
-end
+function Runtime.setShade(on) setSwitch("shade", on) end
 
 ---Distant (far props) pause; a running mod takes it from its next fight
 function Runtime.setFarProps(on)
-    Runtime.settings.pauseFar = on and true or false
-    Runtime.saveSettings()
+    local pause = setSwitch("pauseFar", on)
     local loaded = state.loaded
-    if loaded and loaded.dynamics then Dynamics.setPauseFar(loaded.dynamics, Runtime.settings.pauseFar) end
+    if loaded and loaded.dynamics then Dynamics.setPauseFar(loaded.dynamics, pause) end
 end
 
 ---The window open, or hidden behind its launcher
 function Runtime.setWindow(open)
-    Runtime.settings.ui = open and true or false
-    Runtime.saveSettings()
+    setSwitch("ui", open)
     if NS.UI then
         if open then NS.UI.show() else NS.UI.hide() end
     end
