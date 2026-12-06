@@ -67,9 +67,6 @@ local LABEL_W = px(150)
 local panelH = TITLE_H + CHOICE_ROWS * SETTING_H + 2 * SECTION_H + #SNAP_STEPS * SETTING_H + SHORTCUTS_H + CLOSE_H +
     PAD * 2
 
-local overlay = TBMenu:spawnWindowOverlay(true) -- true: a click on the background closes it
-MGE.settingsOverlay = overlay
-
 ---@type { step: MgeNumberSetting, input: UIElement }[] every number field
 local numberInputs = {}
 
@@ -92,29 +89,11 @@ local function applySnap(entry)
     Rows.setText(input, formatStep(step.get()))
 end
 
-local defaultKillAction = overlay.killAction
-overlay.killAction = function()
-    for _, entry in ipairs(numberInputs) do applySnap(entry) end -- typed but not entered counts too
-    if MGE and MGE.Config then MGE.Config.save() end
-    if defaultKillAction then defaultKillAction() end
-    Widgets.releaseKeyboard(overlay)
-    if MGE then MGE.settingsOverlay = nil end
-end
-
-local panel = overlay:addChild({
-    pos = { (WIN_W - PANEL_W) / 2, (WIN_H - panelH) / 2 },
-    size = { PANEL_W, panelH },
-    bgColor = Widgets.CONTENT_BG,
-    shapeType = ROUNDED,
-    rounded = 5,
-    interactive = true, -- clicks don't reach the background's close handler
-})
-
-local title = panel:addChild({
-    pos = { PAD, 0 },
-    size = { PANEL_W - PAD * 2, TITLE_H },
-})
-title:addAdaptedText(true, "Settings", nil, nil, Widgets.FONT, nil, Widgets.TITLE_SCALE)
+local overlay, panel = Widgets.overlay("settingsOverlay", { w = PANEL_W, h = panelH, title = "Settings", titleH = TITLE_H,
+    pad = PAD, closeOnBg = true, onKill = function()
+        for _, entry in ipairs(numberInputs) do applySnap(entry) end -- typed but not entered counts too
+        if MGE and MGE.Config then MGE.Config.save() end
+    end })
 
 local HELP_SIZE = ROW_H - px(6)
 local HELP_GAP = px(6)

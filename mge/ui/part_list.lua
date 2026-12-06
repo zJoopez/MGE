@@ -425,8 +425,7 @@ end
 ---The extras list's pencil: renames an extra part (its connect mentions too)
 ---@param part SelectedPart
 function PartList.renamePrompt(part)
-    if MGE.overlayOpen and MGE.overlayOpen() then return end
-    MGE.saveOverlayContext = {
+    MGE.askName({
         title = "Rename P" .. part.player .. " " .. part.name,
         placeholder = "Name: letters, digits, _ and -",
         defaultName = part.name,
@@ -448,8 +447,7 @@ function PartList.renamePrompt(part)
             Main.updateWindow()
             return true
         end,
-    }
-    dofile(MGE.scriptPath .. "ui/save_overlay.lua")
+    })
 end
 
 ---------------------------------------------------------------------------------------------------- Link row

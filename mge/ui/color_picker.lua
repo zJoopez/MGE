@@ -161,15 +161,12 @@ function ColorPicker.open(options)
         return { r, g, b, alpha }
     end
 
-    local overlay = TBMenu:spawnWindowOverlay()
-    MGE.colorOverlay = overlay
-    local defaultKillAction = overlay.killAction
-    overlay.killAction = function()
-        if defaultKillAction then defaultKillAction() end
-        if MGE then MGE.colorOverlay = nil end
-        ColorPicker.confirm = nil
-        enable_camera_movement()
-    end
+    local w = math.min(BOX_W, WIN_W - 20)
+    local innerW = w - PAD * 2
+    local squareSize = innerW - (BAR_W + BAR_GAP) * 2
+    local boxH = TITLE_H + squareSize + PAD + PREVIEW_H + TEXT_H + SWATCH_H + PAD + BUTTON_H + PAD
+    local overlay, box = Widgets.overlay("colorOverlay", { w = w, h = boxH, title = "Color", titleH = TITLE_H, pad = PAD,
+        camera = true, onKill = function() ColorPicker.confirm = nil end })
     local function close() overlay:kill() end
     local function apply()
         local color = current()
@@ -177,21 +174,6 @@ function ColorPicker.open(options)
         options.onApply(color)
     end
     ColorPicker.confirm = apply -- Enter
-
-    local w = math.min(BOX_W, WIN_W - 20)
-    local innerW = w - PAD * 2
-    local squareSize = innerW - (BAR_W + BAR_GAP) * 2
-    local boxH = TITLE_H + squareSize + PAD + PREVIEW_H + TEXT_H + SWATCH_H + PAD + BUTTON_H + PAD
-    local box = overlay:addChild({
-        pos = { (WIN_W - w) / 2, (WIN_H - boxH) / 2 },
-        size = { w, boxH },
-        bgColor = Widgets.CONTENT_BG,
-        shapeType = ROUNDED,
-        rounded = 5,
-        interactive = true,
-    })
-    local title = box:addChild({ pos = { PAD, 0 }, size = { innerW, TITLE_H } })
-    title:addAdaptedText(true, "Color", nil, nil, Widgets.FONT, nil, Widgets.TITLE_SCALE)
 
     -- saturation left to right, brightness bottom to top
     local square = box:addChild({ pos = { PAD, TITLE_H }, size = { squareSize, squareSize }, interactive = true })

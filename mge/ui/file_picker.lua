@@ -74,27 +74,10 @@ function FilePicker.open(options)
     local folder = table.concat(startParts, "/")
     if folder ~= "" and not is_folder(root() .. "/" .. folder) then folder = "" end
 
-    local overlay = TBMenu:spawnWindowOverlay()
-    MGE.pickerOverlay = overlay
-    local defaultKillAction = overlay.killAction
-    overlay.killAction = function()
-        if defaultKillAction then defaultKillAction() end
-        if MGE and MGE.Widgets then MGE.Widgets.releaseKeyboard(overlay) end
-        if MGE then MGE.pickerOverlay = nil end
-        enable_camera_movement()
-    end
-    local function close() overlay:kill() end
-
     local w = math.min(OVERLAY_W, WIN_W - 20)
     local h = math.min(OVERLAY_H, WIN_H - 20)
-    local box = overlay:addChild({
-        pos = { (WIN_W - w) / 2, (WIN_H - h) / 2 },
-        size = { w, h },
-        bgColor = MGE.Widgets.CONTENT_BG,
-        shapeType = ROUNDED,
-        rounded = 5,
-        interactive = true,
-    })
+    local overlay, box = MGE.Widgets.overlay("pickerOverlay", { w = w, h = h, camera = true })
+    local function close() overlay:kill() end
     -- the overlay blocks list scrolling (UIScrollbarIgnore): allow it over the box (by position: rows
     -- take the box's hover state)
     box:addCustomDisplay(function()

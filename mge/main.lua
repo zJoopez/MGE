@@ -62,10 +62,10 @@
 ---@field MapConv table map converter, nil until MGE.loadMapConv
 ---@field loadMapConv fun(): table
 ---@field isPlacing fun(): boolean
----@field saveOverlay UIElement? ui/save_overlay.lua
+---@field saveOverlay UIElement? the name prompt (ui/save_overlay.lua)
+---@field askName fun(ctx: MgeNamePrompt) opens the name prompt
 ---@field confirmOverlay UIElement? opened by MGE.confirm
 ---@field confirm fun(message: string, onConfirm: fun(), onCancel: fun()?): boolean
----@field saveOverlayContext table? options for the next name prompt
 ---@field pickerOverlay UIElement? ui/file_picker.lua
 ---@field colorOverlay UIElement? ui/color_picker.lua
 ---@field Align Align ui/align_overlay.lua
@@ -357,14 +357,13 @@ function MGE.checkModName(name)
     return true, nil
 end
 
----Opens the name prompt (ui/save_overlay.lua); onName gets the cleaned, checked name
+---Asks for a mod name (MGE.askName); onName gets the cleaned, checked name
 ---@param title string
 ---@param placeholder string
 ---@param defaultName string
 ---@param onName fun(name: string)
 local function askName(title, placeholder, defaultName, onName)
-    if MGE.overlayOpen() then return end
-    MGE.saveOverlayContext = {
+    MGE.askName({
         title = title,
         placeholder = placeholder,
         defaultName = defaultName,
@@ -374,8 +373,7 @@ local function askName(title, placeholder, defaultName, onName)
             onName(name)
             return true -- close the prompt (a confirmation may follow)
         end,
-    }
-    dofile(MGE.scriptPath .. "ui/save_overlay.lua")
+    })
 end
 
 ---World > Core's Name: Save writes modmaker/<name>.tbm from now on (nothing written yet)

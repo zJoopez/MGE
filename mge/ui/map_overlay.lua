@@ -74,38 +74,17 @@ local BUTTON_H = px(32)
 local ROWS = 1 + #FIELDS + 2 -- Map, fields, Terrain and Clips
 local panelH = TITLE_H + ROWS * (ROW_H + ROW_GAP) + Widgets.INFO_HEIGHT * 2 + 8 + BUTTON_H + PAD * 2
 
-local overlay = TBMenu:spawnWindowOverlay(true) -- true: a click on the background closes it
-MGE.mapOverlay = overlay
-
 ---@type table<string, UIElement> inputs by field key
 local inputs = {}
 
-local defaultKillAction = overlay.killAction
-overlay.killAction = function()
-    -- kept for the next opening; destroyed inputs still have their text
-    for key, input in pairs(inputs) do
-        if input.textfieldstr then state.texts[key] = input.textfieldstr[1] or "" end
-    end
-    remove_hooks(RUN_HOOK)
-    if defaultKillAction then defaultKillAction() end
-    Widgets.releaseKeyboard(overlay)
-    if MGE then MGE.mapOverlay = nil end
-end
-
-local panel = overlay:addChild({
-    pos = { (WIN_W - PANEL_W) / 2, (WIN_H - panelH) / 2 },
-    size = { PANEL_W, panelH },
-    bgColor = Widgets.CONTENT_BG,
-    shapeType = ROUNDED,
-    rounded = 5,
-    interactive = true, -- clicks don't reach the background's close handler
-})
-
-local title = panel:addChild({
-    pos = { PAD, 0 },
-    size = { PANEL_W - PAD * 2, TITLE_H },
-})
-title:addAdaptedText(true, "Convert Map", nil, nil, Widgets.FONT, nil, Widgets.TITLE_SCALE)
+local overlay, panel = Widgets.overlay("mapOverlay", { w = PANEL_W, h = panelH, title = "Convert Map", titleH = TITLE_H,
+    pad = PAD, closeOnBg = true, onKill = function()
+        -- kept for the next opening; destroyed inputs still have their text
+        for key, input in pairs(inputs) do
+            if input.textfieldstr then state.texts[key] = input.textfieldstr[1] or "" end
+        end
+        remove_hooks(RUN_HOOK)
+    end })
 
 ---A row: label, "?" at the end; returns the space between
 ---@param y number

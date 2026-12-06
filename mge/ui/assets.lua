@@ -28,16 +28,6 @@ local function sanitizeAssetName(name)
     return sanitized
 end
 
----A save prompt validator: refuses an empty name
----@param message string
----@return fun(name: string): boolean, string?
-local function requireName(message)
-    return function(name)
-        if name == "" then return false, message end
-        return true
-    end
-end
-
 ---@param name string?
 ---@return string?
 local function getAssetPath(name)
@@ -73,12 +63,11 @@ local function saveSelectedToAsset()
         return
     end
 
-    MGE.saveOverlayContext = {
+    MGE.askName({
         title = "Asset Name",
         placeholder = "Enter asset name",
         defaultName = selectedAssetName or "",
         sanitize = sanitizeAssetName,
-        validate = requireName("Enter an asset name"),
         onSave = function(name)
             local path = getAssetPath(name)
             local parser = { env_obj = {}, env_obj_joint = {}, ignores = {} }
@@ -126,8 +115,7 @@ local function saveSelectedToAsset()
             MGE.say("failed to save asset")
             return false
         end
-    }
-    dofile(MGE.scriptPath .. "ui/save_overlay.lua")
+    })
 end
 
 ---@return number[]? a vector line's three numbers, nil otherwise
@@ -293,12 +281,11 @@ local function savePlayerToAsset(playerId)
         return
     end
 
-    MGE.saveOverlayContext = {
+    MGE.askName({
         title = "Player Model Name",
         placeholder = "Enter model name",
         defaultName = selectedAssetName or "",
         sanitize = sanitizeAssetName,
-        validate = requireName("Enter a model name"),
         onSave = function(name)
             local path = getAssetPath(name)
             if not path then return false end
@@ -312,8 +299,7 @@ local function savePlayerToAsset(playerId)
             MGE.say("failed to save player model")
             return false
         end
-    }
-    dofile(MGE.scriptPath .. "ui/save_overlay.lua")
+    })
 end
 
 ---Gives every selected player the asset's model, one undo step
@@ -468,12 +454,11 @@ function assetsView.exportAtmo()
         MGE.say("select the atmo objects to export first")
         return
     end
-    MGE.saveOverlayContext = {
+    MGE.askName({
         title = "Atmo Piece Name",
         placeholder = "Enter a name",
         defaultName = "",
         sanitize = function(name) return (sanitizeAssetName(name):gsub("%.tbm$", ".atmo")) end,
-        validate = requireName("Enter a name"),
         onSave = function(name)
             local fileName = sanitizeAssetName(name):gsub("%.tbm$", ""):gsub("%.atmo$", "") .. ".atmo"
             if not FileHandler.writeText(ATMO_DIR .. "/" .. fileName, MGE.Atmo.text({ objects = selected })) then
@@ -484,8 +469,7 @@ function assetsView.exportAtmo()
             MGE.say("saved")
             return true
         end,
-    }
-    dofile(MGE.scriptPath .. "ui/save_overlay.lua")
+    })
 end
 
 ---New on the Objects list: DEFAULT_OBJECT in front of the camera

@@ -356,5 +356,47 @@ function Widgets.infoText(element, text, align)
     element:addAdaptedText(true, text, nil, nil, FONTS.SMALL, align or CENTERMID, INFO_MAX_SCALE)
 end
 
+---@class MgeOverlayOptions
+---@field w number the box's size, centered on the screen
+---@field h number
+---@field title string?
+---@field titleH number? the title's height (with title)
+---@field pad number? the title's side margin (with title)
+---@field closeOnBg boolean? a click on the background closes it
+---@field camera boolean? the camera was stopped for it: closing starts it again
+---@field onKill fun()? first when it closes: its fields are destroyed then but still hold their text
+
+---An MGE popup: the game's window overlay, kept in MGE[key] while open, with a centered rounded box
+---@param key string
+---@param opts MgeOverlayOptions
+---@return UIElement overlay
+---@return UIElement box
+function Widgets.overlay(key, opts)
+    local overlay = TBMenu:spawnWindowOverlay(opts.closeOnBg == true)
+    MGE[key] = overlay
+    local defaultKillAction = overlay.killAction
+    overlay.killAction = function()
+        if opts.onKill then opts.onKill() end
+        if defaultKillAction then defaultKillAction() end
+        Widgets.releaseKeyboard(overlay)
+        if MGE then MGE[key] = nil end
+        if opts.camera then enable_camera_movement() end
+    end
+    local box = overlay:addChild({
+        pos = { (WIN_W - opts.w) / 2, (WIN_H - opts.h) / 2 },
+        size = { opts.w, opts.h },
+        bgColor = Widgets.CONTENT_BG,
+        shapeType = ROUNDED,
+        rounded = 5,
+        interactive = true, -- clicks don't reach the background's close handler
+    })
+    if opts.title then
+        local pad = opts.pad or 0
+        box:addChild({ pos = { pad, 0 }, size = { opts.w - pad * 2, opts.titleH } })
+            :addAdaptedText(true, opts.title, nil, nil, Widgets.FONT, nil, Widgets.TITLE_SCALE)
+    end
+    return overlay, box
+end
+
 MGE.Widgets = Widgets
 return Widgets
