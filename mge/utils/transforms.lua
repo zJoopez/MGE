@@ -71,8 +71,7 @@ local function sidesOf(obj)
             local s = g.fileSides
             return s[1] or 1, s[2] or 1, s[3] or 1
         end
-        local s = {}
-        for n in tostring(obj.props.sides or ""):gmatch("%S+") do s[#s + 1] = tonumber(n) end
+        local s = FileHandler.numbers(obj.props.sides)
         return s[1] or 1, s[2] or 1, s[3] or 1
     end
     return get_obj_sides(obj.id - 1)

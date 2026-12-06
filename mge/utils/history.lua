@@ -128,11 +128,7 @@ History.sameObjects = sameObjects -- tests
 
 ---@param value string?
 ---@return number[]
-local function parseNumbers(value)
-    local numbers = {}
-    for n in tostring(value or ""):gmatch("%S+") do table.insert(numbers, tonumber(n) or 0) end
-    return numbers
-end
+local function parseNumbers(value) return MGE.FileHandler.numbers(value, 0) end
 
 ---Applies the LIVE_KEYS props to the world objects
 ---@param parsed FileParserResult

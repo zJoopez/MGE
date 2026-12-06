@@ -95,8 +95,7 @@ local function colorOf(obj)
     local line = obj.props.color or "1 1 1 1"
     local c = colorByLine[line]
     if c then return c end
-    c = {}
-    for n in tostring(line):gmatch("%S+") do c[#c + 1] = tonumber(n) or 1 end
+    c = MGE.FileHandler.numbers(line, 1)
     for k = 1, 4 do c[k] = math.min(math.max(c[k] or 1, 0), 1) end
     colorByLine[line] = c
     return c

@@ -51,8 +51,7 @@ local COLOR_DEFAULTS = { 0, 0, 0, 255 }
 ---@param obj FileParserEnvObj
 ---@return number[]
 local function colorUnits(obj)
-    local c = {}
-    for n in (obj.props.color or ""):gmatch("%S+") do c[#c + 1] = tonumber(n) end
+    local c = MGE.FileHandler.numbers(obj.props.color)
     if #c < 4 and obj.kind ~= "atmo" then -- atmo objects only have their line
         local r, g, b, a = MGE.AtmoLayer.liveColor(obj.id - 1)
         if r then c = { tonumber(r), tonumber(g), tonumber(b), tonumber(a) } end

@@ -43,6 +43,16 @@ end
 
 ---@param ... number
 ---@return string space separated numbers
+---A line's numbers: "1 2 3" -> { 1, 2, 3 }; a word that isn't one gives `default` (nil: left out)
+---@param text string?
+---@param default number?
+---@return number[]
+function FileHandler.numbers(text, default)
+    local out = {}
+    for word in tostring(text or ""):gmatch("%S+") do out[#out + 1] = tonumber(word) or default end
+    return out
+end
+
 function FileHandler.formatNumbers(...)
     local parts = {}
     for i, v in ipairs({ ... }) do parts[i] = FileHandler.formatNumber(v) end

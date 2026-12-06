@@ -109,8 +109,7 @@ end
 function Atmo.fromMod(obj)
     local c = obj.props.color
     if not c then return end
-    local n = {}
-    for v in c:gmatch("%S+") do n[#n + 1] = tonumber(v) or 1 end
+    local n = FileHandler.numbers(c, 1)
     local over = false
     for k = 1, 4 do
         local v = n[k] or 1

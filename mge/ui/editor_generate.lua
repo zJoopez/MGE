@@ -72,9 +72,7 @@ end
 
 ---@return number[] the default object's sides (empty Size fields)
 local function defaultSides()
-    local sides = {}
-    for v in MGE.Assets.defaultProps().sides:gmatch("%S+") do table.insert(sides, tonumber(v) or 0.5) end
-    return sides
+    return MGE.FileHandler.numbers(MGE.Assets.defaultProps().sides, 0.5)
 end
 
 -- Where the shape goes: the view line taken when the tab opens or on To view. The point is fixed by the

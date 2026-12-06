@@ -25,8 +25,7 @@ local THRUST_DEFAULT = { frames = 1, dir = { 0, 0, 0 }, space = 0 }
 ---@return Thrust? nil without one
 local function parseThrust(line)
     if not line then return nil end
-    local n = {}
-    for v in line:gmatch("%S+") do table.insert(n, tonumber(v) or 0) end
+    local n = FileHandler.numbers(line, 0)
     return {
         frames = math.floor(n[1] or THRUST_DEFAULT.frames),
         dir = { n[2] or 0, n[3] or 0, n[4] or 0 },
