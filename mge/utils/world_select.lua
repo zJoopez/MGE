@@ -347,24 +347,8 @@ end
 ---@return integer? player 0-based
 ---@return number? distance along the ray
 function WorldSelect.pickPlayer(x, y)
-    local origin, dir = WorldSelect.cameraRay(x, y)
-    if not origin or not dir or not MGE.Players then return nil end
-    local best, bestT = nil, math.huge
-    for player = 0, MGE.Players.count() - 1 do
-        if MGE.Players.exists(player) then
-            for _, part in ipairs(MGE.Players.parts(player, "body")) do -- extra limbs too
-                local t = hitBody(origin, dir, player, part.id)
-                if t and t < bestT then best, bestT = player, t end
-            end
-            for _, part in ipairs(MGE.Players.parts(player, "joint")) do
-                local id = part.id
-                local jx, jy, jz = get_joint_pos(player, id)
-                local t = jx and hitSphere(origin, dir, { jx, jy, jz }, get_joint_radius(player, id) or 0.1)
-                if t and t < bestT then best, bestT = player, t end
-            end
-        end
-    end
-    return best, best and bestT
+    local player, _, _, t = WorldSelect.pickPart(x, y)
+    return player, t
 end
 
 ---Body part or joint under the screen position, nearest along the ray. Call from draw3d
@@ -374,6 +358,7 @@ end
 ---@return integer? player 0-based
 ---@return string? name lower case
 ---@return "body"|"joint"|nil kind
+---@return number? distance along the ray
 function WorldSelect.pickPart(x, y, bodiesOnly)
     local origin, dir = WorldSelect.cameraRay(x, y)
     if not origin or not dir or not MGE.Players then return nil end
@@ -392,7 +377,22 @@ function WorldSelect.pickPart(x, y, bodiesOnly)
             end
         end
     end
-    return bestPlayer, bestName, bestKind
+    return bestPlayer, bestName, bestKind, bestPlayer and bestT
+end
+
+---The object under the screen position, or (atmo) the nearer of it and an atmo ghost. Call from draw3d
+---@param x number
+---@param y number
+---@param atmo boolean?
+---@return FileParserEnvObj?
+---@return number? distance along the ray
+local function pickTarget(x, y, atmo)
+    local obj, objT = WorldSelect.pick(x, y)
+    if atmo then
+        local ghost, ghostT = WorldSelect.pickAtmo(x, y)
+        if ghost and (not obj or ghostT < objT) then return ghost, ghostT end
+    end
+    return obj, objT
 end
 
 ---What a world click hits: a joint anchor first (anchors sit on object faces, so the ray would reach
@@ -404,11 +404,7 @@ end
 function WorldSelect.pickAny(x, y)
     local joint = WorldSelect.pickJoint(x, y, not MGE.Main.jointsShown())
     if joint then return "joint", joint end
-    local obj, objT = WorldSelect.pick(x, y)
-    if atmoListed() then -- the nearer of an object and a ghost
-        local ghost, ghostT = WorldSelect.pickAtmo(x, y)
-        if ghost and (not obj or ghostT < objT) then obj, objT = ghost, ghostT end
-    end
+    local obj, objT = pickTarget(x, y, atmoListed())
     local player, playerT = WorldSelect.pickPlayer(x, y)
     if player and (not obj or playerT < objT) then return "player", player end
     if obj then return "object", obj end
@@ -446,6 +442,30 @@ end
 
 -- box select's screen cell size: a ray tests only the shapes listed in its cell
 local BOX_CELL = 24
+
+---Adds the box's grid of ray points (boxGridStep apart, at most boxGridMax + 1 a side, edges included)
+---@param points number[][]
+local function addGridPoints(box, points)
+    local w, h = box.right - box.left, box.bottom - box.top
+    local cols = math.max(1, math.min(WorldSelect.boxGridMax, math.ceil(w / WorldSelect.boxGridStep)))
+    local rows = math.max(1, math.min(WorldSelect.boxGridMax, math.ceil(h / WorldSelect.boxGridStep)))
+    for i = 0, cols do
+        for j = 0, rows do points[#points + 1] = { box.left + w * i / cols, box.top + h * j / rows } end
+    end
+end
+
+---The ray shape a ray hits first (bounding sphere tested first)
+---@return table? shape
+local function nearestHit(origin, dir, shapes)
+    local best, bestT = nil, math.huge
+    for _, s in ipairs(shapes) do
+        if nearSphere(origin, dir, s.center, s.radius) then
+            local t = s.hit(origin, dir)
+            if t and t < bestT then best, bestT = s, t end
+        end
+    end
+    return best
+end
 
 ---Objects the rays through a screen box hit: a ray grid plus one ray per object center inside (small
 ---objects), each taking only the nearest, so hidden objects stay out. Atmo ghosts count where listed
@@ -500,12 +520,7 @@ function WorldSelect.pickBox(x1, y1, x2, y2)
         end
     end
     local points = {}
-    local w, h = box.right - box.left, box.bottom - box.top
-    local cols = math.max(1, math.min(WorldSelect.boxGridMax, math.ceil(w / WorldSelect.boxGridStep)))
-    local rows = math.max(1, math.min(WorldSelect.boxGridMax, math.ceil(h / WorldSelect.boxGridStep)))
-    for i = 0, cols do
-        for j = 0, rows do points[#points + 1] = { box.left + w * i / cols, box.top + h * j / rows } end
-    end
+    addGridPoints(box, points)
     for _, s in ipairs(shapes) do
         local inside, sx, sy = projectsInto(p, s.center, box)
         if inside then points[#points + 1] = { sx, sy } end
@@ -516,15 +531,10 @@ function WorldSelect.pickBox(x1, y1, x2, y2)
         local c = math.min(cellCols - 1, math.max(0, math.floor((pt[1] - box.left) / BOX_CELL)))
         local rr = math.min(cellRows - 1, math.max(0, math.floor((pt[2] - box.top) / BOX_CELL)))
         local inCell = cells[rr * cellCols + c]
-        if dir and inCell then
-            local best, bestT = nil, math.huge
-            for _, s in ipairs(inCell) do
-                if nearSphere(origin, dir, s.center, s.radius) then
-                    local t = s.hit(origin, dir)
-                    if t and t < bestT then best, bestT = s.obj, t end
-                end
-            end
-            if best and not taken[best] then
+        local hit = dir and inCell and nearestHit(origin, dir, inCell)
+        if hit then
+            local best = hit.obj
+            if not taken[best] then
                 taken[best] = true
                 list[#list + 1] = best
             end
@@ -714,24 +724,11 @@ function WorldSelect.pickPartsBox(x1, y1, x2, y2, through)
             if inside then points[#points + 1] = { sx, sy } end
         end
     end
-    local w, h = box.right - box.left, box.bottom - box.top
-    local cols = math.max(1, math.min(WorldSelect.boxGridMax, math.ceil(w / WorldSelect.boxGridStep)))
-    local rows = math.max(1, math.min(WorldSelect.boxGridMax, math.ceil(h / WorldSelect.boxGridStep)))
-    for i = 0, cols do
-        for j = 0, rows do points[#points + 1] = { box.left + w * i / cols, box.top + h * j / rows } end
-    end
+    addGridPoints(box, points)
     for _, pt in ipairs(points) do
         local origin, dir = WorldSelect.rayFrom(p, pt[1], pt[2])
-        if dir then
-            local best, bestT = nil, math.huge
-            for _, s in ipairs(near) do
-                if nearSphere(origin, dir, s.center, s.radius) then
-                    local t = s.hit(origin, dir)
-                    if t and t < bestT then best, bestT = s, t end
-                end
-            end
-            if best then take(best.part) end
-        end
+        local best = dir and nearestHit(origin, dir, near)
+        if best then take(best.part) end
     end
     return list
 end
@@ -822,19 +819,6 @@ function WorldSelect.startPick(done, ended, atmo)
 end
 
 ---What a one-shot pick takes at a screen point: an object, or with atmo the nearer of it and a ghost
----@param x number
----@param y number
----@param atmo boolean?
----@return FileParserEnvObj?
-local function pickTarget(x, y, atmo)
-    local obj, objT = WorldSelect.pick(x, y)
-    if atmo then
-        local ghost, ghostT = WorldSelect.pickAtmo(x, y)
-        if ghost and (not obj or ghostT < objT) then return ghost end
-    end
-    return obj
-end
-
 ---Ends a pick in progress without picking (Esc, its button)
 ---@return boolean cancelled one was in progress
 function WorldSelect.cancelPick()
