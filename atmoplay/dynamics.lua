@@ -1236,9 +1236,6 @@ end
 ---draw2d (and pre_draw / enter_frame in replays): fights step once per new frame, replays watch
 function Dynamics.draw(s, ws)
     local frame = ws.match_frame
-    local clock = os.clock
-    local t0 = clock()
-    s.lastSimMs = 0
     if ws.replay_mode > 0 then -- on every call: a color reset seen only at the next frame flashed the prop away
         for _, e in ipairs(s.entries) do
             if e.prop then keepDressed(e) end
@@ -1259,7 +1256,6 @@ function Dynamics.draw(s, ws)
         if frame ~= s.lastFrame and frame >= (s.fromFrame or 0) then Dynamics.step(s, frame) end
     end
     s.lastFrame = frame
-    s.lastSimMs = (clock() - t0) * 1000
 end
 
 ---The players' centers this fight frame's step read, nil when it didn't (another frame, a replay)

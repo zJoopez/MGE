@@ -665,7 +665,6 @@ function Drawer.draw(d, view, maxDraws, shade)
             drawItem(item, p[1], p[2], p[3], item.atRot, k)
         end
     end
-    d.drawn = n
     return n
 end
 

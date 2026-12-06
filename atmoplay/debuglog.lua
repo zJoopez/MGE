@@ -1,18 +1,34 @@
 -- Atmo Play's dev tools, DEV ONLY (not in the release zips): the /atmoplay command. /atmoplay log writes every hook,
 -- planned pool move and engine object call to data/script/atmoplay_debug.log before the calls run, so after a crash
--- the file ends at what was happening
+-- the file ends at what was happening. The release modules know nothing of it: it wraps their hooks
+-- (Runtime.hooks, before Runtime.start adds them) and the module functions the runtime calls by name
 
 local NS = ATMOPLAY_LOADING
 
 local Runtime = NS.Runtime
 local Dynamics = NS.Dynamics
+local Driver = NS.Driver
+local Drawer = NS.Drawer
 
 ---@class AtmoPlayDebugLog
 local DebugLog = {
     PATH = "atmoplay_debug.log", -- data/script
     on = false,
     loggedFrame = nil, ---@type string? the last frame summarized
+    lastDrawn = 0, -- shapes Atmo Play drew last frame
 }
+
+---Replaces module[name] with make(original). The unwrapped function is kept on the module, so loading this file
+---again (the tests do, per test) wraps the original, not a wrapper
+---@param module table
+---@param name string
+---@param make fun(original: function): function
+local function wrap(module, name, make)
+    module.devOriginals = module.devOriginals or {}
+    local original = module.devOriginals[name] or module[name]
+    module.devOriginals[name] = original
+    module[name] = make(original)
+end
 
 local clock = os and os.clock or function() return 0 end
 
@@ -166,9 +182,17 @@ end
 
 local function say(text) Runtime.say(text) end
 
+---@return integer pool objects standing in for a collider now
+local function activeObjects(d)
+    local active = 0
+    for _, entry in ipairs(d.pool.entries) do
+        if entry.target then active = active + 1 end
+    end
+    return active
+end
+
 function DebugLog.status()
-    local state = Runtime.dev.state
-    local Driver = NS.Driver
+    local state = Runtime.state
     local loaded = state.loaded
     if not loaded then
         say("running; " .. tostring(state.modName) .. " isn't a playable mod")
@@ -179,10 +203,10 @@ function DebugLog.status()
         return
     end
     say(string.format("%s: %d/%d pool objects in use, %d solid atmo objects", loaded.name,
-        Driver.active(loaded.driver), #loaded.pool.entries, loaded.stats.collidable))
+        activeObjects(loaded.driver), #loaded.pool.entries, loaded.stats.collidable))
     if state.drawer then
         say(string.format("drawing: Atmo Play %d shapes (%d on screen last frame), the game %d", state.drawer.count,
-            state.drawer.drawn, state.drawer.left or 0))
+            DebugLog.lastDrawn, state.drawer.left or 0))
     end
     if loaded.dynamics then
         local carried, props, flying = Dynamics.counts(loaded.dynamics)
@@ -212,12 +236,11 @@ local function stopTiming()
     local U = rawget(_G, "UIElement3D")
     if timing.origDraw and U then U.drawVisuals = timing.origDraw end
     timing = nil
-    Runtime.measure = nil
 end
 
 local function reportTiming()
     local t, n = timing, timing.frames
-    local state = Runtime.dev.state
+    local state = Runtime.state
     local seconds = os.clock() - t.started
     local function line(name, part)
         return string.format("%s %.2f ms (worst %.1f)", name, part.sum / n, part.max)
@@ -256,23 +279,51 @@ local function startTiming()
             return orig(object, globalid)
         end
     end
-    Runtime.measure = {
-        frame = function(poolMs, propsMs)
-            if not timing then return end
-            addTime(timing.pool, poolMs)
-            addTime(timing.props, propsMs)
-            timing.frames = timing.frames + 1
-            if timing.frames >= DebugLog.TIMING_FRAMES then reportTiming() end
-        end,
-        own = function(ms, shapes)
-            if not timing then return end
-            addTime(timing.own, ms)
-            timing.shapes, timing.draws = timing.shapes + shapes, timing.draws + 1
-        end,
-        stop = stopTiming,
-    }
     say("timing the next " .. DebugLog.TIMING_FRAMES .. " frames: play or watch as usual")
 end
+
+-- the props' work summed over a drawn frame (draw2d, and pre_draw / enter_frame in replays), the static pool's per
+-- frame (one report line a fight frame), Atmo Play's own drawing, and its shape count for /atmoplay status
+local framePropsMs = 0
+wrap(Dynamics, "draw", function(draw)
+    return function(...)
+        if not timing then return draw(...) end
+        local t = os.clock()
+        draw(...)
+        framePropsMs = framePropsMs + (os.clock() - t) * 1000
+    end
+end)
+wrap(Driver, "draw", function(draw)
+    return function(...)
+        if not timing then return draw(...) end
+        local t = os.clock()
+        draw(...)
+        addTime(timing.pool, (os.clock() - t) * 1000)
+        addTime(timing.props, framePropsMs)
+        framePropsMs = 0
+        timing.frames = timing.frames + 1
+        if timing.frames >= DebugLog.TIMING_FRAMES then reportTiming() end
+    end
+end)
+wrap(Drawer, "draw", function(draw)
+    return function(...)
+        local t = timing and os.clock()
+        local n = draw(...)
+        DebugLog.lastDrawn = n
+        if timing then
+            addTime(timing.own, (os.clock() - t) * 1000)
+            timing.shapes, timing.draws = timing.shapes + n, timing.draws + 1
+        end
+        return n
+    end
+end)
+-- leaving a playable mod (only Runtime's leavePlayable releases the props' buffers) ends a measurement
+wrap(Dynamics, "release", function(release)
+    return function(...)
+        stopTiming()
+        return release(...)
+    end
+end)
 
 ---------------------------------------------------------------------------------------------------- video timing
 
@@ -374,11 +425,11 @@ function DebugLog.command(text)
     local word, rest = tostring(text or ""):match("^%s*(%S+)%s*(.-)%s*$")
     if word ~= "atmoplay" then return end
     local key, value = rest:match("^(%S*)%s*(.-)$")
-    local state = Runtime.dev.state
+    local state = Runtime.state
     if key == "" or key == "status" then
         DebugLog.status()
     elseif key == "reload" then
-        Runtime.dev.reload()
+        Runtime.reload()
     elseif key == "time" then
         if not state.loaded or state.loaded.drawOnly then say("time: load a playable mod first") else startTiming() end
     elseif key == "flight" and Dynamics.level(value) == value then
@@ -398,6 +449,48 @@ function DebugLog.command(text)
     end
     return 1
 end
+
+---------------------------------------------------------------------------------------------------- wiring
+
+-- the runtime's hooks, logged; and hooks that only log
+local hooks = Runtime.hooks
+local function logged(event, fn)
+    return function(...)
+        DebugLog.event(event)
+        if fn then fn(...) end
+        DebugLog.flush()
+    end
+end
+hooks.match_begin = logged("match_begin", hooks.match_begin)
+hooks.leave_game = logged("leave_game", hooks.leave_game)
+hooks.end_game = logged("end_game")
+hooks.new_game = logged("new_game")
+hooks.unload = logged("unload") -- not an end: the game fires it when it loads its own scripts (the menu) too
+local draw2d = hooks.draw2d
+hooks.draw2d = function(...)
+    if DebugLog.on then DebugLog.frame(get_world_state()) end
+    draw2d(...)
+    DebugLog.flush()
+end
+hooks.command = DebugLog.command
+
+-- each new driver logs its planned moves
+wrap(Driver, "new", function(new)
+    return function(...)
+        local d = new(...)
+        d.onDrive = DebugLog.onDrive
+        return d
+    end
+end)
+
+-- quitting ends the log and the timings first (the trace gives the engine's setters back)
+wrap(Runtime, "quit", function(quit)
+    return function(...)
+        stopTiming()
+        DebugLog.stop()
+        return quit(...)
+    end
+end)
 
 NS.DebugLog = DebugLog
 return DebugLog

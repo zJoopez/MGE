@@ -12,7 +12,7 @@ local Colliders = NS.Colliders
 ---@field pool AtmoPlayPoolState
 ---@field lastFrame integer? the match frame last moved for, nil after a reset
 ---@field wasReplay boolean the last draw was in a replay
----@field onDrive (fun(changes: AtmoPlayPoolChange[], ws: table))? before a step's moves (the dev debug log)
+---@field onDrive (fun(changes: AtmoPlayPoolChange[], ws: table))? before a step's moves (the dev debug log sets it)
 ---@field moreCenters (fun(): number[][])? more points to cover (carried props)
 ---@field centersAt (fun(frame: integer): number[][]?)? the players' centers when the props read them for this frame
 ---(each reads 21 body parts a player)
@@ -167,15 +167,6 @@ function Driver.draw(d, ws)
         d.force = true
     end
     if ws.match_frame ~= d.lastFrame then Driver.drive(d, ws) end
-end
-
----@return integer pool objects standing in for a collider now
-function Driver.active(d)
-    local active = 0
-    for _, entry in ipairs(d.pool.entries) do
-        if entry.target then active = active + 1 end
-    end
-    return active
 end
 
 NS.Driver = Driver

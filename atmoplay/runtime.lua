@@ -45,10 +45,6 @@ local state = {
 }
 Runtime.state = state
 
----Dev builds only (debuglog.lua's timing); nil in releases
----@type { frame: fun(poolMs: number, propsMs: number), own: fun(ms: number, shapes: integer), stop: fun() }?
-Runtime.measure = nil
-
 local function say(text)
     echo("^04[Atmo Play] ^07" .. text)
 end
@@ -234,12 +230,6 @@ local function resetPool()
     if state.loaded and state.loaded.driver then Driver.reset(state.loaded.driver) end
 end
 
----The dev debug log's calls (debuglog.lua); nothing in releases
-local function debugCall(name, ...)
-    local log = NS.DebugLog
-    if log then log[name](...) end
-end
-
 ---------------------------------------------------------------------------------------------------- mods
 
 ---Draws a mod's atmo: Atmo Play draws the plain shapes (state.drawer: the nearest on screen), the game's atmo
@@ -341,7 +331,6 @@ local function loadPlayable(path, raw, videos)
         return nil
     end
     local driver = Driver.new(pool)
-    driver.onDrive = NS.DebugLog and NS.DebugLog.onDrive
     local skip = {} -- the static pool keeps a floor under the mod's own dynamic objects too
     for _, object in ipairs(file.dynamic) do skip[object.id] = true end
     driver.follow = Driver.dynamicIds(skip)
@@ -395,7 +384,6 @@ local function leavePlayable(switching)
     state.loaded, state.drawer, state.occluders = nil, nil, nil
     Drawer.release()
     Dynamics.release()
-    if Runtime.measure then Runtime.measure.stop() end
     if switching then return end
     restoreReplayCache()
     restorePlayerAtmo()
@@ -518,7 +506,6 @@ local function runDynamics(fn, ws)
 end
 
 local function onMatchBegin()
-    debugCall("event", "match_begin")
     if Runtime.mgeRunning() then
         state.modName = nil -- read again once MGE closes
         state.stale = true -- MGE may switch or change the mod: its pool ids may be another mod's
@@ -541,18 +528,9 @@ local function onMatchBegin()
             say("replay opened cached: props may be off, open it again")
         end
     end
-    debugCall("flush")
 end
 
-local frameProps = 0 -- what the props cost this drawn frame, while measured
-
-local function drawProps(ws)
-    runDynamics(Dynamics.draw, ws)
-    if Runtime.measure then
-        local d = state.loaded and state.loaded.dynamics
-        if d then frameProps = frameProps + (d.lastSimMs or 0) end
-    end
-end
+local function drawProps(ws) runDynamics(Dynamics.draw, ws) end
 
 ---pre_draw: replays are watched here (before draw3d draws the props; in draw2d a swap showed one frame late)
 local function onPreDraw()
@@ -576,18 +554,10 @@ end
 ---draw2d, between physics steps: fights move the pools here
 local function onDraw2d()
     local loaded = state.loaded
-    if loaded and (loaded.driver or loaded.dynamics or NS.DebugLog) and playing() then
+    if loaded and (loaded.driver or loaded.dynamics) and playing() then
         local ws = get_world_state()
-        debugCall("frame", ws)
         drawProps(ws)
-        local measure = Runtime.measure
-        local t = measure and os.clock()
         if state.loaded.driver then Driver.draw(state.loaded.driver, ws) end
-        if measure then
-            measure.frame((os.clock() - t) * 1000, frameProps)
-            frameProps = 0
-        end
-        debugCall("flush")
     end
 end
 
@@ -625,16 +595,11 @@ local function onDraw3d()
     end
     local drawer = state.drawer
     if drawer and playing() then
-        local t = Runtime.measure and os.clock()
-        local ok, drawn = pcall(Drawer.draw, drawer, view, Runtime.settings.maxDraws,
+        local ok, err = pcall(Drawer.draw, drawer, view, Runtime.settings.maxDraws,
             Runtime.settings.shade and Drawer.SHADE_STRENGTH or 0)
-        if not ok then
-            if not state.drawError then -- once a mod; it tries again every frame
-                state.drawError = true
-                say("drawing failed: " .. tostring(drawn))
-            end
-        elseif Runtime.measure then
-            Runtime.measure.own((os.clock() - t) * 1000, drawn)
+        if not ok and not state.drawError then -- once a mod; it tries again every frame
+            state.drawError = true
+            say("drawing failed: " .. tostring(err))
         end
     end
     if loaded and loaded.dynamics and Runtime.settings.ghosts and playing() then
@@ -653,11 +618,12 @@ local function onResolutionChanged()
     if video then pcall(video.reloadTextures, video) end
 end
 
-local function onLeaveGame()
-    debugCall("event", "leave_game")
-    resetPool()
-    debugCall("flush")
-end
+local function onLeaveGame() resetPool() end
+
+---The game hooks Atmo Play runs, by event: Runtime.start adds them (the dev tools, debuglog.lua, wrap some and add
+---their own first)
+Runtime.hooks = { match_begin = onMatchBegin, pre_draw = onPreDraw, enter_frame = onEnterFrame, draw2d = onDraw2d,
+    draw3d = onDraw3d, leave_game = onLeaveGame, resolution_changed = onResolutionChanged }
 
 ---------------------------------------------------------------------------------------------------- the player's settings
 -- Set from the window (ui.lua), silently, and kept in atmoplay.cfg
@@ -736,14 +702,11 @@ function Runtime.stop()
     if ATMOPLAY and ATMOPLAY.quit then ATMOPLAY.quit() end
 end
 
----What the dev tools (debuglog.lua) reach in here
-Runtime.dev = {
-    state = state,
-    reload = function()
-        switchMod(get_game_rules().mod)
-        resetPool()
-    end,
-}
+---The dev tools' /atmoplay reload (debuglog.lua): the mod read again
+function Runtime.reload()
+    switchMod(get_game_rules().mod)
+    resetPool()
+end
 
 ---------------------------------------------------------------------------------------------------- start / quit
 
@@ -765,20 +728,7 @@ function Runtime.start(playerAtmo)
     state.playerAtmo = playerAtmo or defaultAtmo()
     wrapAtmoLoading()
 
-    add_hook("match_begin", Runtime.HOOKS, onMatchBegin)
-    add_hook("pre_draw", Runtime.HOOKS, onPreDraw)
-    add_hook("enter_frame", Runtime.HOOKS, onEnterFrame)
-    add_hook("draw2d", Runtime.HOOKS, onDraw2d)
-    add_hook("draw3d", Runtime.HOOKS, onDraw3d)
-    add_hook("leave_game", Runtime.HOOKS, onLeaveGame)
-    add_hook("resolution_changed", Runtime.HOOKS, onResolutionChanged)
-    if NS.DebugLog then -- dev builds: the /atmoplay command, and hooks only logged
-        add_hook("command", Runtime.HOOKS, NS.DebugLog.command)
-        add_hook("end_game", Runtime.HOOKS, function() debugCall("event", "end_game") end)
-        add_hook("new_game", Runtime.HOOKS, function() debugCall("event", "new_game") end)
-        -- "unload" isn't an end: the game fires it when it loads its own scripts (the menu) too
-        add_hook("unload", Runtime.HOOKS, function() debugCall("event", "unload") end)
-    end
+    for event, fn in pairs(Runtime.hooks) do add_hook(event, Runtime.HOOKS, fn) end
 
     switchMod(get_game_rules().mod)
     if NS.UI then
@@ -787,19 +737,12 @@ function Runtime.start(playerAtmo)
 end
 
 function Runtime.quit()
-    if Runtime.measure then Runtime.measure.stop() end
     remove_hooks(Runtime.HOOKS)
-    debugCall("stop")
     if state.loaded then
         leavePlayable() -- pool objects stay until the next /lm; the atmo goes back
     end
     unwrapAtmoLoading()
     if NS.UI then NS.UI.close() end
-end
-
----Runs a dev command as if typed (tests; none in releases)
-function Runtime.command(text)
-    if NS.DebugLog then return NS.DebugLog.command(text) end
 end
 
 NS.Runtime = Runtime

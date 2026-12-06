@@ -163,7 +163,7 @@ run("a drawn mod (MGE's Default): its atmo drawn, nothing moved", function(game)
     T.eq(#game.play(30, false, 1), 0, "a fight moves nothing")
     game.fire("leave_game")
     T.eq(#game.play(10, true), 0, "nor a replay")
-    ATMOPLAY.Runtime.command("atmoplay")
+    ATMOPLAY.DebugLog.command("atmoplay")
     T.ok(game.said[#game.said]:find("drawn mod", 1, true) ~= nil, "the status says so")
 end)
 
@@ -293,13 +293,13 @@ end)
 run("dev build: the debug log logs frames and hooks", function(game)
     startRuntime(true)
     game.lm("arena.tbm")
-    ATMOPLAY.Runtime.command("atmoplay log")
+    ATMOPLAY.DebugLog.command("atmoplay log")
     game.play(3, false, 3)
     local log = game.files["atmoplay_debug.log"]
     T.ok(log and log:find("drive: frame 3", 1, true) ~= nil, "frames logged")
     game.fire("leave_game")
     T.ok(game.files["atmoplay_debug.log"]:find("leave_game", 1, true) ~= nil, "hooks logged")
-    ATMOPLAY.Runtime.command("atmoplay log")
+    ATMOPLAY.DebugLog.command("atmoplay log")
 end)
 
 run("unload (the menu, the save overlay, other scripts) doesn't stop it", function(game)
@@ -368,7 +368,7 @@ end)
 run("debug log: every object call and a summary per frame, the setters back after", function(game)
     startRuntime(true)
     local original = set_obj_pos
-    ATMOPLAY.Runtime.command("atmoplay log")
+    ATMOPLAY.DebugLog.command("atmoplay log")
     T.ok(set_obj_pos ~= original, "traced while logging")
     game.lm("arena.tbm")
     game.play(2, false, 1)
@@ -377,7 +377,7 @@ run("debug log: every object call and a summary per frame, the setters back afte
     T.ok(text:find("objects: frame 1 replay 0", 1, true) ~= nil, "a summary per frame")
     T.ok(text:find("pool objects at 0,0,0", 1, true) ~= nil, "with the objects at the origin")
     T.ok(#game.log > 0, "the calls still reach the game")
-    ATMOPLAY.Runtime.command("atmoplay log")
+    ATMOPLAY.DebugLog.command("atmoplay log")
     T.eq(set_obj_pos, original, "the engine's setter back")
     T.eq(ATMOPLAY_TRACED, nil, "nothing kept")
 end)
@@ -385,10 +385,10 @@ end)
 run("commands: flight sets the level, saved in atmoplay.cfg and read at start", function(game)
     local Runtime = startRuntime(true) -- its commands: dev builds only
     T.eq(Runtime.settings.flight, "shapes", "the default")
-    ATMOPLAY.Runtime.command("atmoplay flight full")
+    ATMOPLAY.DebugLog.command("atmoplay flight full")
     T.eq(Runtime.settings.flight, "full", "set")
     T.ok((game.files[Runtime.settingsPath()] or ""):find("flight full", 1, true) ~= nil, "saved")
-    ATMOPLAY.Runtime.command("atmoplay flight fast")
+    ATMOPLAY.DebugLog.command("atmoplay flight fast")
     T.eq(Runtime.settings.flight, "full", "an unknown level changes nothing")
     T.ok(game.said[#game.said]:find("simple|shapes|full", 1, true) ~= nil, "the levels listed")
     Runtime.settings.flight = "shapes"
@@ -405,7 +405,7 @@ run("commands: time measures some frames, reports, and gives the game's drawing 
         local Runtime = startRuntime(true) -- its commands: dev builds only
         ATMOPLAY.DebugLog.TIMING_FRAMES = 5 -- the timing is dev-only (debuglog.lua)
         game.lm("arena.tbm")
-        ATMOPLAY.Runtime.command("atmoplay time")
+        ATMOPLAY.DebugLog.command("atmoplay time")
         T.ok(UIElement3D.drawVisuals ~= original, "the atmo's drawing timed")
         for f = 1, 5 do
             UIElement3D.drawVisuals(7) -- the game's draw3d
@@ -554,7 +554,7 @@ run("leaving a playable mod ends a /atmoplay time measurement", function(game)
     local ok, err = pcall(function()
         startRuntime(true) -- its commands: dev builds only
         game.lm("arena.tbm")
-        ATMOPLAY.Runtime.command("atmoplay time")
+        ATMOPLAY.DebugLog.command("atmoplay time")
         T.ok(UIElement3D.drawVisuals ~= original, "timing")
         game.lm("plain.tbm")
         T.eq(UIElement3D.drawVisuals, original, "the game's drawing given back")
@@ -963,7 +963,7 @@ run("video timing (dev): starts, reports after 5 s of playing, stops", function(
     local ok, err = pcall(function()
         startRuntime(true)
         local Video, Runtime = ATMOPLAY.Video, ATMOPLAY.Runtime
-        Runtime.command("atmoplay video")
+        ATMOPLAY.DebugLog.command("atmoplay video")
         T.ok(Video.measure ~= nil, "measuring")
         Runtime.state.loaded = { name = "tv", video = { state = function() return "playing" end,
             players = { { name = "tv", source = { fps = 15, per = 1, height = 720 }, pixels = 400,
@@ -979,7 +979,7 @@ run("video timing (dev): starts, reports after 5 s of playing, stops", function(
         T.ok(said:find("loaded full ", 1, true) ~= nil, "the sizes loaded: " .. said)
         T.ok(said:find("screen rule tv 1/2 (400 of 720 px)", 1, true) ~= nil, "what the screen rule asks: " .. said)
         Runtime.state.loaded = nil
-        Runtime.command("atmoplay video")
+        ATMOPLAY.DebugLog.command("atmoplay video")
         T.eq(Video.measure, nil)
         T.eq(game.hooks["draw2d/atmoplay_video_time"], nil)
     end)
@@ -1091,7 +1091,7 @@ run("video timing (dev): quitting removes its hook and the measuring", function(
     local clockWas = os.clock_real
     os.clock_real = os.clock_real or os.clock
     local Runtime = startRuntime(true)
-    Runtime.command("atmoplay video")
+    ATMOPLAY.DebugLog.command("atmoplay video")
     T.ok(game.hooks["draw2d/atmoplay_video_time"] ~= nil, "on")
     Runtime.quit()
     T.eq(game.hooks["draw2d/atmoplay_video_time"], nil, "hook gone")
