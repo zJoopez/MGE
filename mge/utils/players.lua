@@ -455,7 +455,7 @@ end
 
 local BodyParts = MGE.BodyParts
 local parseSection, getProp, setProp = BodyParts.parseSection, BodyParts.getProp, BodyParts.setProp
-local sectionLines, readVec = BodyParts.sectionLines, BodyParts.readVec
+local readVec = BodyParts.readVec
 
 ---Rewrites a player's section scaled around its model center. Missing pos / sides / radius lines come
 ---from the live body; a player on shared parts gets its own section
@@ -465,22 +465,12 @@ local function scaleSection(player, factor)
     local ModData, FH = MGE.ModData, MGE.FileHandler
     local lines = FH.getPlayerLines(ModData.parsed, player) or FH.getSharedPlayerLines(ModData.parsed) or {}
     local section = parseSection(lines)
-    local byKey = {}
-    -- the first block: a re-wired classic joint has a second one with only its connect line
-    for _, part in ipairs(section.parts) do
-        local key = part.kind .. ":" .. part.name
-        byKey[key] = byKey[key] or part
-    end
-    ---A part's block, added for a classic part; nil for an extra limb without one (a new block would be a
-    ---new, unconnected limb)
+    ---A part's first block (a re-wired classic joint has a second one with only its connect line), added for a
+    ---classic part; nil for an extra limb without one (a new block would be a new, unconnected limb)
     ---@return table?
     local function partFor(kind, name)
-        local key = kind .. ":" .. name
         local classic = kind == "joint" and JOINTS or BODYPARTS
-        if not byKey[key] and classic[name:upper()] then
-            byKey[key] = BodyParts.addPart(section, { kind = kind, name = name, props = {} })
-        end
-        return byKey[key]
+        return BodyParts.part(section, kind, name, classic[name:upper()] ~= nil)
     end
 
     -- live -> model frame: ref + R^T (live - liveRef); any whole-model shift is corrected after the reload
@@ -542,23 +532,27 @@ local function scaleSection(player, factor)
             setProp(e.part, "radius", FH.formatNumber(math.max(math.abs(e.radius * factor), MGE.MIN_SIDE)))
         end
     end
-    FH.setPlayerLines(ModData.parsed, player, sectionLines(section))
+    BodyParts.write(ModData.parsed, player, section)
 end
 
--- defaults for parts without the line, from the game's modmaker.tbm
-local DEFAULT_DENSITY = 0.25
-local DEFAULT_STRENGTH = {
-    neck = 1, chest = 4, lumbar = 3, abs = 3, r_pecs = 3, r_shoulder = 4, r_elbow = 2, l_pecs = 3,
-    l_shoulder = 4, l_elbow = 2, r_wrist = 2, l_wrist = 2, r_glute = 4, l_glute = 4, r_hip = 2, l_hip = 2,
-    r_knee = 4, l_knee = 4, r_ankle = 1, l_ankle = 1,
-}
--- which part kinds have the line, and its default per part name
+-- which part kinds have the line
 local PART_KEYS = {
-    density = { body = true, default = function() return DEFAULT_DENSITY end },
-    strength = { joint = true, default = function(name) return DEFAULT_STRENGTH[name] or 1 end },
-    friction = { body = true, joint = true, default = function() return 0.3 end },
-    bounce = { body = true, joint = true, default = function() return 0.1 end },
+    density = { body = true },
+    strength = { joint = true },
+    friction = { body = true, joint = true },
+    bounce = { body = true, joint = true },
 }
+
+---A classic part's value without the line (the game's modmaker.tbm, BodyParts' tables)
+---@return number?
+local function classicDefault(kind, name, key)
+    if kind == "body" then return BodyParts.NUMBER_DEFAULTS[key] end
+    if key == "strength" then
+        local d = BodyParts.DEFAULTS.joint[name]
+        return d and d.strength or 1
+    end
+    return BodyParts.JOINT_NUMBER_DEFAULTS[key]
+end
 
 ---Calls fn(part, value) for every part the key applies to (value: its line, else the classic default): the
 ---classic ones and the section's extra limbs. An extra limb without the line gets nil (its default in the
@@ -586,7 +580,7 @@ local function eachPart(section, key, create, fn)
                     part = BodyParts.addPart(section, { kind = kind, name = name, props = {} })
                 end
                 local value = part and tonumber(getProp(part, key))
-                if value == nil and classic[name:upper()] then value = spec.default(name) end
+                if value == nil and classic[name:upper()] then value = classicDefault(kind, name, key) end
                 fn(part, value, name)
             end
         end
@@ -611,26 +605,18 @@ function Players.partAverage(player, key)
     return n > 0 and sum / n or 0
 end
 
--- the default body's head and groin (modmaker.tbm, player 0): their distance is size 1
-local DEFAULT_HEAD, DEFAULT_GROIN = { 1, 0.85, 2.65 }, { 1, 1, 1.55 }
-
 ---@return number
-local function distance(a, b)
-    local x, y, z = a[1] - b[1], a[2] - b[2], a[3] - b[3]
-    return math.sqrt(x * x + y * y + z * z)
-end
+local function distance(a, b) return Mat3.vec.length(Mat3.vec.sub(a, b)) end
 
 ---Size relative to the default body (head to groin distance), from the mod data so it shows before
 ---the players are placed
 ---@param player integer
 ---@return number
 function Players.size(player)
-    local head, groin
-    for _, part in ipairs(playerSection(player).parts) do
-        if part.kind == "body" and part.name == "head" then head = readVec(getProp(part, "pos")) end
-        if part.kind == "body" and part.name == "groin" then groin = readVec(getProp(part, "pos")) end
-    end
-    return distance(head or DEFAULT_HEAD, groin or DEFAULT_GROIN) / distance(DEFAULT_HEAD, DEFAULT_GROIN)
+    local section, classic = playerSection(player), BodyParts.DEFAULTS.body
+    return distance(BodyParts.vector(section, "body", "head", "pos") --[[@as number[] ]],
+        BodyParts.vector(section, "body", "groin", "pos") --[[@as number[] ]])
+        / distance(classic.head.pos, classic.groin.pos)
 end
 
 ---Average Players.size (the Scale row)
@@ -653,7 +639,7 @@ local function changeParts(list, key, change)
             local new = change(value)
             if new then setProp(part, key, FH.formatNumber(new)) end
         end)
-        FH.setPlayerLines(MGE.ModData.parsed, player, sectionLines(section))
+        BodyParts.write(MGE.ModData.parsed, player, section)
     end
     History.commit()
     MGE.apply()
