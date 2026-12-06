@@ -116,20 +116,20 @@ for `rot` lines, the miss of each Euler reading against the groin's turn. `/bpro
    frame fit (`fitFrame` / `measureFrame`), rot lines and `transform` (Mirror, the joint rule); players.lua
    uses its section code. Joint links: `get_joint_bodies` where the game has it (5.78+), else `LINKS`.
 3. Parts list: tori map, world click, highlight, Core rows (Pos / Rot / Sides / Shape) with undo. Written
-   (`ui/part_list.lua`, `ui/editor_parts.lua`), not yet checked in game. World clicks on the Parts list pick
+   (`ui/part_list.lua`, `ui/editor_parts.lua`). World clicks on the Parts list pick
    parts only (a miss changes nothing); Mirror is on the list's action bar; no gizmo until step 4.
-4. Gizmo with live preview. Written (`utils/part_target.lua`), not yet checked in game: Move / Rotate preview
+4. Gizmo with live preview. Written (`utils/part_target.lua`): Move / Rotate preview
    with `set_body_*` (twins mirrored in the world), Scale through the highlight, in place along each part's
    axes; the release writes each player's frame (fitted at frame 0, else it refuses with a message).
-5. Advanced rows; README section. Written, not yet checked in game: Density, Friction, Bounce, Hardness, Flag
+5. Advanced rows; README section. Written: Density, Friction, Bounce, Hardness, Flag
    (a plain number: body flags look like env_obj's, hands 1 and 24 = 8 + 16 in mods, but not measured). Force,
    point_hit and the rest stay as written.
-6. Joints on the Parts list: written, not yet checked in game. Map draws them on top (hit first), world clicks
+6. Joints on the Parts list: written. Map draws them on top (hit first), world clicks
    pick the nearer of a body and a joint, a Joints tab (Pos, Radius, Strength, Velocity, Axis, Range; classic
    values from modmaker.tbm). Mirror: a twin joint gets the same lines, only pos mirrored (classic twins share
    axis and range). Gizmo: selected joints move with Move / Rotate, previewed by the highlight (set_joint_pos
    exists but what it does to the bodies isn't measured); joints alone: Move only.
-7. Box select and selection back / forward on Parts: written, not yet checked in game. Shift + drag: the parts
+7. Box select and selection back / forward on Parts: written. Shift + drag: the parts
    and joints the box's rays reach first (`WorldSelect.pickPartsBox`, its own small ray pass: a few dozen
    shapes); Ctrl + Shift: every part the box touches (was: every center inside). Selection history: a "parts"
    layer of Main.selectedParts keys.

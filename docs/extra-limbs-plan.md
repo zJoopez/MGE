@@ -56,21 +56,21 @@ Fighter = bodies linked by joints, like env objects / env_obj_joints, but: `dens
 
 ## Built
 
-### 1. Round trip: done offline 2026-11-27, in game pending
+### 1. Round trip: done offline 2026-11-27, checked in game
 
 - `FileHandler.isLimbMarker`: `env_obj 0` / `env_obj_joint 0`, any indent. `parseLines`: a marker and the non-header lines after it (ground's values) stay raw lines, never an object. `sectionLast` / `scanSharedParts`: markers don't end a section.
 - `BodyParts.parseSection`: a marker ends the part; it and its lines stay loose section lines in place. `BodyParts.addPart` inserts before the first marker (5.76 safety).
 - `ModData.isStatic`: `get_obj_flag` only for id >= 1, via pcall (unknown = static).
 - Tests (`test_file_handler.lua`, `test_body_parts.lua`): fixture per layout; same text back, no id-0 objects, markers kept by `setPlayerLines` / `renumberPlayers` / `splitSharedPlayers`, limbs don't read the ground's friction. Real files (`new/`, v3, v4) round-trip unchanged (scratchpad harness).
 
-### 2. Whole fighters: done offline 2026-11-27, in game pending
+### 2. Whole fighters: done offline 2026-11-27, checked in game
 
 - `Players.parts(player, kind)` / `partId`: classic, then up to `get_num_bodies` / `get_num_joints` by `get_*_info` name; classic only on old clients. Cached, cleared by `MGE.updateSource`.
 - Used by highlight, Pos / Rot preview (`snapshot`), bounds, camera radius, world / box select of players, Scale (extra blocks only where they exist), Player tab rows (density, strength, friction, bounce).
 - Re-wired classic joint: edits go to the first block; the second keeps only `connect`. Pos / Rot: engageplayerpos / rot move everything.
 - Stay classic: `Players.center`, Atmo Play centers / dynamics points. `BodyParts.measureFrame` fits only `BodyParts.attachedBodies`.
 
-### 3. Select and edit: done offline 2026-11-27, in game pending
+### 3. Select and edit: done offline 2026-11-27, checked in game
 
 - `WorldSelect.pickPart` / `pickPartsBox`, Ctrl + A, highlight, camera follow, sorting.
 - Players list (user, 2026-11-29): full-width player switch on top, classic map below, beside it one row per extra body (Joints tab: joint): name selects (Shift adds), parent (joints: both bodies) faint right, pencil renames; counts line at the bottom (4 rows, scroll). `PartList.select(..., keepList)` keeps scroll.
@@ -87,7 +87,7 @@ Part tabs' icon bar (`mge/textures` mirror, reset, addlimb, connect): Select all
 - Rename (`renamePrompt`, `BodyParts.rename` / `checkName`): list pencil; updates connect lines.
 - Summary `Extra 3/16 bodies, 3/16 joints`. Markers (comment, `env_obj 0`, closing `env_obj 0` + `friction 10000` / `hardness 0`) added with the first limb, dropped with the last.
 
-### 4B. Link, Align: done offline 2026-11-28, in game pending
+### 4B. Link, Align: done offline 2026-11-28, checked in game
 
 Joints, Place group: `Link [a] [b] [Update]`, `Align [Start] [Center] [End] [Edge]`. `BodyParts.setLink`, `isHomeLink`, `linkCheck`, `alignPoint`, `alignJoints`; `PartList.linkDraftFor`, `linkKind`, `picking`, `mapKind`, `offerLink`, `updateLink`, `alignSelected`; `WorldSelect.pickPart(x, y, bodiesOnly)`.
 - Link (one joint, draft = file's link): clicking a side picks from map, grid or world (bodies only, box select off); the other side's body swaps. Only while Place is open. No Swap button.
@@ -96,22 +96,13 @@ Joints, Place group: `Link [a] [b] [Update]`, `Align [Start] [Center] [End] [Edg
 - Classic re-wire (r_shoulder to head) looked broken, then seemed to work: allowed, to confirm.
 - Align (each joint by its link): Start / End = first / second body, Center halfway. Edge (default on): facing surfaces (box with rot, sphere, pill along z), else centers. Mirror by twins' own bodies. Bodies turning about a moved joint keep their place.
 
-### C. Part rows: done offline 2026-11-29, in game pending
+### C. Part rows: done offline 2026-11-29, checked in game
 
 Players tabs Player, Parts, Joints: collapsible groups, one open (user's pick over dropdown / second tab row): `PartList.openGroup` / `toggleGroup`, `Rows.createHeaderRow`; headers + open group fit 9 rows; closed header hover lists rows; dark bars, text left, not selection color (user, 2026-11-29).
 - Parts: Transform (Pos, Rot, Scale, Grip size = hands' `alt_sides`, scaled by both Scales, Shape), Physics (Density, Friction, Bounce, Hardness, Flags: Shield 2, Weapon 4, Grip / DQ = bits 16 / 32 shown inverted (lit = bit clear), bits 1 and 8 kept, not offered), Thrust (Frames, Direction, Axes Off / World / Body = `thrust f x y z space`; Mirror flips twin's x, right for World only when facing the classic way), Scoring (Multiplier `point_hit`, Trig score `trig_score`, Score once `trig_score_once`). No Color.
 - Joints: Place (Pos, Radius, Link, Align), Motor (Axis, Range, Strength, Velocity), Physics (Friction, Bounce, Hardness, Dismember `dm_threshold`, Fracture `frac_threshold`), Scoring (Multiplier, Dm score `point_dm`, Trig score, Score once). No thrust.
 - Old menu's Damage To Score has no per-part line (likely gamerule pointthreshold, unconfirmed; in Rules).
 - `Rows.sharedHints`: placeholder = shared value or "mixed". `Rows.numberRows` builds one-number rows. Extras without a line: "-".
-
-## In-game checks pending
-
-- 1: v4 and jointupdate: Save, `/lm` the saved file, upload.
-- 2: v4 / jointupdate, Player tab: select a fighter by an extra limb (click, box), highlight, Pos / Rot drag (limbs follow), Scale 2 + reload (attached), density row.
-- 3: v4 / limb_rot, Parts tab: tail1 by gizmo and rows, reload (stays put); Mirror on an `r_` extra without `l_`; Reset on v4 chest keeps spine_link.
-- 4B: picks from map, list, world; Update with Mirror; r_shoulder to head (fight, `/lm` saved); r_wrist re-wired off r_hand (r_hand in a fight, stderr.txt, upload accepted?); v4 Classic on neck (neck_base still on via nb_j?); Align each option, Edge on / off, classic + extra joint, turned body; undo; save, `/lm`, Mod Maker Import (counts match).
-- C: each group on classic and extra, "mixed", header open / close (typed text, gizmo name lighting), Link picks, closing Place while picking, Ctrl + A / Delete on Joints.
-- Combinations: Mirror at 15/16; Mirror on an extra parent without twin; several fighters, shared-parts mods; +Limb on jointupdate / xl_tail; Connect loop then delete one joint; Delete / Rename on v4 with undo, save, `/lm`; Scale / Pos / gizmo on new limbs; Mod Maker Import / Export round trip.
 
 ## Dropped
 

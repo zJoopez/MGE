@@ -2,7 +2,7 @@
 
 Current design and the game facts it rests on. History: git log of this file.
 
-**Status:** works in game (fights, replays, two players); unchecked parts under Open. Single player and replays
+**Status:** works in game (fights, replays, two players, props). Single player and replays
 only (no online). Not deployed: no older playable mods to support (save again from MGE).
 
 **Why:** a mod holds 256 env objects, an atmo 5,000+ (only drawn). The mod's free ids are a hidden pool moved
@@ -184,9 +184,8 @@ MGE draws every shape.
 faces merge. Shade darkens by 0.2 x (1 - e^(-d / 20)) in 16 bands (0.35 / 0.6 looked dark; on / off is enough).
 ~0.2 ms a frame offline (dust2-5k, 1000 draws). Screens and prop ghosts unshaded.
 
-## Open (not checked in game)
+## Open
 
-- Props, drawn flight, Far props, solver refactor, ghosts frame counting, `get_obj_angular_vel` sign.
 - Stacks under gravity -30 sink (8 rounds don't hold; -9.82 holds).
 - Fast props pass thin walls (no sweep); drawn props never meet carried ones or players.
 - Per-prop flight range (whose option) undecided.
