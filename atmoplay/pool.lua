@@ -57,6 +57,7 @@ local function addToCells(cells, c, reach, size)
         end
     end
 end
+Pool.addToCells = addToCells
 
 ---@param objects AtmoPlayPoolObject[] the mod's pool objects
 ---@param colliders AtmoPlayCollider[]

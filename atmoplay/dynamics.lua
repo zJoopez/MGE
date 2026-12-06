@@ -100,14 +100,9 @@ function Dynamics.parkLayout(objects)
     local spans, total, widest = {}, 0, 0
     for i, o in ipairs(objects) do
         local s = o.sides
-        local radius, half
-        if o.shape == "sphere" then
-            radius, half = s[1], s[1]
-        elseif o.shape == "cylinder" then
-            radius, half = s[2] / 2 + s[1], s[2] / 2 + s[1] -- stands on its end
-        else
-            radius, half = math.sqrt(s[1] ^ 2 + s[2] ^ 2 + s[3] ^ 2) / 2, s[3] / 2
-        end
+        local radius = Colliders.radius(o.shape, s)
+        local round = o.shape == "sphere" or o.shape == "cylinder" -- a pill stands on its end
+        local half = round and radius or s[3] / 2
         spans[i] = { radius = radius, half = half }
         total = total + 2 * radius + GAP
         if radius > widest then widest = radius end

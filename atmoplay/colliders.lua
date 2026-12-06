@@ -106,12 +106,15 @@ function Colliders.shapeOf(value)
     return "box"
 end
 
----Bounding sphere radius (sides as the atmo writes them; a pill is "cylinder" or "capsule")
-function Colliders.radius(shape, sides)
-    if shape == "sphere" then return sides[1] end
-    if shape == "cylinder" or shape == "capsule" then return sides[2] / 2 + sides[1] end
-    return math.sqrt(sides[1] ^ 2 + sides[2] ^ 2 + sides[3] ^ 2) / 2
+---Bounding sphere radius (sides as the atmo writes them; a pill is "cylinder" or "capsule"), no table
+function Colliders.radius3(shape, x, y, z)
+    if shape == "sphere" then return x end
+    if shape == "cylinder" or shape == "capsule" then return y / 2 + x end
+    return math.sqrt(x ^ 2 + y ^ 2 + z ^ 2) / 2
 end
+
+---@param sides number[]
+function Colliders.radius(shape, sides) return Colliders.radius3(shape, sides[1], sides[2], sides[3]) end
 
 -- group key parts: each written back the same way every time, "" at its default
 function Colliders.frictionKey(value)

@@ -545,8 +545,7 @@ local function objectSize(id)
     local sx, sy, sz = get_obj_sides(id)
     local shape = OBJECT_SHAPES[get_obj_shape(id)] or "box"
     sx, sy, sz = abs(sx), abs(sy), abs(sz)
-    local r = shape == "sphere" and sx or shape == "cylinder" and sy / 2 + sx or math.sqrt(sx * sx + sy * sy + sz * sz) / 2
-    return shape, sx, sy, sz, r
+    return shape, sx, sy, sz, Colliders.radius3(shape, sx, sy, sz)
 end
 
 ---How many of ids show on screen

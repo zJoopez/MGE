@@ -710,8 +710,8 @@ function Transforms.previewRotate(selectedObjects, rotation, pivot)
     for _, v in ipairs(world) do -- in the world, inWorldOnly asked
         if not Transforms.inPlace then
             local p = fileState(v).at
-            local rel = Mat3.apply(rotation, { p[1] - pivot[1], p[2] - pivot[2], p[3] - pivot[3] })
-            set_obj_pos(v.id - 1, pivot[1] + rel[1], pivot[2] + rel[2], pivot[3] + rel[3])
+            local q = Mat3.turnAbout(rotation, p, pivot)
+            set_obj_pos(v.id - 1, q[1], q[2], q[3])
         end
         local r = Mat3.toRotLine(Mat3.mul(rotation, orientationOf(v))) -- as rotBy writes it
         set_obj_rot(v.id - 1, math.rad(r[1]), math.rad(r[2]), math.rad(r[3]))

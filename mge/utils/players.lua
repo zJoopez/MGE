@@ -893,10 +893,7 @@ function Players.target(players)
         placeAll(function(p) return { p[1] + offset[1], p[2] + offset[2], p[3] + offset[3] } end)
     end
     function t.previewRotate(m)
-        placeAll(function(p)
-            local r = Mat3.apply(m, { p[1] - pivot[1], p[2] - pivot[2], p[3] - pivot[3] })
-            return { pivot[1] + r[1], pivot[2] + r[2], pivot[3] + r[3] }
-        end, m)
+        placeAll(function(p) return Mat3.turnAbout(m, p, pivot) end, m)
     end
     -- set_body_sides / set_joint_radius do nothing live: the highlight draws the scale instead
     function t.previewScale(factors)

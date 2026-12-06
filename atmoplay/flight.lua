@@ -402,17 +402,7 @@ function Flight.newWorld(colliders, gravity)
         if (x1 - x0 + 1) * (y1 - y0 + 1) > Flight.MAX_CELLS then
             w.big[#w.big + 1] = c
         else
-            for x = x0, x1 do
-                for y = y0, y1 do
-                    local key = cellKey(x, y)
-                    local list = w.cells[key]
-                    if not list then
-                        list = {}
-                        w.cells[key] = list
-                    end
-                    list[#list + 1] = c
-                end
-            end
+            NS.Pool.addToCells(w.cells, c, 0, w.cellSize)
         end
     end
     return w

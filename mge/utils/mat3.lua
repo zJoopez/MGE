@@ -53,6 +53,16 @@ function Mat3.toEulerXYZ(m)
 end
 
 ---Orientation from a rot line (degrees; missing ones 0) as the game reads it: rotX(-x) rotY(-y) rotZ(-z).
+---p turned by m about c: c + m (p - c)
+---@param m number[][]
+---@param p number[]
+---@param c number[]
+---@return number[]
+function Mat3.turnAbout(m, p, c)
+    local q = Mat3.apply(m, { p[1] - c[1], p[2] - c[2], p[3] - c[3] })
+    return { c[1] + q[1], c[2] + q[2], c[3] + q[3] }
+end
+
 ---Columns are the local axes in world space (Atmo Play keeps its own copy: Colliders.frameOf)
 ---@param r (number?)[]
 ---@return number[][]

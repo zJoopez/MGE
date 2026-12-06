@@ -166,8 +166,7 @@ local function build(parts, key)
                 local r = info[e.player].reflect
                 local w = e.twin and r.rotation(W) or W
                 local c = e.twin and r.point(pivot) or pivot
-                local q = Mat3.apply(w, { e.pos[1] - c[1], e.pos[2] - c[2], e.pos[3] - c[3] })
-                place(e, { c[1] + q[1], c[2] + q[2], c[3] + q[3] }, e.rot and Mat3.mul(w, e.rot))
+                place(e, Mat3.turnAbout(w, e.pos, c), e.rot and Mat3.mul(w, e.rot))
             end
         end
     end
@@ -203,10 +202,7 @@ local function build(parts, key)
         t.restoreLive()
         editPositions(function(fr)
             local wf, pf = BodyParts.rotationToFile(fr, W), BodyParts.toFile(fr, pivot)
-            return function(p)
-                local q = Mat3.apply(wf, { p[1] - pf[1], p[2] - pf[2], p[3] - pf[3] })
-                return { pf[1] + q[1], pf[2] + q[2], pf[3] + q[3] }
-            end
+            return function(p) return Mat3.turnAbout(wf, p, pf) end
         end, function(fr)
             local wf = BodyParts.rotationToFile(fr, W)
             return function(r) return BodyParts.rotLine(Mat3.mul(wf, BodyParts.rotMatrix(r))) end

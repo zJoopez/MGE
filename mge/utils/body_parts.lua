@@ -723,8 +723,7 @@ function BodyParts.placed(section, name)
     local pivot = BodyParts.pivot(section, name)
     local P = pivot and BodyParts.vector(section, "joint", pivot, "pos")
     if not c or not P or not turned(r) then return c end
-    local q = Mat3.apply(BodyParts.rotMatrix(r --[[@as number[] ]]), sub(c, P))
-    return { P[1] + q[1], P[2] + q[2], P[3] + q[3] }
+    return Mat3.turnAbout(BodyParts.rotMatrix(r --[[@as number[] ]]), c, P)
 end
 
 ---Writes the pos line that makes the game put the body at D with its current rot and pivot: P + M^T (D - P)
@@ -737,10 +736,7 @@ function BodyParts.setPlaced(section, name, D)
     local pivot = BodyParts.pivot(section, name)
     local P = pivot and BodyParts.vector(section, "joint", pivot, "pos")
     local c = D
-    if P and turned(r) then
-        local q = Mat3.apply(Mat3.transpose(BodyParts.rotMatrix(r --[[@as number[] ]])), sub(D, P))
-        c = { P[1] + q[1], P[2] + q[2], P[3] + q[3] }
-    end
+    if P and turned(r) then c = Mat3.turnAbout(Mat3.transpose(BodyParts.rotMatrix(r --[[@as number[] ]])), D, P) end
     BodyParts.setProp(BodyParts.part(section, "body", name, true) --[[@as BodyPart]], "pos",
         MGE.FileHandler.formatNumbers(c[1], c[2], c[3]))
 end
@@ -760,8 +756,7 @@ function BodyParts.jointPlaced(section, joint)
     local r = body and BodyParts.vector(section, "body", body, "rot")
     if not j or not turned(r) then return j end
     local c = BodyParts.placed(section, body) --[[@as number[] ]]
-    local q = Mat3.apply(BodyParts.rotMatrix(r --[[@as number[] ]]), sub(j, c))
-    return { c[1] + q[1], c[2] + q[2], c[3] + q[3] }
+    return Mat3.turnAbout(BodyParts.rotMatrix(r --[[@as number[] ]]), j, c)
 end
 
 ---Writes the joint's pos line that makes the game put it at K (with its carrying body as it is now)
@@ -775,8 +770,7 @@ function BodyParts.setJointPlaced(section, joint, K)
     local j = K
     if turned(r) then
         local c = BodyParts.placed(section, body) --[[@as number[] ]]
-        local q = Mat3.apply(Mat3.transpose(BodyParts.rotMatrix(r --[[@as number[] ]])), sub(K, c))
-        j = { c[1] + q[1], c[2] + q[2], c[3] + q[3] }
+        j = Mat3.turnAbout(Mat3.transpose(BodyParts.rotMatrix(r --[[@as number[] ]])), K, c)
     end
     BodyParts.setProp(BodyParts.part(section, "joint", joint, true) --[[@as BodyPart]], "pos",
         MGE.FileHandler.formatNumbers(j[1], j[2], j[3]))
