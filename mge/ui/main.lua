@@ -125,7 +125,7 @@ Main.ACTIONS_BG = Widgets.PANEL_STYLE.bg
 ---@param isOn fun(): boolean
 function Main.lightWhile(button, isOn)
     Widgets.addDrawBefore(button, function()
-        button.bgColor = isOn() and Widgets.ACTIVE_COLOR or Main.ACTIONS_BG
+        Widgets.light(button, isOn(), Main.ACTIONS_BG)
     end)
 end
 
@@ -159,20 +159,14 @@ local icons = Widgets.buttonRow(iconButtons, 0, BAR_ICON, bar, BAR_GAP, nil, BAR
 
 ---The in place toggle lit while on
 function Main.updateInPlaceButton()
-    local btn = icons[1]
-    if btn and not btn.destroyed then
-        btn.bgColor = MGE.Transforms.inPlace and Widgets.ACTIVE_COLOR or BAR_COLOR
-    end
+    Widgets.light(icons[1], MGE.Transforms.inPlace, BAR_COLOR)
 end
 Main.updateInPlaceButton()
 
 ---Lights the active tool's button (after the in place toggle)
 local function updateToolButtons()
     for i, tool in ipairs(TOOLS) do
-        local btn = icons[i + 1]
-        if btn and not btn.destroyed then
-            btn.bgColor = MGE.Gizmo.mode == tool.mode and Widgets.ACTIVE_COLOR or BAR_COLOR
-        end
+        Widgets.light(icons[i + 1], MGE.Gizmo.mode == tool.mode, BAR_COLOR)
     end
 end
 table.insert(MGE.Gizmo.modeListeners, updateToolButtons)

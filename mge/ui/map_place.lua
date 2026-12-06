@@ -406,12 +406,7 @@ function MapPlace.convert()
     end
 end
 
----Lights the buttons that are on
----@param button UIElement
----@param on boolean
-local function light(button, on)
-    if not button.destroyed then button.bgColor = on and Widgets.ACTIVE_COLOR or Widgets.STYLE.bg end
-end
+local light = Widgets.light -- the buttons that are on
 
 ---Top bar (MGE's window is hidden): Region | Map, Move | Rotate | Scale, Settings | Convert;
 ---Simplify | Covered; counts

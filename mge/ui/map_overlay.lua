@@ -157,11 +157,7 @@ local function addToggle(label, key, help)
     local content = addRow(y, label, help)
     local buttons
     local function refresh()
-        for i, btn in ipairs(buttons) do
-            if not btn.destroyed then
-                btn.bgColor = (state[key] == (i == 1)) and Widgets.ACTIVE_COLOR or Widgets.PANEL_STYLE.bg
-            end
-        end
+        for i, btn in ipairs(buttons) do Widgets.light(btn, state[key] == (i == 1)) end
     end
     buttons = Widgets.buttonRow(content, 0, ROW_H, {
         { label = "On", onClick = function() state[key] = true refresh() end },

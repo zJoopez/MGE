@@ -466,9 +466,7 @@ Rows.createPickRow = createPickRow
 ---@param btn UIElement? nil and destroyed buttons are skipped
 ---@param on boolean
 local function setHighlighted(btn, on)
-    if btn and not btn.destroyed then
-        btn.bgColor = on and Widgets.ACTIVE_COLOR or (btn.plainLabel and { 0, 0, 0, 0 } or Widgets.PANEL_STYLE.bg)
-    end
+    Widgets.light(btn, on, btn and btn.plainLabel and { 0, 0, 0, 0 } or nil)
 end
 
 ---A collapsible group's header across the panel: a dark bar, "-" when open, else "+"

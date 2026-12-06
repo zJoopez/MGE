@@ -38,6 +38,14 @@ Widgets.GAP = 2
 -- each cell's free margin: half the gap (number fields sit this far in, buttons match)
 Widgets.INSET = Widgets.GAP / 2
 
+---Lights a button (Widgets.ACTIVE_COLOR) or gives it its idle color; nil and destroyed buttons are skipped
+---@param btn UIElement?
+---@param on boolean
+---@param idle number[]? default Widgets.STYLE.bg
+function Widgets.light(btn, on, idle)
+    if btn and not btn.destroyed then btn.bgColor = on and Widgets.ACTIVE_COLOR or idle or Widgets.STYLE.bg end
+end
+
 ---A color between two others (t = 0: a, 1: b), opaque
 ---@param a number[]
 ---@param b number[]

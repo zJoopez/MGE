@@ -139,7 +139,7 @@ local function buildBar()
     local top = pad + Widgets.INFO_HEIGHT + 4
     local says = bar:addChild({ pos = { pad, top + rowH * 2 + 8 }, size = { inner, Widgets.INFO_HEIGHT } })
     local function relight()
-        for _, l in ipairs(lights) do l.button.bgColor = l.lit() and Widgets.ACTIVE_COLOR or Widgets.STYLE.bg end
+        for _, l in ipairs(lights) do Widgets.light(l.button, l.lit()) end
         Widgets.infoText(says, Align.describe(MGE.Config.snapEach, refName(view.ref)))
     end
     local unit = (inner - gap * 2) / 10 -- 3 axes, 5 modes, Each / Group

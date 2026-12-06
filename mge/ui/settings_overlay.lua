@@ -153,12 +153,7 @@ local function addChoiceRow(label, help, choices, get, set)
     local buttons
     local function show()
         local current = get()
-        for i, choice in ipairs(choices) do
-            local btn = buttons[i]
-            if btn and not btn.destroyed then
-                btn.bgColor = current == choice.value and Widgets.ACTIVE_COLOR or Widgets.STYLE.bg
-            end
-        end
+        for i, choice in ipairs(choices) do Widgets.light(buttons[i], current == choice.value) end
     end
     local items = {}
     for i, choice in ipairs(choices) do
