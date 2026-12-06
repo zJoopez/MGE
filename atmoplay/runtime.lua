@@ -227,12 +227,12 @@ end
 
 ---Draws a mod's atmo: Atmo Play draws the plain shapes (state.drawer: the nearest on screen), the game's atmo
 ---manager the rest (the cache atmo: models, animated shapes, the header)
----@param atmoLines string[]
+---@param atmo string[]|AtmoPlayParsedAtmo
 ---@param dynamics table? the props
 ---@param own AtmoPlayOwnObject[]? the mod's objects: the game draws them, the atmo gets the Max draws they leave
 ---@return boolean drawn
 ---@return table[]? screens
-local function drawModAtmo(atmoLines, dynamics, own)
+local function drawModAtmo(atmo, dynamics, own)
     state.drawer, state.occluders = nil, nil
     if not manager() then
         say("the game's atmosphere manager isn't loaded, the atmo isn't drawn")
@@ -241,7 +241,7 @@ local function drawModAtmo(atmoLines, dynamics, own)
     -- shapes outside the graphics level are dropped now, as the game does when it loads an atmo (a settings change:
     -- the next fight's start reloads, onMatchBegin)
     state.level = Drawer.graphicsLevel()
-    local split = Drawer.split(atmoLines, dynamics and dynamics.byIndex, state.level)
+    local split = Drawer.split(atmo, dynamics and dynamics.byIndex, state.level)
     if not writeLines(Runtime.ATMO_FOLDER .. Runtime.CACHE_ATMO, split.gameLines) then
         say("couldn't write data/atmospheres/" .. Runtime.CACHE_ATMO .. ", the atmo isn't drawn")
         return false
@@ -316,7 +316,8 @@ local function loadPlayable(path, raw, videos)
         return out
     end
     local poolObjects, dynamicObjects = present(file.pool), present(file.dynamic)
-    local colliders, stats, props = Colliders.build(file.atmo)
+    local atmo = Colliders.parse(file.atmo) -- once: the drawer splits the same entities
+    local colliders, stats, props = Colliders.build(atmo)
     local pool, err = Pool.new(poolObjects, colliders, file.header)
     if not pool then
         say(name .. ": " .. tostring(err))
@@ -334,7 +335,7 @@ local function loadPlayable(path, raw, videos)
         driver.moreCenters = function() return Dynamics.centers(dynamics) end
         driver.centersAt = function(frame) return Dynamics.playerCentersAt(dynamics, frame) end
     end
-    local drawn, screens = drawModAtmo(file.atmo, dynamics, file.own)
+    local drawn, screens = drawModAtmo(atmo, dynamics, file.own)
     if missing > 0 then
         say(missing .. " pool objects missing: load the mod again (/lm)")
     end

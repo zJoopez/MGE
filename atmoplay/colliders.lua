@@ -208,13 +208,24 @@ function Colliders.classify(p)
     return nil, shape, Colliders.groupKey(shape, p, prop), prop
 end
 
----Collision shapes of an atmo
+---@class AtmoPlayParsedAtmo an atmo parsed once for both Colliders.build and Drawer.split (read only)
+---@field entities { name: string, props: table<string, string>, lines: string[], player: boolean }[]
+---@field header string[]
+
 ---@param lines string[]
+---@return AtmoPlayParsedAtmo
+function Colliders.parse(lines)
+    local entities, header = Colliders.entities(lines)
+    return { entities = entities, header = header }
+end
+
+---Collision shapes of an atmo
+---@param source string[]|AtmoPlayParsedAtmo the atmo's lines, or Colliders.parse's
 ---@return AtmoPlayCollider[] colliders static ones
 ---@return { collidable: integer, total: integer, skipped: table<string, integer>, props: integer } stats
 ---@return AtmoPlayCollider[] props dynamic ones, in atmo order
-function Colliders.build(lines)
-    local entities = Colliders.entities(lines)
+function Colliders.build(source)
+    local entities = source.entities or Colliders.entities(source)
     local colliders, skipped, props = {}, {}, {}
     local frames = {} -- one frame per rot line: maps repeat rotations a lot
     for index, entity in ipairs(entities) do

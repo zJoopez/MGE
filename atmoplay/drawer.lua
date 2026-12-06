@@ -54,13 +54,14 @@ local function gameReason(e, parents)
 end
 
 ---Splits an atmo into the plain shapes Atmo Play draws (props always: they move) and the lines the game keeps
----@param atmoLines string[]
+---@param atmo string[]|AtmoPlayParsedAtmo its lines, or Colliders.parse's
 ---@param props table<integer, any>? the props by atmo index
 ---@param level integer? the game's graphics level (Drawer.graphicsLevel): shapes whose min_level / max_level leave it
 ---out are dropped, as the game does when it loads an atmo. nil: all kept
 ---@return { items: AtmoPlayDrawItem[], screens: table[], gameLines: string[], own: integer, game: integer, hidden: integer }
-function Drawer.split(atmoLines, props, level)
-    local entities, header = Colliders.entities(atmoLines)
+function Drawer.split(atmo, props, level)
+    local entities, header = atmo.entities, atmo.header
+    if not entities then entities, header = Colliders.entities(atmo) end
     local parents = {}
     for _, e in ipairs(entities) do
         if e.props.parent then parents[e.props.parent] = true end
