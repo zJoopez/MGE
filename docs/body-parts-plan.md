@@ -127,8 +127,10 @@ for `rot` lines, the miss of each Euler reading against the groin's turn. `/bpro
 6. Joints on the Parts list: written. Map draws them on top (hit first), world clicks
    pick the nearer of a body and a joint, a Joints tab (Pos, Radius, Strength, Velocity, Axis, Range; classic
    values from modmaker.tbm). Mirror: a twin joint gets the same lines, only pos mirrored (classic twins share
-   axis and range). Gizmo: selected joints move with Move / Rotate, previewed by the highlight (set_joint_pos
-   exists but what it does to the bodies isn't measured); joints alone: Move only.
+   axis and range). Gizmo: selected joints move with Move / Rotate, previewed by the highlight; joints alone: Move only.
+   `set_joint_pos` (measured, `tools/jointpos_probe.lua`, 2026-12-06): moves only the joint's ball (get_joint_pos
+   reads it back, its bodies stay); in the fight the ball stays that far off the bodies but the hinge doesn't
+   move (the arm ends as without it, other bodies within 0.006). A live preview at most, never an edit.
 7. Box select and selection back / forward on Parts: written. Shift + drag: the parts
    and joints the box's rays reach first (`WorldSelect.pickPartsBox`, its own small ray pass: a few dozen
    shapes); Ctrl + Shift: every part the box touches (was: every center inside). Selection history: a "parts"

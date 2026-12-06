@@ -60,7 +60,7 @@ The window has four lists, each with its own tabs. Rows are in collapsible group
   name, `mge` for the classic mod; click it to change it). Saving over a file that isn't this mod's asks first.
   While you edit, MGE reloads a working copy (`modmaker/mge-work.tbm`) so changes show in the game straight away.
 
-### Players and their body parts (parts: experimental)
+### Players and their body parts
 
 The **Players** list's tab decides what everything acts on:
 
@@ -96,7 +96,7 @@ HL2, Garry's Mod) into static boxes. Put maps in `mge/mge/assets/maps`. You pick
 to convert and where it goes in the world, then Convert adds the boxes. A mod holds 256 objects, so
 pick a region (one bombsite, not a whole map).
 
-### Atmo: scenery beyond 256 objects (experimental)
+### Atmo: scenery beyond 256 objects
 
 A mod holds 256 objects. Scenery beyond that goes in the mod's **atmo**: objects the game draws without
 collisions. Players load an atmo themselves (main menu → Shaders & Atmos → Atmos); it doesn't come with
@@ -138,7 +138,7 @@ the mod.
   **Atmo** is how many more go to the atmo (the smaller boxes). Budget 0 puts every box in the atmo and
   leaves the object ids free. The placement view draws those boxes in purple.
 
-### Playable atmo (experimental)
+### Playable atmo
 
 Atmo objects are only drawn: tori fall through them. A **playable atmo mod** makes them solid in game with
 the **Atmo Play** script, which the players need: it moves hidden objects onto the atmo objects near

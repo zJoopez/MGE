@@ -142,7 +142,7 @@ local function build(parts, key)
             if e.kind == "body" then e.rot = bodyRot(get_body_info(e.player, e.id)) end
         end
     end
-    -- bodies move live; joints are drawn at e.preview by the highlight (set_joint_pos isn't measured)
+    -- bodies move live; joints are drawn at e.preview by the highlight (set_joint_pos moves only the ball, not the hinge)
     local function place(e, p, m)
         if e.kind == "joint" then
             e.preview = p
