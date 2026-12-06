@@ -487,7 +487,7 @@ local function scaleSection(player, factor)
     local rot = readList(ROT) or {}
     local Rt = Mat3.transpose(rotMatrix(tripleOf(rot, player)))
     local liveRef = Players.head(player)
-    local ref = readVec(byKey["body:head"] and getProp(byKey["body:head"], "pos")) or { 1, 0.9, 2.9 }
+    local ref = BodyParts.vector(section, "body", "head", "pos") --[[@as number[] ]] -- no pos line: the classic head
     local function toModel(live)
         local r = Mat3.apply(Rt, { live[1] - liveRef[1], live[2] - liveRef[2], live[3] - liveRef[3] })
         return { ref[1] + r[1], ref[2] + r[2], ref[3] + r[3] }

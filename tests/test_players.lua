@@ -456,3 +456,16 @@ T.test("players: scaling a fighter scales the hands' grip size", function()
     BODY_IDS.R_HAND = nil
     if not ok then error(err, 0) end
 end)
+
+T.test("players: scaling a section whose head has no pos line keeps its layout", function()
+    local mod = POSITIONED .. table.concat({ "", "player 0", "   body chest", "      pos 1 0.9 1.95", "" }, string.char(10))
+    withGame(mod, function(sim)
+        MGE.Players.scaleBy({ 0 }, 2)
+        sim.tick()
+        sim.tick()
+        local after = section0()
+        local head, chest = vecOf(after, "body", "head", "pos"), vecOf(after, "body", "chest", "pos")
+        T.nearList({ head[1] - chest[1], head[2] - chest[2], head[3] - chest[3] },
+            { 0, 2 * (0.85 - 0.9), 2 * (2.65 - 1.95) }, 1e-6, "head - chest doubled (the classic head at 1 0.85 2.65)")
+    end)
+end)
