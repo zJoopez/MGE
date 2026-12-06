@@ -19,6 +19,26 @@ local function column(box, k) return { box.frame[1][k], box.frame[2][k], box.fra
 local function cellKey(x, y) return x * 2097152 + y end
 Merge.cellKey = cellKey
 
+---Lists entry in every x / y cell (edge `size`) its bounds touch
+---@param cells table<number, table[]>
+---@param min number[]
+---@param max number[]
+---@param size number
+---@param entry table
+function Merge.addToCells(cells, min, max, size, entry)
+    for x = math.floor(min[1] / size), math.floor(max[1] / size) do
+        for y = math.floor(min[2] / size), math.floor(max[2] / size) do
+            local key = cellKey(x, y)
+            local list = cells[key]
+            if not list then
+                list = {}
+                cells[key] = list
+            end
+            list[#list + 1] = entry
+        end
+    end
+end
+
 ---@param box table
 ---@return table shallow copy
 local function copyOf(box)
@@ -456,13 +476,7 @@ function Merge.hidden(boxes, cover)
         local min, max = aabb(box)
         local item = { box = box, min = min, max = max, index = i, volume = box.sides[1] * box.sides[2] * box.sides[3] }
         items[i] = item
-        for x = math.floor(min[1] / HIDDEN_CELL), math.floor(max[1] / HIDDEN_CELL) do
-            for y = math.floor(min[2] / HIDDEN_CELL), math.floor(max[2] / HIDDEN_CELL) do
-                local key = cellKey(x, y)
-                cells[key] = cells[key] or {}
-                table.insert(cells[key], item)
-            end
-        end
+        Merge.addToCells(cells, min, max, HIDDEN_CELL, item)
     end
     ---Kept boxes whose bounds overlap the item's, in a deterministic order
     local function neighbours(item)

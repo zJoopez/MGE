@@ -348,17 +348,22 @@ function MapConv.solidsGrid(pieces)
     for _, piece in ipairs(pieces) do
         if piece.role ~= "clip" then
             local min, max = boundsOf(piece)
-            local entry = { min = min, max = max }
-            for x = math.floor(min[1] / SKY_CELL), math.floor(max[1] / SKY_CELL) do
-                for y = math.floor(min[2] / SKY_CELL), math.floor(max[2] / SKY_CELL) do
-                    local key = cellKey(x, y)
-                    grid[key] = grid[key] or {}
-                    table.insert(grid[key], entry)
-                end
-            end
+            MapConv.Merge.addToCells(grid, min, max, SKY_CELL, { min = min, max = max })
         end
     end
     return grid
+end
+
+---The lowest sky bottom over a point, of the skies starting at `above` or higher; math.huge without one
+---@param skies { min: number[], max: number[] }[]
+---@return number
+function MapConv.skyBottomOver(skies, x, y, above)
+    local skyZ = math.huge
+    for _, sky in ipairs(skies) do
+        if x >= sky.min[1] and x <= sky.max[1] and y >= sky.min[2] and y <= sky.max[2]
+            and sky.min[3] >= above and sky.min[3] < skyZ then skyZ = sky.min[3] end
+    end
+    return skyZ
 end
 
 local NO_SOLIDS = {}
@@ -385,11 +390,7 @@ local function keepRoofs(pieces, candidates, skies)
             for j = 0, n - 1 do
                 local x = min[1] + (i + 0.5) * (max[1] - min[1]) / n
                 local y = min[2] + (j + 0.5) * (max[2] - min[2]) / n
-                local skyZ = math.huge -- lowest sky bottom over this point
-                for _, sky in ipairs(skies) do
-                    if x >= sky.min[1] and x <= sky.max[1] and y >= sky.min[2] and y <= sky.max[2]
-                        and sky.min[3] >= top - 1 and sky.min[3] < skyZ then skyZ = sky.min[3] end
-                end
+                local skyZ = MapConv.skyBottomOver(skies, x, y, top - 1)
                 local clear = skyZ < math.huge
                 if clear then
                     for _, s in ipairs(MapConv.solidsAt(grid, x, y)) do

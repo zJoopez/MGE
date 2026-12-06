@@ -81,13 +81,7 @@ local function drop(pieces, skies)
                     for j = 0, n - 1 do
                         local x = min[1] + (i + 0.5) * (max[1] - min[1]) / n
                         local y = min[2] + (j + 0.5) * (max[2] - min[2]) / n
-                        for _, sky in ipairs(skies) do
-                            if x >= sky.min[1] and x <= sky.max[1] and y >= sky.min[2] and y <= sky.max[2]
-                                and sky.min[3] >= max[3] - 1 then
-                                under = under + 1
-                                break
-                            end
-                        end
+                        if MapConv.skyBottomOver(skies, x, y, max[3] - 1) < math.huge then under = under + 1 end
                         for _, s in ipairs(MapConv.solidsAt(grid, x, y)) do
                             if x >= s.min[1] and x <= s.max[1] and y >= s.min[2] and y <= s.max[2] and s.min[3] >= max[3] - 1 then
                                 roofed = roofed + 1
@@ -127,11 +121,7 @@ local function drop(pieces, skies)
             for j = 0, n - 1 do
                 local x = min[1] + (i + 0.5) * (max[1] - min[1]) / n
                 local y = min[2] + (j + 0.5) * (max[2] - min[2]) / n
-                local skyZ = math.huge -- lowest sky bottom over this point
-                for _, sky in ipairs(skies) do
-                    if x >= sky.min[1] and x <= sky.max[1] and y >= sky.min[2] and y <= sky.max[2]
-                        and sky.min[3] >= max[3] - 1 and sky.min[3] < skyZ then skyZ = sky.min[3] end
-                end
+                local skyZ = MapConv.skyBottomOver(skies, x, y, max[3] - 1)
                 local free, clear = true, skyZ < math.huge
                 for _, s in ipairs(MapConv.solidsAt(grid, x, y)) do
                     if x >= s.min[1] and x <= s.max[1] and y >= s.min[2] and y <= s.max[2] then
