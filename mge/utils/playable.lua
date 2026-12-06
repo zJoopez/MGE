@@ -490,7 +490,7 @@ local function runDynamics(fn, ws)
     local ok, err = pcall(fn, dynamics, ws)
     if not ok then
         dynamics = nil
-        if driver then driver.moreCenters = nil end
+        if driver then driver.moreCenters, driver.centersAt = nil, nil end
         MGE.say("playable: props stopped: " .. tostring(err))
     end
 end
@@ -529,6 +529,8 @@ function Playable.onMatchBegin()
         dynamics = Dynamics.new(loaded.dynamicObjects or {}, props, params)
         local d = dynamics
         driver.moreCenters = function() return Dynamics.centers(d) end
+        -- the players' centers the props read for a frame (as Atmo Play), not read again
+        driver.centersAt = function(frame) return Dynamics.playerCentersAt(d, frame) end
     end
     setReplayCache(dynamics ~= nil and #dynamics.entries > 0)
     local ws = get_world_state()
