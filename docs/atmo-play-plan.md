@@ -125,11 +125,10 @@ size/mass/bounce (`Playable.propLooks`), parked on a hidden static platform **ab
   props on rewinds.
 - Flags set in fights only, when not 0. No mass line: flies with its pool object's `get_obj_mass`; Atmo list
   New writes mass 0.1.
-- **Collision:** `prop_collide <player> <dynamic> <atmo>` (no line: all on; old `prop_real 0` / `prop_hits 0`
-  read). Player / Dynamic: what it turns real for (both off: never real). Atmo: drawn flights hit other props.
+- **Collision:** `prop_collide <player> <dynamic> <atmo>` (no line: all on). Player / Dynamic: what it turns real for (both off: never real). Atmo: drawn flights hit other props.
   Props overlapping at placement never push each other (`Flight.overlap`).
 - **Motion:** `prop_motion 1` Active flies from frame 0; `0` waits until reached; no line: active with a pushing
-  thrust (`Colliders.startsActive`). Old `prop_motion 1 1` = Active.
+  thrust (`Colliders.startsActive`).
 - **Far props** (window Distant / `farprops`, MGE Settings, config `propPauseFar`): Pause stops flights farther
   than `FLY_RANGE` 30 from players and the mod's dynamic objects (sampled in `enter_frame`: replays match).
 - **Grid:** cells `dradius` x 2; queries widen by the largest gridded prop. Props over `BIG_CELLS` 2 cells stay

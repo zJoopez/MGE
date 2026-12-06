@@ -1208,7 +1208,7 @@ T.test("a prop without a mass line flies with its object's mass in the game (as 
     T.near(s.props[1].pos[1], -6 + 200 / 0.1 * ATMOPLAY.Flight.DT ^ 2, 1e-9, "thrust 200 on 0.1: ten times the push of 1")
 end)
 
-T.test("props overlapping where they start never push each other apart; prop_hits 0 read", function()
+T.test("props overlapping where they start never push each other apart; prop_collide's atmo 0 read", function()
     stubEngine()
     local _, _, props = Colliders.build(T.lines([[
 env_obj a
@@ -1227,8 +1227,8 @@ env_obj c
    pos 3 0 1
    sides 0.5 0.5 0.5
    flag 0
-   prop_hits 0]]))
-    T.eq(props[3].noHits, true, "prop_hits 0")
+   prop_collide 1 1 0]]))
+    T.eq(props[3].noHits, true, "atmo off")
     T.eq(props[1].noHits, nil, "hits by default")
     local s = Dynamics.new({ { id = 1, shape = "box" } }, props, { dradius = 2, fromFrame = 0 })
     T.ok(s.props[1].ignore and s.props[1].ignore[s.props[2]], "a and b overlap: they ignore each other")
@@ -1284,7 +1284,7 @@ env_obj crate
     T.near(worst, 0, 1e-9, "rewound to after the hit and on: the same")
 end)
 
-T.test("prop_real 0: never taken, even next to a player; still listed (woken by flights); replays don't match it", function()
+T.test("prop_collide 0 0 1: never taken, even next to a player; still listed (woken by flights); replays don't match it", function()
     stubEngine()
     local _, _, props = Colliders.build(T.lines([[
 env_obj ghost
@@ -1292,7 +1292,7 @@ env_obj ghost
    pos 1 0 1
    sides 0.4 0.4 0.4
    flag 0
-   prop_real 0
+   prop_collide 0 0 1
 env_obj crate
    shape box
    pos 1.5 0 1
@@ -1313,15 +1313,11 @@ env_obj crate
     T.ok(r.props[1].entry == nil, "the ghost never carried in a replay")
 end)
 
-T.test("Collision lines: prop_collide <player> <dynamic> <atmo>, the older prop_real / prop_hits still read", function()
+T.test("Collision lines: prop_collide <player> <dynamic> <atmo>", function()
     local function c(lines) return { Colliders.collision(lines) } end
     T.eq(table.concat({ tostring(c({})[1]), tostring(c({})[2]), tostring(c({})[3]) }, " "), "true true true", "no line: all on")
     local t = c({ prop_collide = "1 0 1" })
     T.ok(t[1] and not t[2] and t[3], "player on, dynamic off, atmo on")
-    t = c({ prop_real = "0" })
-    T.ok(not t[1] and not t[2] and t[3], "prop_real 0: neither player nor dynamic")
-    t = c({ prop_hits = "0" })
-    T.ok(t[1] and t[2] and not t[3], "prop_hits 0: no atmo")
 end)
 
 T.test("props never real (no dynamic pool at all) still fly their thrust", function()
@@ -1724,11 +1720,11 @@ end)
 T.test("motion: prop_motion read; no line: active with thrust, else waiting", function()
     T.eq(Colliders.motion({}), nil, "no line: start not set")
     T.eq(Colliders.motion({ prop_motion = "0" }), false, "0: waits")
-    T.eq(Colliders.motion({ prop_motion = "1 1" }), true, "1 (an old second number ignored): active")
+    T.eq(Colliders.motion({ prop_motion = "1" }), true, "1: active")
     T.eq(Colliders.startsActive({}, true), true, "default with thrust: active")
     T.eq(Colliders.startsActive({}, false), false, "default without: waits")
-    T.eq(Colliders.startsActive({ prop_motion = "1 0" }, false), true, "start 1 without thrust: active")
-    T.eq(Colliders.startsActive({ prop_motion = "0 0" }, true), false, "start 0 with thrust: waits")
+    T.eq(Colliders.startsActive({ prop_motion = "1" }, false), true, "start 1 without thrust: active")
+    T.eq(Colliders.startsActive({ prop_motion = "0" }, true), false, "start 0 with thrust: waits")
 end)
 
 T.test("motion: a plain prop set active falls and settles from frame 0 with no one near; unset it stays", function()
@@ -1763,7 +1759,7 @@ env_obj rocket
    sides 0.4 0.4 0.4
    flag 0
    thrust 1 200 0 0
-   prop_motion 0 0]]))
+   prop_motion 0]]))
     local s = Dynamics.new({ { id = 1, shape = "box" } }, props, { dradius = 2, fromFrame = 0, gravity = { 0, 0, -9.82 } })
     set_obj_pos(0, Dynamics.parkPos(1))
     world.players = { { 100, 100, 1 }, { 120, 120, 1 } }

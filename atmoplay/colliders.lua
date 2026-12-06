@@ -66,7 +66,7 @@ function Colliders.startsActive(p, hasThrust)
     return start
 end
 
----`prop_collide <player> <dynamic> <atmo>` (no line: all on; legacy prop_real / prop_hits read): whether a prop
+---`prop_collide <player> <dynamic> <atmo>` (no line: all on): whether a prop
 ---becomes real near players / real dynamic objects, and whether it hits other props in flight
 ---@param p table<string, string>
 ---@return boolean player, boolean dynamic, boolean atmo
@@ -77,9 +77,7 @@ function Colliders.collision(p)
         for v in tostring(p.prop_collide):gmatch("%S+") do n[#n + 1] = tonumber(v) end
         return on(n[1]), on(n[2]), on(n[3])
     end
-    local real = not (p.prop_real ~= nil and p.prop_real:match("^%s*0") ~= nil)
-    local hits = not (p.prop_hits ~= nil and p.prop_hits:match("^%s*0") ~= nil)
-    return real, real, hits
+    return true, true, true
 end
 
 ---"1 2 3" -> { 1, 2, 3 }, {} for nil

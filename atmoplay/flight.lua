@@ -892,7 +892,7 @@ local function sweepPairs(w, bodies, n)
     for k = 1, firsts do table.sort(partnerLists[partnerFirsts[k]]) end
 end
 
----Props that pass through each other: prop_hits 0, or overlapping where the map placed them (`ignore` is keyed by
+---Props that pass through each other: prop_collide's atmo 0, or overlapping where the map placed them (`ignore` is keyed by
 ---the props; a prediction's copy stands for its prop through `of`)
 local function passes(A, B)
     return A.noHits or B.noHits or (A.ignore ~= nil and A.ignore[B.of or B] == true)

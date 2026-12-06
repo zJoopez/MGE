@@ -11,7 +11,7 @@ local Colliders = MGE.AtmoPlay.Colliders
 local Flight = MGE.AtmoPlay.Flight
 
 ---Sets one Collision toggle (1 player, 2 dynamic, 3 atmo) on the selected atmo objects, one undo step.
----No line when all are on; legacy prop_hits / prop_real lines go
+---No line when all are on
 ---@param which integer
 ---@param on boolean
 local function setCollision(which, on)
@@ -23,8 +23,8 @@ local function setCollision(which, on)
         if not (t[1] and t[2] and t[3]) then
             line = string.format("%d %d %d", t[1] and 1 or 0, t[2] and 1 or 0, t[3] and 1 or 0)
         end
-        if obj.props.prop_collide ~= line or obj.props.prop_hits or obj.props.prop_real then
-            obj.props.prop_collide, obj.props.prop_hits, obj.props.prop_real = line, nil, nil
+        if obj.props.prop_collide ~= line then
+            obj.props.prop_collide = line
             changed = true
         end
     end
