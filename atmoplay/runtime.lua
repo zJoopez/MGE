@@ -130,6 +130,14 @@ local function resolveModPath(name) return Format.resolveModPath(name, Runtime.M
 
 ---------------------------------------------------------------------------------------------------- atmo
 
+---Stops a loaded mod's video (its sound too) and forgets it
+---@param loaded AtmoPlayLoaded?
+local function closeVideo(loaded)
+    if not (loaded and loaded.video) then return end
+    pcall(loaded.video.close, loaded.video)
+    loaded.video = nil
+end
+
 local function manager()
     local m = rawget(_G, "Atmospheres")
     if type(m) == "table" and type(m.LoadAtmo) == "function" then return m end
@@ -161,8 +169,8 @@ local function wrapAtmoLoading()
         Drawer.release()
         local loaded = state.loaded
         if loaded then
-            if loaded.video then pcall(loaded.video.close, loaded.video) end
-            loaded.video, loaded.screens = nil, nil
+            closeVideo(loaded)
+            loaded.screens = nil
         end
     end
     m.LoadAtmo = function(filename, ...)
@@ -366,7 +374,7 @@ end
 ---@param switching boolean? another mod loads next: the player's atmo and replay cache wait (switchMod gives them
 ---back if it doesn't take their place)
 local function leavePlayable(switching)
-    if state.loaded and state.loaded.video then pcall(state.loaded.video.close, state.loaded.video) end
+    closeVideo(state.loaded)
     state.loaded, state.drawer, state.occluders = nil, nil, nil
     Drawer.release()
     Dynamics.release()
@@ -581,10 +589,7 @@ end
 ---after one is hidden behind it: opaque screens go first, ghosts after their props
 local function onDraw3d()
     -- MGE plays its own preview: ours stops (its sound too); the next fight after MGE reads the mod, ours starts again
-    if not playing() and state.loaded and state.loaded.video then
-        pcall(state.loaded.video.close, state.loaded.video)
-        state.loaded.video = nil
-    end
+    if not playing() then closeVideo(state.loaded) end
     local needsView = state.drawer or (state.loaded and (state.loaded.dynamics or state.loaded.video))
     local view = needsView and Drawer.measureView() or nil
     local loaded = state.loaded
@@ -597,8 +602,7 @@ local function onDraw3d()
         local ok, ended = pcall(playVideo, video, loaded.screens, view and seenNow or nil)
         if not ok then
             say("video stopped: " .. tostring(ended))
-            pcall(video.close, video)
-            loaded.video = nil
+            closeVideo(loaded)
         end
         if (not ok or ended) and NS.UI and NS.UI.shown and NS.UI.shown() then NS.UI.refresh() end
     end
@@ -663,10 +667,7 @@ function Runtime.setVideo(on)
     Runtime.saveSettings()
     local loaded = state.loaded
     if not loaded then return end
-    if loaded.video then
-        pcall(loaded.video.close, loaded.video)
-        loaded.video = nil
-    end
+    closeVideo(loaded)
     if on then loaded.video = openVideo(loaded.screens, loaded.videos) end
 end
 
