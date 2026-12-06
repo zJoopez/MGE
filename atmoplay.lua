@@ -4,7 +4,6 @@
 
 ---@class ATMOPLAY
 ---@field scriptPath string the modules' folder under data/script
----@field running boolean
 ---@field Mat3 AtmoPlayMat3
 ---@field Format AtmoPlayFormat
 ---@field Colliders AtmoPlayColliders
@@ -64,7 +63,7 @@ local function findRoot()
     return dir
 end
 
-ATMOPLAY = { scriptPath = findRoot() .. "atmoplay/", running = false }
+ATMOPLAY = { scriptPath = findRoot() .. "atmoplay/" }
 
 -- modules register on ATMOPLAY_LOADING while they load (MGE loads the same ones into its own table)
 local ok, err = pcall(function()
@@ -89,7 +88,6 @@ end
 
 function ATMOPLAY.quit()
     if not ATMOPLAY then return end
-    ATMOPLAY.running = false
     pcall(ATMOPLAY.Runtime.quit)
     ATMOPLAY = nil
 end
@@ -100,4 +98,3 @@ if not started then
     ATMOPLAY.quit()
     return
 end
-ATMOPLAY.running = true

@@ -404,7 +404,6 @@ T.test("hidden boxes in a conversion", function()
     T.eq(#r.objects, 2, "clip and far box")
     T.eq(r.report.dropped.hidden, 1, "the step is hidden")
     T.eq(r.report.dropped.budget, 0, "nothing over the budget")
-    T.ok(table.concat(MapConv.reportLines(r.report), "\n"):find("1 boxes left out inside other boxes", 1, true), "reported")
 
     base.dropHidden = false
     r = convert(vmf({ clip, step, far }), base)
@@ -460,12 +459,17 @@ T.test("anchor and yaw", function()
     T.nearList(r.objects[1].props.sides, { 6.4, 6.4, 6.4 }, 1e-6, "scale")
 end)
 
-T.test("toWorld / toMap", function()
+T.test("toWorld: back to map units gives the center", function()
     local options = { scale = 0.05, yaw = 30 }
     local anchor = { 10, -20, 5 }
     local box = { center = { 110, 40, 69 }, sides = { 1, 1, 1 }, frame = MGE.Mat3.IDENTITY }
     local pos = MapConv.toWorld(box, anchor, options)
-    T.nearList(MapConv.toMap(pos, anchor, options), box.center, 1e-9, "toMap undoes toWorld")
+    local Mat3, origin = MGE.Mat3, MGE.POS_ORIGIN
+    local back = Mat3.apply(Mat3.transpose(Mat3.rotZ(math.rad(options.yaw))),
+        { pos[1] - origin[1], pos[2] - origin[2], pos[3] })
+    local map = { anchor[1] + back[1] / options.scale, anchor[2] + back[2] / options.scale,
+        anchor[3] + back[3] / options.scale }
+    T.nearList(map, box.center, 1e-9, "the inverse")
 end)
 
 T.test("anchorAround: the map turns and scales around a world point", function()

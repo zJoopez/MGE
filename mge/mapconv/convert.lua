@@ -255,16 +255,10 @@ end
 ---@class MapConvReport
 ---@field brushes integer count in the map
 ---@field dropped table<string, integer> by reason
----@field displacements integer kept brushes with terrain on a face (converted as plain brushes)
----@field terrain integer .bsp terrain grids converted (or left out)
----@field terrainSlabs integer slabs they made, before merging
 ---@field merged integer boxes merged into others
 ---@field roofs integer invisible brushes kept as roof caps
----@field simplified integer slabs joined by Simplify
 ---@field boxes integer written
----@field slabs integer of them, ramps
----@field terrainBoxes integer of them, from terrain
----@field roughFits integer of them, more than half empty
+---@field slabs integer of them, ramps (not terrain)
 ---@field belowGround integer of them, entirely under the ground (z 0)
 ---@field anchor number[]
 ---@field anchorFrom string
@@ -291,9 +285,7 @@ local function newReport()
         brushes = 0,
         dropped = { entity = 0, tool = 0, clip = 0, region = 0, broken = 0, small = 0, budget = 0, terrain = 0,
             invisible = 0, skyClip = 0, hidden = 0, covered = 0 },
-        simplified = 0,
-        displacements = 0, terrain = 0, terrainSlabs = 0, terrainBoxes = 0, merged = 0, boxes = 0, slabs = 0,
-        roughFits = 0, belowGround = 0, anchor = { 0, 0, 0 }, anchorFrom = "", roofs = 0,
+        merged = 0, boxes = 0, slabs = 0, belowGround = 0, anchor = { 0, 0, 0 }, anchorFrom = "", roofs = 0,
     }
 end
 
@@ -543,12 +535,6 @@ function MapConv.pieces(map, options)
                 box.material = mainMaterial(geometry)
                 box.brushId = brush.id
                 box.at = middle(geometry)
-                for _, side in ipairs(brush.sides) do
-                    if side.displacement then
-                        report.displacements = report.displacements + 1
-                        break
-                    end
-                end
                 pieces[#pieces + 1] = box
             end
         end
@@ -571,12 +557,10 @@ function MapConv.pieces(map, options)
                 if z > z1 then z1 = z end
             end
             local at = middle({ min = { x0, y0, z0 }, max = { x1, y1, z1 } })
-            report.terrain = report.terrain + 1
             for _, slab in ipairs(MapConv.BoxFit.terrain(terrain, opts)) do
                 local box = slab --[[@as MapConvPiece]]
                 box.role, box.material, box.brushId, box.at = "solid", terrain.material, terrain.id, at
                 pieces[#pieces + 1] = box
-                report.terrainSlabs = report.terrainSlabs + 1
             end
         end
     end
@@ -645,11 +629,11 @@ function MapConv.select(pieces, options, report)
             boxes[#boxes + 1] = piece
         end
     end
-    report.merged, report.simplified = 0, 0
+    report.merged = 0
     if opts.merge then boxes, report.merged = MapConv.Merge.boxes(boxes) end
     if opts.simplify then
         -- maxThickness: floors and terrain, not crates or walls
-        boxes, report.simplified = MapConv.Merge.flat(boxes, {
+        boxes = MapConv.Merge.flat(boxes, {
             tolerance = opts.simplifyTolerance, fill = opts.simplifyFill, gap = 16, align = 32, maxThickness = 32,
         })
     end
@@ -724,18 +708,6 @@ function MapConv.anchorAround(anchor, options, point, turn, factor)
     return { anchor[1] - back[1], anchor[2] - back[2], anchor[3] }
 end
 
----A world point in map units (inverse of toWorld)
----@param point number[]
----@param anchor number[]
----@param options { scale: number, yaw: number }
----@return number[]
-function MapConv.toMap(point, anchor, options)
-    local origin = MGE.POS_ORIGIN
-    local back = Mat3.apply(Mat3.transpose(Mat3.rotZ(math.rad(options.yaw))),
-        { point[1] - origin[1], point[2] - origin[2], point[3] })
-    return Vec.add(anchor, Vec.scale(back, 1 / options.scale))
-end
-
 ---Static env_obj objects for kept boxes
 ---@param boxes MapConvBox[]
 ---@param anchor number[]
@@ -750,12 +722,7 @@ function MapConv.objects(boxes, anchor, options, report)
         local pos, frame, sides = MapConv.toWorld(box, anchor, opts)
         if report then
             if pos[3] + halfHeight(box) * opts.scale < 0 then report.belowGround = report.belowGround + 1 end
-            if box.brushId:find("^disp") then
-                report.terrainBoxes = report.terrainBoxes + 1
-            elseif box.kind == "slab" then
-                report.slabs = report.slabs + 1
-            end
-            if box.kind == "box" and box.fitError > 0.5 then report.roughFits = report.roughFits + 1 end
+            if box.kind == "slab" and not box.brushId:find("^disp") then report.slabs = report.slabs + 1 end
         end
         -- clips: the borrowed material, else grey; roof caps: borrowed, else their own
         local color = MapConv.colorFor(box.role == "clip" and (box.lookMaterial or "") or (box.lookMaterial or box.material))
@@ -831,45 +798,6 @@ MapConv.EXTENSIONS = { "vmf", "bsp" }
 function MapConv.summary(report)
     return report.boxes .. " boxes" ..
         (report.belowGround > 0 and (", " .. report.belowGround .. " under the ground: lower the anchor") or "")
-end
-
----Summary lines for the console
----@param report MapConvReport
----@return string[]
-function MapConv.reportLines(report)
-    local d = report.dropped
-    local lines = {
-        report.brushes .. " brushes, " .. report.boxes .. " boxes written (" .. report.terrainBoxes .. " terrain, "
-            .. report.slabs .. " ramp slabs, "
-            .. report.roughFits .. " rough fits)",
-        "left out: " .. d.budget .. " over the budget, " .. d.small .. " small, " .. d.region .. " outside the region, "
-            .. d.entity .. " non-solid entities, " .. d.tool .. " tool brushes, " .. d.invisible .. " invisible brushes, "
-            .. d.clip .. " clips, " .. d.broken .. " broken",
-        "anchor " .. formatNumbers(report.anchor[1], report.anchor[2], report.anchor[3]) .. " (" .. report.anchorFrom .. ")"
-            .. (report.belowGround > 0 and (", " .. report.belowGround .. " boxes are under the ground: lower the anchor") or ""),
-    }
-    if report.displacements > 0 then
-        lines[#lines + 1] = report.displacements .. " brushes have terrain (displacements), converted as plain brushes"
-    end
-    if report.simplified > 0 then
-        lines[#lines + 1] = "simplify joined " .. report.simplified .. " nearly flat slabs (floors, terrain) into bigger ones"
-    end
-    if report.terrain > 0 or report.merged > 0 then
-        lines[#lines + 1] = report.terrain .. " terrain grids made " .. report.terrainSlabs .. " slabs, merging joined "
-            .. report.merged .. " boxes into others"
-    end
-    if d.terrain > 0 then lines[#lines + 1] = d.terrain .. " terrain grids left out (terrain off)" end
-    if d.skyClip > 0 then
-        lines[#lines + 1] = d.skyClip .. " sky clips left out (big lids between the roofs and the sky)"
-    end
-    if (report.roofs or 0) > 0 then
-        lines[#lines + 1] = report.roofs .. " roof caps kept (invisible tops under the open sky)"
-    end
-    if d.hidden > 0 or d.covered > 0 then
-        lines[#lines + 1] = d.hidden .. " boxes left out inside other boxes"
-            .. (d.covered > 0 and (", " .. d.covered .. " covered by others") or "")
-    end
-    return lines
 end
 
 return MapConv

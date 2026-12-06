@@ -224,7 +224,7 @@ local function hitCapsule(origin, dir, a, b, radius)
 end
 
 -- also used by the gizmo's handles
-WorldSelect.hitSphere, WorldSelect.hitBox, WorldSelect.hitCapsule = hitSphere, hitBox, hitCapsule
+WorldSelect.hitBox, WorldSelect.hitCapsule = hitBox, hitCapsule
 
 ---@class WorldSelectShape a world object read once for many ray tests (box select)
 ---@field kind "sphere"|"cylinder"|"box"

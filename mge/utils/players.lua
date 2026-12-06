@@ -449,13 +449,6 @@ function Players.groupPartAverage(players, key)
     return #list > 0 and sum / #list or 0
 end
 
----Turns a player around z by degrees, around its center
----@param player integer
----@param degrees number
-function Players.rotateBy(player, degrees)
-    Players.rotateByMatrix(player, Mat3.rotZ(math.rad(degrees)))
-end
-
 -- scaling -------------------------------------------------------------------------------------------
 -- Scaling rewrites the `player N` section's part positions, sides (hands' grip size too) and joint radii around
 -- the model's center. Density and strength stay (a bigger player is heavier)

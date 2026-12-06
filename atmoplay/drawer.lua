@@ -521,16 +521,12 @@ function Drawer.gameObjects(own)
     return ids
 end
 
----A live rotation as draw_*_m takes it (get_obj_rot's flat or nested matrix)
+---A live rotation as draw_*_m takes it (get_obj_rot's flat list)
 local function objectRot(id)
     local r = get_obj_rot(id)
     if type(r) ~= "table" or r.r0 then return r end
-    if type(r[1]) == "number" then
-        return { r0 = r[1], r1 = r[2], r2 = r[3], r3 = r[4], r4 = r[5], r5 = r[6], r6 = r[7], r7 = r[8],
-            r8 = r[9], r9 = r[10], r10 = r[11], r11 = r[12] }
-    end
-    return { r0 = r[1][1], r1 = r[2][1], r2 = r[3][1], r3 = 0, r4 = r[1][2], r5 = r[2][2], r6 = r[3][2], r7 = 0,
-        r8 = r[1][3], r9 = r[2][3], r10 = r[3][3], r11 = 0 }
+    return { r0 = r[1], r1 = r[2], r2 = r[3], r3 = r[4], r4 = r[5], r5 = r[6], r6 = r[7], r7 = r[8],
+        r8 = r[9], r9 = r[10], r10 = r[11], r11 = r[12] }
 end
 
 ---A live object's shape, sides and bounding radius

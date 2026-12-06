@@ -903,7 +903,6 @@ local function sweepPairs(w, bodies, n)
         end
     end
     for k = 1, firsts do table.sort(partnerLists[partnerFirsts[k]]) end
-    return true
 end
 
 ---Props that pass through each other: prop_hits 0, or overlapping where the map placed them (`ignore` is keyed by
@@ -967,7 +966,8 @@ function Flight.step(w, bodies, frame, opts)
     used = 0
     local n0 = #bodies
     local collide = opts.collide
-    local swept = collide and n0 > 1 and sweepPairs(w, bodies, n0) or false
+    local swept = collide and n0 > 1
+    if swept then sweepPairs(w, bodies, n0) end
     local near = w.near
     if not near then
         near = {}
@@ -1129,8 +1129,6 @@ function Flight.step(w, bodies, frame, opts)
         if fl.still >= Flight.REST_FRAMES or p[3] < Flight.LOWEST then prop.flight = nil end
     end
 end
-
----Flies one prop alone to `toFrame`; false once its flight ended
 
 ---------------------------------------------------------------------------------------------------- prediction
 

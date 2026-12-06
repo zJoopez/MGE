@@ -26,11 +26,9 @@ Transforms.onChanged = function() end
 -- Off: the selection turns and scales as one group around its center
 Transforms.inPlace = false
 
--- Rot / Rotate angle convention. true: the rot line's numbers (positive is clockwise down the axis, the
--- game's way). false: right-handed, so the file's "0 0 45" shows as -45
-Transforms.fileAngles = true
----@return number 1 or -1: typed / shown angles into right-handed ones
-local function angleSign() return Transforms.fileAngles and -1 or 1 end
+-- Rot / Rotate angles are the rot line's numbers (positive is clockwise down the axis, the game's way): this turns
+-- typed / shown angles into right-handed ones
+local ANGLE_SIGN = -1
 
 ---@param obj FileParserEnvObj
 ---@return boolean the object exists in the world (never an atmo object)
@@ -657,11 +655,11 @@ function Transforms.sizeTo(typed)
     scaleBy(selectedObjects, scale)
 end
 
----Group orientation as the Rot row shows it (radians, see fileAngles)
+---Group orientation as the Rot row shows it (radians, see ANGLE_SIGN)
 ---@param selectedObjects FileParserEnvObj[]
 ---@return number[]
 function Transforms.groupAngles(selectedObjects)
-    local sign = angleSign()
+    local sign = ANGLE_SIGN
     local x, y, z = Mat3.toEulerXYZ(pickGroupFrame(selectedObjects))
     return { sign * x, sign * y, sign * z }
 end
@@ -678,7 +676,7 @@ function Transforms.angleTo(typed)
         if typed[i] then target[i], changed = math.rad(typed[i]), true end
     end
     if not changed then return end
-    local sign = angleSign()
+    local sign = ANGLE_SIGN
     rotBy(selectedObjects, rotationTo(frame, { sign * target[1], sign * target[2], sign * target[3] }))
 end
 
@@ -755,8 +753,6 @@ function Transforms.previewScale(selectedObjects, scale, baseSides, pivot, frame
     end
 end
 Transforms.orientationOf = orientationOf
-Transforms.scaleSidesFor = scaleSides
-Transforms.scaleSidesAlong = function(...) return scaleSidesAlong(...) end
 ---------------------------------------------------------------------------------------------------- align
 
 local WORLD_AXES = { { 1, 0, 0 }, { 0, 1, 0 }, { 0, 0, 1 } }
@@ -954,7 +950,6 @@ end
 function Transforms.bounds(objects) return groupBounds(objects, WORLD_AXES) end
 
 Transforms.groupExtents = groupExtents
-Transforms.rotBy = rotBy
 Transforms.scaleBy = scaleBy
 
 return Transforms

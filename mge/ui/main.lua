@@ -433,7 +433,7 @@ dofile(MGE.scriptPath .. "ui/align_overlay.lua")
 dofile(MGE.scriptPath .. "ui/assets.lua")
 local obj_selector = dofile(MGE.scriptPath .. "ui/obj_selector.lua")
 local joint_list = dofile(MGE.scriptPath .. "ui/joint_list.lua")
-local player_list = dofile(MGE.scriptPath .. "ui/player_list.lua")
+dofile(MGE.scriptPath .. "ui/player_list.lua")
 local part_list = dofile(MGE.scriptPath .. "ui/part_list.lua")
 local editor = dofile(MGE.scriptPath .. "ui/editor.lua")
 
