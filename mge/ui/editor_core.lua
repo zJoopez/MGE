@@ -5,7 +5,6 @@
 -- modules come through Rows.object; on the Atmo list they edit atmo lines only
 local Rows = MGE.EditorRows
 local ModData = MGE.ModData
-local History = MGE.History
 local getSelected = ModData.getEditSelection
 local atmoShown = Rows.atmoShown
 local inwuts = Rows.inputs
@@ -13,7 +12,6 @@ local readInputs = Rows.readInputs
 local sharedChoice = Rows.sharedChoice
 local createInputRow = Rows.createInputRow
 local createChoiceRow = Rows.createChoiceRow
-local function refreshProperties() Rows.refreshProperties() end
 
 local Transforms = MGE.Transforms
 
@@ -82,8 +80,7 @@ local function setColors(objects, colorFor)
         if v.kind ~= "atmo" then set_obj_color(v.id - 1, color[1], color[2], color[3], color[4]) end
         Transforms.writeVector(v, "color", color)
     end
-    History.commit()
-    refreshProperties()
+    Rows.commitEdit(false, true)
 end
 
 ---Sets the typed channels (0-255) on the selection; empty fields keep each object's own
@@ -201,8 +198,7 @@ local function setVisible(visible)
         end
     end
     if not changed then return end
-    History.commit()
-    if atmo then Rows.afterAtmoEdit() else refreshProperties() end
+    Rows.commitEdit(atmo, true)
 end
 
 ---@param holder UIElement

@@ -1,7 +1,6 @@
 -- The Core page's Thrust group: Frames, Direction, Axes (World / Object / Off)
 local Rows = MGE.EditorRows
 local ModData = MGE.ModData
-local History = MGE.History
 local FileHandler = MGE.FileHandler
 local getSelected = ModData.getEditSelection -- objects, or atmo objects on the Atmo list
 local atmoShown = Rows.atmoShown
@@ -143,8 +142,7 @@ local function editThrust(edit)
         end
     end
     if not changed then return end
-    History.commit()
-    if atmoShown() then Rows.afterAtmoEdit() else MGE.apply() end
+    Rows.commitEdit(atmoShown())
 end
 
 ---Thrust panel: Frames, Direction and Axes (or Off); objects without thrust show the defaults

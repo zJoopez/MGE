@@ -5,7 +5,6 @@
 -- thrust. Undo steps without reloads
 local Rows = MGE.EditorRows
 local ModData = MGE.ModData
-local History = MGE.History
 local sharedChoice = Rows.sharedChoice
 
 local Colliders = MGE.AtmoPlay.Colliders
@@ -30,8 +29,7 @@ local function setCollision(which, on)
         end
     end
     if not changed then return end
-    History.commit()
-    Rows.afterAtmoEdit()
+    Rows.commitEdit(true)
 end
 
 ---Whether an atmo object's thrust pushes (zero force or step: no)
@@ -57,8 +55,7 @@ local function setActive(on)
         end
     end
     if not changed then return end
-    History.commit()
-    Rows.afterAtmoEdit()
+    Rows.commitEdit(true)
 end
 
 ---Collision and Motion rows (nothing on the Objects list)

@@ -2,15 +2,13 @@
 -- (utils/video.lua). Undo steps without reloads
 local Rows = MGE.EditorRows
 local ModData = MGE.ModData
-local History = MGE.History
 local Video = MGE.Video
 
 ---An edit of the screens' lines: one undo step
 ---@param changed boolean
 local function videoEdited(changed)
     if not changed then return Rows.refreshProperties() end
-    History.commit()
-    Rows.afterAtmoEdit()
+    Rows.commitEdit(true)
 end
 
 ---@param onPick fun(name: string)

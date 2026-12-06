@@ -30,6 +30,21 @@ function Rows.afterAtmoEdit()
     if not (MGE.Playable and MGE.Playable.reloadIfSplitChanged()) then Rows.refreshProperties() end
 end
 
+---Ends an edit: one undo step, then the atmo list redrawn (atmo), the rows refreshed (live: the world has it
+---already), or the mod reloaded
+---@param atmo boolean?
+---@param live boolean?
+function Rows.commitEdit(atmo, live)
+    History.commit()
+    if atmo then
+        Rows.afterAtmoEdit()
+    elseif live then
+        refreshProperties()
+    else
+        MGE.apply()
+    end
+end
+
 local totalHeight = 0
 
 ---Starts a block of rows at the top of its holder
@@ -656,14 +671,7 @@ local function setProperty(key, value)
         v.props[key] = formatProperty(property, value, v.props[key])
         if property.setter and not atmo then property.setter(v.id - 1, value) end
     end
-    History.commit()
-    if atmo then
-        Rows.afterAtmoEdit()
-    elseif property.setter then
-        refreshProperties()
-    else
-        MGE.apply()
-    end
+    Rows.commitEdit(atmo, property.setter ~= nil)
 end
 
 -- Physics rows: input name, label, key, min, help (min from PROPERTIES)
@@ -714,8 +722,7 @@ local function setSelectedProp(key, value)
         end
     end
     if not changed then return end
-    History.commit()
-    if Rows.atmoShown() then Rows.afterAtmoEdit() else MGE.apply() end
+    Rows.commitEdit(Rows.atmoShown())
 end
 
 

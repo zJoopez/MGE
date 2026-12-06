@@ -3,12 +3,10 @@
 -- show
 local Rows = MGE.EditorRows
 local ModData = MGE.ModData
-local History = MGE.History
 local getSelected = ModData.getEditSelection
 local atmoShown = Rows.atmoShown
 local sharedChoice = Rows.sharedChoice
 local createToggleButtonRow = Rows.createToggleButtonRow
-local function refreshProperties() Rows.refreshProperties() end
 
 -- flag is a bit mask (MGE.FLAGS): without a line, the game's value; atmo objects default to static
 ---@param obj FileParserEnvObj loaded object, or an atmo object
@@ -51,8 +49,7 @@ local function setFlagBits(bits, on)
         end
     end
     if not changed then return end
-    History.commit()
-    if atmo then Rows.afterAtmoEdit() else refreshProperties() end
+    Rows.commitEdit(atmo, true)
 end
 
 ---Makes the selection static or dynamic by reloading (set_obj_flag can't switch it). Ids don't change
@@ -69,8 +66,7 @@ local function setStatic(static)
         end
     end
     if not changed then return end
-    History.commit()
-    if atmo then Rows.afterAtmoEdit() else MGE.apply() end
+    Rows.commitEdit(atmo)
 end
 
 ---Flags row
@@ -123,8 +119,7 @@ local function setModel(model)
         end
     end
     if not changed then return end
-    History.commit()
-    MGE.apply()
+    Rows.commitEdit()
 end
 
 ---Model row
@@ -161,8 +156,7 @@ local function reindex()
         MGE.say("reindex: nothing to move")
         return
     end
-    History.commit()
-    MGE.apply()
+    Rows.commitEdit()
     MGE.say("reindexed")
 end
 
