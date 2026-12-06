@@ -1,4 +1,4 @@
--- The Players list (docs/body-parts-plan.md): a map of the classic tori seen from behind (its left on the left),
+-- The Players list (docs/players-parts.md): a map of the classic tori seen from behind (its left on the left),
 -- every body part a clickable shape (the Joints tab: the joints, bodies faint; bodies while its Link row picks),
 -- and a player switch. The tab
 -- decides what acts on what: Player
@@ -253,7 +253,7 @@ function PartList.edit(apply, classicOnly)
         apply(section, player, bodies[player] or {}, PartList.mirror and BodyParts.mirrorX(section) or nil,
             joints[player] or {})
         edited[player] = section
-        -- the game turns a fighter about its head (docs/body-parts-plan.md): a head edit on a turned fighter moves
+        -- the game turns a fighter about its head (docs/players-parts.md): a head edit on a turned fighter moves
         -- its body too. Its groin is measured after the reload and the fighter moved back to where it belongs
         local headAfter = BodyParts.vector(section, "body", "head", "pos")
         if frame and frame.worst <= maxMiss and isTurned(frame.R) and headBefore and headAfter

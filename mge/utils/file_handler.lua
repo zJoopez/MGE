@@ -109,7 +109,7 @@ local function firstWord(line)
     return line:match("^%s*(%S+)")
 end
 
----Extra limbs marker (Toribash 5.78+, docs/extra-limbs-plan.md): `env_obj 0`, any indent, in or between
+---Extra limbs marker (Toribash 5.78+, docs/players-parts.md): `env_obj 0`, any indent, in or between
 ---player sections. Not an object (ids start at 1): it and the lines after it stay where they are
 ---@param line string
 ---@return boolean

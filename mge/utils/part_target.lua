@@ -1,4 +1,4 @@
--- Gizmo target for the Parts list (docs/body-parts-plan.md). Previews move the selected bodies and their Mirror
+-- Gizmo target for the Parts list (docs/players-parts.md). Previews move the selected bodies and their Mirror
 -- twins with set_body_*; selected joints are drawn by the highlight (joints alone: Move only). The release
 -- rewrites their lines in each player's frame (BodyParts.measureFrame, fitted at frame 0), one undo step and a
 -- reload. Bodies can't be resized live: Scale previews through the highlight (PartTarget.scalePreview), in

@@ -1,4 +1,4 @@
--- Body and joint blocks of player sections (docs/body-parts-plan.md). A section is parsed into parts that
+-- Body and joint blocks of player sections (docs/players-parts.md). A section is parsed into parts that
 -- keep their lines as written, so a write changes only the edited ones. Game facts (the plan's probes):
 -- a player's parts sit at R * file + t (rigid, no mirror; measured per player after a reload: fitFrame); a
 -- body's rot line turns as rotX(-x) rotY(-y) rotZ(-z) like env_obj's, in the player frame; joints stay at
@@ -1029,7 +1029,7 @@ end
 
 ---------------------------------------------------------------------------------------------------- extra limbs
 
--- Creating, connecting, renaming and deleting a mod's extra limbs (5.78+, docs/extra-limbs-plan.md step 4)
+-- Creating, connecting, renaming and deleting a mod's extra limbs (5.78+, docs/players-parts.md)
 
 BodyParts.MAX_EXTRA = 16 -- per fighter, bodies and joints each
 

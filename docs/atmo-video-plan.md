@@ -4,9 +4,8 @@ Current design and the game facts it rests on. History: git log of this file.
 
 **Confirmed in game:** player (mod and folder sources), several videos a mod, 4 frames a texture, raw blocks,
 seen test, on / off, MGE's Video group and preview, converter from an unzipped mge.zip, sizes and budget (dust3, rr3
-+ ba3 720p: 92-93 fps of 96, mostly half, ~9 ms a load; Ryzen 9800X3D / RTX 5080, an average PC likely 2-3x).
-Write ahead (2026-11-30, dust3 export, both videos): 61-64 of 63 textures a 5 s written ahead, quarter load 5.4 ->
-2.6 ms (folder 2.66), 96-97 fps at the 96 cap (88-94 before), worst frame 13-21 ms (21-27 before).
++ ba3 720p: 92-93 fps of 96, mostly half, ~9 ms a load; Ryzen 9800X3D / RTX 5080, an average PC likely 2-3x), write
+ahead, Export > +Video.
 
 **User decisions:** 2026-11-29: ~5 min videos (Bad Apple) the target, higher resolution a bonus; everything in the
 .tbm; real time first, match frames later; sound nice to have; streaming, no extraction; several videos a mod;
@@ -155,6 +154,9 @@ Load per video frame (640x352 color, 4 a texture): PNG full color 7.9 ms / 204 K
 
 Sizes (dust3, two 720p), per load: folder half 9 ms, quarter 2.7; 1.48 GB mod quarter 5.4 + 1-2 ms read and decode.
 
+Write ahead (2026-11-30, dust3 export, both videos): 61-64 of 63 textures a 5 s written ahead, quarter load 5.4 ->
+2.6 ms (folder 2.66), 96-97 fps at the 96 cap (88-94 before), worst frame 13-21 ms (21-27 before).
+
 **Just-written files load slower** (Defender scans on open): offline, within ~5 ms of writing +3.3-3.7 ms. In game
 (`tools/texture_age_probe.lua`, 284 KB): 16.3 ms just written, 13.4 a frame later, 13.0 old. Hence write ahead.
 
@@ -168,8 +170,8 @@ Frame cost (2026-11-30, dust3 export, cap 360, `tools/frame_timing.lua`): Video 
 
 - In game (`/atmoplay video`): dust3 back to half with `BUDGET` 0.2. Two 720p stay half by design; convert at
   360-480 for sharper. Tune `FIT`.
-- Not confirmed in game: item lengths, wall / view tests, yield under 60 fps, edge / flicker fixes, reload after a
-  graphics change, `mge/assets/videos`, Save without video, Export > +Video, `atmoplay/videos/`, budget ratios,
+- Not confirmed in game: item lengths, yield under 60 fps, edge / flicker fixes, reload after a graphics change,
+  `mge/assets/videos`, Save without video, `atmoplay/videos/`, budget ratios,
   preview restart on Loop / Sound, stop under another atmo / MGE, converter rotation and defaults, Explorer drag
   onto the converter, 1.5-1.9 GB mods.
 - Start: first 2 s 7.6-8.5 ms a frame, then 7.0 (averages, 2026-11-30); worst frames not measured.
@@ -178,4 +180,4 @@ Frame cost (2026-11-30, dust3 export, cap 360, `tools/frame_timing.lua`): Video 
 - Match-frame timing (in step in replays, pauses with the fight).
 - A picture on the back (screens have a black back).
 - Unmeasured: boost facing away; other shaders' light; cold-cache reads; hard drive write time; Defender CPU.
-- Stress mods deleted 2026-11-29: remake for `tools/video_stress.lua`.
+- `tools/video_stress.lua`'s stress mods are gone: remake them before using it.

@@ -295,7 +295,7 @@ local function ensurePositions(then_)
 end
 
 ---A part edit that moves a turned player's head: the game turns a player about its head's pos line, so its
----body moves too, and how depends on the mod (docs/body-parts-plan.md). Measured instead: the edit (and
+---body moves too, and how depends on the mod (docs/players-parts.md). Measured instead: the edit (and
 ---a positions guess, when unset) in one reload, then each listed player moved so its groin lands on its target
 ---(positions shift a player rigidly), the others back to their centers. The bodies move live at once, so the
 ---commit's reload shows nothing new. One undo step

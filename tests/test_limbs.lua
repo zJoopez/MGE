@@ -1,4 +1,4 @@
--- utils/body_parts.lua, extra limbs (docs/extra-limbs-plan.md step 4): +Limb, Connect, Delete, Rename with the
+-- utils/body_parts.lua, extra limbs (docs/players-parts.md): +Limb, Connect, Delete, Rename with the
 -- Mod Maker's values (data/mod/modmaker/limbs.tbm) and the game's rules
 local T = ...
 local BodyParts = MGE.BodyParts

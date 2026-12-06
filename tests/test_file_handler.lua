@@ -226,7 +226,7 @@ T.test("model_name: one ../ from mod_assets/<mod name>/, whatever the mod's fold
     T.eq(ModData.fromModelName(""), nil, "empty")
 end)
 
--- extra limbs (Toribash 5.78+, docs/extra-limbs-plan.md): `env_obj 0` marks them, it's never an object.
+-- extra limbs (Toribash 5.78+, docs/players-parts.md): `env_obj 0` marks them, it's never an object.
 -- One fixture per layout seen in accepted uploads (data/mod/new/)
 local LIMBS_GAME = table.concat({ -- the game's Mod Maker (magg-multiaxisv4, Run-The-Route v4)
     "#!/usr/bin/toribash",

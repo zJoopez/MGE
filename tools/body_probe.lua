@@ -1,4 +1,4 @@
--- Dev probe for docs/body-parts-plan.md (not shipped). /ls mgeDev/tools/body_probe.lua, then /lm each
+-- Dev probe for docs/players-parts.md (not shipped). /ls mgeDev/tools/body_probe.lua, then /lm each
 -- mge_tests/body_*.tbm: a few frames after each load it writes the mod's body / joint lines next to what the
 -- game made of them to data/script/body_probe.log. /bprobe dumps again (e.g. after a turn), /bprobe quit stops.
 
