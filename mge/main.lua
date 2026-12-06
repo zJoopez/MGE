@@ -77,6 +77,7 @@
 ---@field closeTopOverlay fun(): boolean
 ---@field overlayOpen fun(): boolean
 ---@field apply fun() writes and reloads the working copy, not a save
+---@field applyNextFrame fun() MGE.apply on the next frame (from match_begin, which runs inside /lm)
 ---@field save fun()
 ---@field renameProject fun()
 ---@field saveName string? name set on World > Core, until a save or another mod
@@ -682,9 +683,20 @@ add_hook("match_begin", MGE.hookname, function()
     if not kept then
         MGE.appliedKey = MGE.dataKey() -- what the game loaded
     elseif pending and get_world_state().replay_mode == 0 then
-        MGE.apply() -- the game loaded the file without MGE's newer edits: they go back in (not in replays)
+        MGE.applyNextFrame() -- the game loaded the file without MGE's newer edits: they go back in (not in replays)
     end
 end)
+
+-- /lm runs match_begin inside it: an /lm from match_begin would load the mod again mid-load
+local APPLY_HOOK = MGE.hookname .. "_apply"
+function MGE.applyNextFrame()
+    add_hook("draw2d", APPLY_HOOK, function()
+        remove_hooks(APPLY_HOOK)
+        if not (MGE and MGE.running) or get_world_state().replay_mode ~= 0 then return end
+        if MGE.dataKey() ~= MGE.appliedKey then MGE.apply() end -- not if a reload in between took them
+    end)
+end
+table.insert(MGE.onQuit, function() remove_hooks(APPLY_HOOK) end)
 
 -- Alt + Q / W / E toggle the gizmo tools. Alt: the game binds Shift on some of these
 local TOOL_KEYS = {
