@@ -45,41 +45,65 @@ local function editJoints(fn)
     end)
 end
 
----@param it PartItem
----@param key string
----@return number?
-local function bodyNumber(it, key) return BodyParts.number(it.section, it.name, key) end
-
----@param key string
----@param value number
-local function writeBodyNumber(key, value)
-    editSelected(function(section, _, names, mirrorX)
-        BodyParts.setNumber(section, names, key, value, mirrorX ~= nil)
-    end)
+---The number rows' read (the line, else the classic value), write (on the selection) and text (the file's,
+---else the classic value in the line's usual decimals: trailing zeros tell the precision)
+---@param kind "body"|"joint"
+---@return fun(it: PartItem, key: string): number? read
+---@return fun(key: string, value: number) write
+---@return fun(it: PartItem, key: string): string? text
+local function numberFns(kind)
+    local body = kind == "body"
+    local function read(it, key)
+        if body then return BodyParts.number(it.section, it.name, key) end
+        return BodyParts.jointNumber(it.section, it.name, key)
+    end
+    local function write(key, value)
+        if body then
+            editSelected(function(section, _, names, mirrorX)
+                BodyParts.setNumber(section, names, key, value, mirrorX ~= nil)
+            end)
+        else
+            editJoints(function(section, names, mirrorX)
+                BodyParts.setJointNumber(section, names, key, value, mirrorX ~= nil)
+            end)
+        end
+    end
+    local function text(it, key)
+        local v = read(it, key)
+        return BodyParts.numberText(it.section, kind, it.name, key) or (v and BodyParts.formatValue(kind, key, v))
+    end
+    return read, write, text
 end
+local bodyNumber, writeBodyNumber, bodyText = numberFns("body")
+local jointNumber, writeJointNumber, jointText = numberFns("joint")
 
----@param it PartItem
----@param key string
----@return number?
-local function jointNumber(it, key) return BodyParts.jointNumber(it.section, it.name, key) end
-
--- the number rows' text: the file's, else the classic value in the line's usual decimals (trailing zeros tell
--- the precision)
-local function bodyText(it, key)
-    local v = bodyNumber(it, key)
-    return BodyParts.numberText(it.section, "body", it.name, key) or (v and BodyParts.formatValue("body", key, v))
-end
-local function jointText(it, key)
-    local v = jointNumber(it, key)
-    return BodyParts.numberText(it.section, "joint", it.name, key) or (v and BodyParts.formatValue("joint", key, v))
-end
-
----@param key string
----@param value number
-local function writeJointNumber(key, value)
-    editJoints(function(section, names, mirrorX)
-        BodyParts.setJointNumber(section, names, key, value, mirrorX ~= nil)
-    end)
+---Pos: the selection's center in the player's layout; a typed axis moves them all by the difference
+---@param holder UIElement
+---@param input string inwuts key
+---@param items PartItem[]
+---@param placed fun(section: BodySection, name: string): number[]?
+---@param move fun(fn: fun(p: number[]): number[]) edits the selection's positions with fn
+---@param help string
+---@return UIElement label
+local function posRow(holder, input, items, placed, move, help)
+    local any = #items > 0
+    local center = { 0, 0, 0 }
+    for _, it in ipairs(items) do
+        local v = placed(it.section, it.name) or { 0, 0, 0 }
+        for k = 1, 3 do center[k] = center[k] + v[k] / #items end
+    end
+    local row, _, label = createInputRow("Pos", holder, function(_, i)
+        local typed = readInputs(inwuts[input], i)[i]
+        if not typed or not any then return end
+        local delta = typed - center[i]
+        move(function(p)
+            local q = { p[1], p[2], p[3] }
+            q[i] = q[i] + delta
+            return q
+        end)
+    end, any and gizmoHints(center) or NOT_SET, help)
+    inwuts[input] = row
+    return label
 end
 
 ---Score once (trig_score_once) as Off / On, lit when the selection shares one
@@ -170,26 +194,12 @@ end
 ---@param parts PartItem[]
 local function bodyTransform(holder, parts)
     local any = #parts > 0
-    -- Pos: the selection's center (player frame); a typed axis moves them all by the difference
-    local center = { 0, 0, 0 }
-    for _, p in ipairs(parts) do
-        local v = BodyParts.placed(p.section, p.name) or { 0, 0, 0 }
-        for k = 1, 3 do center[k] = center[k] + v[k] / #parts end
-    end
-    local _
-    inwuts.partPos, _, partLabels.move = createInputRow("Pos", holder, function(_, i)
-        local typed = readInputs(inwuts.partPos, i)[i]
-        if not typed or not any then return end
-        local delta = typed - center[i]
+    partLabels.move = posRow(holder, "partPos", parts, BodyParts.placed, function(fn)
         editSelected(function(section, player, names, mirrorX)
-            BodyParts.transform(section, player, names, { pos = function(p)
-                local q = { p[1], p[2], p[3] }
-                q[i] = q[i] + delta
-                return q
-            end }, mirrorX)
+            BodyParts.transform(section, player, names, { pos = fn }, mirrorX)
         end)
-    end, any and gizmoHints(center) or NOT_SET,
-        "Center of the selected parts in the player's\nlayout (as the mod file). Joints between two\nselected parts move too.")
+    end, "Center of the selected parts in the player's\nlayout (as the mod file). Joints between two\nselected parts move too.")
+    local _
 
     -- Rot: the shared value per axis ("mixed"); a typed axis is set on all of them
     inwuts.partRot, _, partLabels.rotate = createInputRow("Rot", holder, function(_, i)
@@ -360,25 +370,9 @@ end
 ---@param holder UIElement
 ---@param joints PartItem[]
 local function jointPlace(holder, joints)
-    local any = #joints > 0
-    local center = { 0, 0, 0 }
-    for _, j in ipairs(joints) do
-        local v = BodyParts.jointPlaced(j.section, j.name) or { 0, 0, 0 }
-        for k = 1, 3 do center[k] = center[k] + v[k] / #joints end
-    end
-    local _
-    inwuts.jointPartPos, _, jointLabels.move = createInputRow("Pos", holder, function(_, i)
-        local typed = readInputs(inwuts.jointPartPos, i)[i]
-        if not typed or not any then return end
-        local delta = typed - center[i]
-        editJoints(function(section, names, mirrorX)
-            BodyParts.transformJoints(section, names, function(p)
-                local q = { p[1], p[2], p[3] }
-                q[i] = q[i] + delta
-                return q
-            end, mirrorX)
-        end)
-    end, any and gizmoHints(center) or NOT_SET, "Center of the selected joints in the player's\nlayout (as the mod file).")
+    jointLabels.move = posRow(holder, "jointPartPos", joints, BodyParts.jointPlaced, function(fn)
+        editJoints(function(section, names, mirrorX) BodyParts.transformJoints(section, names, fn, mirrorX) end)
+    end, "Center of the selected joints in the player's\nlayout (as the mod file).")
     highlightJointLabels()
 
     numberRows(holder, joints, JOINT_RADIUS, jointNumber, writeJointNumber, jointText)
@@ -390,31 +384,24 @@ end
 ---@param joints PartItem[]
 local function jointMotor(holder, joints)
     local any = #joints > 0
-    local fmt = MGE.FileHandler.formatNumbers
     -- Axis / Range: shared per number ("mixed"); a typed number set on all (each keeps its other numbers)
-    inwuts.jointPartAxis = createInputRow("Axis", holder, function(_, i)
-        local typed = readInputs(inwuts.jointPartAxis, i)[i]
-        if not typed or not any then return end
-        editJoints(function(section, names, mirrorX)
-            for _, n in ipairs(names) do
-                local a = BodyParts.vector(section, "joint", n, "axis") or { 0, 0, 0 }
-                a[i] = typed
-                BodyParts.setJointLine(section, { n }, "axis", fmt(a[1], a[2], a[3]), mirrorX ~= nil)
-            end
-        end)
-    end, Rows.sharedHints(joints, 3, function(j) return BodyParts.vector(j.section, "joint", j.name, "axis") end, hint),
+    local function lineRow(input, label, key, count, read, help)
+        inwuts[input] = createInputRow(label, holder, function(_, i)
+            local typed = readInputs(inwuts[input], i)[i]
+            if not typed or not any then return end
+            editJoints(function(section, names, mirrorX)
+                for _, n in ipairs(names) do
+                    local v = read(section, n) or { 0, 0, 0 }
+                    v[i] = typed
+                    BodyParts.setJointLine(section, { n }, key, MGE.FileHandler.formatNumbers(unpack(v, 1, count)),
+                        mirrorX ~= nil)
+                end
+            end)
+        end, Rows.sharedHints(joints, count, function(j) return read(j.section, j.name) end, hint), help)
+    end
+    lineRow("jointPartAxis", "Axis", "axis", 3, function(section, n) return BodyParts.vector(section, "joint", n, "axis") end,
         "The hinge's axis in the player's layout.\nSet on all selected.")
-    inwuts.jointPartRange = createInputRow("Range", holder, function(_, i)
-        local typed = readInputs(inwuts.jointPartRange, i)[i]
-        if not typed or not any then return end
-        editJoints(function(section, names, mirrorX)
-            for _, n in ipairs(names) do
-                local r = BodyParts.range(section, n) or { 0, 0 }
-                r[i] = typed
-                BodyParts.setJointLine(section, { n }, "range", fmt(r[1], r[2]), mirrorX ~= nil)
-            end
-        end)
-    end, Rows.sharedHints(joints, 2, function(j) return BodyParts.range(j.section, j.name) end, hint),
+    lineRow("jointPartRange", "Range", "range", 2, BodyParts.range,
         "How far it bends: its two limits as the mod\nwrites them (classic elbow 2.3, 0.05).\nSet on all selected.")
     numberRows(holder, joints, JOINT_MOTOR, jointNumber, writeJointNumber, jointText)
 end

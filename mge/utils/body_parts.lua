@@ -6,6 +6,19 @@
 
 local Mat3 = MGE.Mat3
 
+---The entries keep() accepts, in order (a section's parts, a part's props)
+---@generic T
+---@param list T[]
+---@param keep fun(v: T): boolean
+---@return T[]
+local function filtered(list, keep)
+    local out = {}
+    for _, v in ipairs(list) do
+        if keep(v) then out[#out + 1] = v end
+    end
+    return out
+end
+
 ---@class BodyParts
 local BodyParts = {}
 MGE.BodyParts = BodyParts
@@ -289,10 +302,7 @@ function BodyParts.setBodyLine(section, name, key, value)
     end
     local part = BodyParts.part(section, "body", name)
     if not part then return end
-    local props = {}
-    for _, p in ipairs(part.props) do
-        if p.key ~= key then props[#props + 1] = p end
-    end
+    local props = filtered(part.props, function(p) return p.key ~= key end)
     part.props = props
     if #props > 0 or not BodyParts.DEFAULTS.body[name] then return end
     for i, other in ipairs(section.parts) do
@@ -1127,18 +1137,10 @@ end
 ---@param section BodySection
 local function dropUnusedMarkers(section)
     if #BodyParts.extraNames(section, "body") + #BodyParts.extraNames(section, "joint") > 0 then return end
-    local kept = {}
+    section.parts = filtered(section.parts, function(part) return part.kind ~= "marker" end)
     for _, part in ipairs(section.parts) do
-        if part.kind ~= "marker" then
-            local props = {}
-            for _, p in ipairs(part.props) do
-                if not (p.raw and p.raw:match("^%s*# extra limbs")) then props[#props + 1] = p end
-            end
-            part.props = props
-            kept[#kept + 1] = part
-        end
+        part.props = filtered(part.props, function(p) return not (p.raw and p.raw:match("^%s*# extra limbs")) end)
     end
-    section.parts = kept
 end
 
 ---@return number[]
@@ -1446,12 +1448,8 @@ local function writeLink(section, joint, a, b)
         for _, part in ipairs(section.parts) do
             local drop = false
             if part.kind == "joint" and part.name == joint and BodyParts.getProp(part, "connect") then
-                local props = {}
-                for _, p in ipairs(part.props) do
-                    if p.key ~= "connect" then props[#props + 1] = p end
-                end
-                part.props = props
-                drop = #props == 0 -- the re-wire block
+                part.props = filtered(part.props, function(p) return p.key ~= "connect" end)
+                drop = #part.props == 0 -- the re-wire block
             end
             if not drop then kept[#kept + 1] = part end
         end
@@ -1605,13 +1603,9 @@ function BodyParts.removeParts(section, plan)
     local goneB, goneJ = {}, {}
     for _, n in ipairs(plan.bodies) do goneB[n] = true end
     for _, n in ipairs(plan.joints) do goneJ[n] = true end
-    local kept = {}
-    for _, part in ipairs(section.parts) do
-        if not ((part.kind == "body" and goneB[part.name]) or (part.kind == "joint" and goneJ[part.name])) then
-            kept[#kept + 1] = part
-        end
-    end
-    section.parts = kept
+    section.parts = filtered(section.parts, function(part)
+        return not ((part.kind == "body" and goneB[part.name]) or (part.kind == "joint" and goneJ[part.name]))
+    end)
     dropUnusedMarkers(section)
 end
 
