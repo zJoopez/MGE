@@ -178,18 +178,9 @@ local function readFile(path)
 end
 
 ---Reads config.cfg. The UI size goes straight to MGE_UI_SCALE (read by ui/widgets.lua), the rest waits
----for Config.apply. Imports a legacy assets/palette.txt
+---for Config.apply
 function Config.load()
     Config.values, Config.palette = Config.parse(readFile(Config.path()))
-    if #Config.palette == 0 then
-        local old = readFile(MGE.scriptPath .. "assets/palette.txt")
-        if old then
-            for line in old:gmatch("[^\r\n]+") do
-                local c = Config.parseColor(line)
-                if c then Config.palette[#Config.palette + 1] = c end
-            end
-        end
-    end
     if Config.values.uiScale ~= nil and MGE_UI_SCALE == nil then MGE_UI_SCALE = Config.values.uiScale end
 end
 

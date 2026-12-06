@@ -27,7 +27,6 @@ local MOD = table.concat({
     "    shape sphere",
     "    pos 4 5 6",
     "    pos 7 8 9",
-    "    #mge_frame 1 0 0 0 1 0 0 0 1",
     "env_obj_joint 1 1 2",
     "    pos 2 2 2",
     "player 0",
@@ -54,7 +53,6 @@ T.test("ParseMod", function()
     local posLines = 0
     for _, line in ipairs(b.lines) do
         if line.key == "pos" then posLines = posLines + 1 end
-        T.ok(not (line.raw or ""):find("#mge_frame"), "old frame tag dropped")
     end
     T.eq(posLines, 1, "duplicate key written once")
 

@@ -103,9 +103,6 @@ local KEY_ORDER = {
 local KEY_RANK = {}
 for i, key in ipairs(KEY_ORDER) do KEY_RANK[key] = i end
 
--- legacy comment line from old MGE versions, dropped on read
-local FRAME_TAG = "#mge_frame"
-
 ---@param line string
 ---@return string?
 local function firstWord(line)
@@ -276,8 +273,6 @@ function FileHandler.parseBlock(block)
             -- duplicate keys: later value wins, first position stays
             if obj.props[key] == nil then table.insert(obj.lines, { key = key }) end
             obj.props[key] = value
-        elseif key == FRAME_TAG then
-            -- dropped
         else
             -- comments and other non-property lines stay in place
             table.insert(obj.lines, { raw = (line:gsub("^%s+", ""):gsub("%s+$", "")) })
