@@ -908,8 +908,9 @@ end)
 ---start
 MGE.updateSource()
 MGE.snapshotGamerules()
--- Started on the working copy (script restart after editing): restore the source and atmo from before
-if MGE.modPath and not isSaveOutput(MGE.modPath) then
+-- Only a start on the working copy (script restart after editing) restores the source and atmo from before;
+-- built-in classic (no file) starts fresh like any mod
+if not isSaveOutput(MGE.modPath) then
     MGE.setSource(MGE.modPath)
     loadSourceAtmo()
 else
