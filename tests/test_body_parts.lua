@@ -839,6 +839,17 @@ T.test("body parts: classic scoring defaults as the game writes them; extras hav
     T.eq(BodyParts.jointNumber(section, "claw_j", "friction"), nil, "an extra joint without the line")
 end)
 
+T.test("body parts: an extra limb's defaults as measured (density 0.25, strength 2; friction / bounce unknown)", function()
+    local section = BodyParts.parseSection({ "   body claw", "      friction 0.7", "   joint claw_j",
+        "      connect r_hand claw" })
+    T.eq(BodyParts.number(section, "claw", "density"), 0.25, "extra body density")
+    T.eq(BodyParts.number(section, "claw", "friction"), 0.7, "a line wins")
+    T.eq(BodyParts.number(section, "claw", "bounce"), nil, "extra body bounce unknown")
+    T.eq(BodyParts.number(section, "head", "bounce"), 0.1, "a classic body's is known")
+    T.eq(BodyParts.jointNumber(section, "claw_j", "strength"), 2, "extra joint strength")
+    T.eq(BodyParts.jointNumber(section, "claw_j", "velocity"), nil, "not measured: none")
+end)
+
 T.test("body parts: shared placeholders show mixed where the selection differs", function()
     local Rows = MGE.EditorRows or dofile(MGE.scriptPath .. "ui/editor_rows.lua")
     local function fmt(v) return string.format("%.2f", v) end

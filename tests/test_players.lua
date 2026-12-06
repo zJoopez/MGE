@@ -403,11 +403,15 @@ T.test("players: part rows count the extra limbs", function()
         for _, part in ipairs(section.parts) do if part.name == "tail" then tails = tails + 1 end end
         T.eq(tails, 1, "one tail block")
 
-        -- tail_base has no strength line: its default in the game is unknown
-        T.near(Players.partAverage(0, "strength"), (1 + 4) / 2, 1e-9, "only the classic joints count")
+        -- tail_base has no strength line: an extra joint's is 2 (measured)
+        T.near(Players.partAverage(0, "strength"), (1 + 4 + 2) / 3, 1e-9, "the extra joint's default counts")
         Players.multiplyParts({ 0 }, "strength", 2)
         local joint = MGE.BodyParts.part(section0(), "joint", "tail_base") --[[@as BodyPart]]
-        T.eq(MGE.BodyParts.getProp(joint, "strength"), nil, "a factor leaves it alone")
+        T.eq(MGE.BodyParts.getProp(joint, "strength"), "4", "doubled from its default")
+        -- its friction isn't known: a factor leaves it alone
+        Players.multiplyParts({ 0 }, "friction", 2)
+        joint = MGE.BodyParts.part(section0(), "joint", "tail_base") --[[@as BodyPart]]
+        T.eq(MGE.BodyParts.getProp(joint, "friction"), nil, "unknown friction left alone")
         Players.setParts({ 0 }, "strength", 3)
         joint = MGE.BodyParts.part(section0(), "joint", "tail_base") --[[@as BodyPart]]
         T.eq(MGE.BodyParts.getProp(joint, "strength"), "3", "a typed value is written")
