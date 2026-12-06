@@ -76,6 +76,15 @@ Config.ENTRIES = {
         end },
 }
 
+---@param key string
+---@return MgeConfigEntry
+function Config.entry(key)
+    for _, e in ipairs(Config.ENTRIES) do
+        if e.key == key then return e end
+    end
+    error("no config entry " .. key)
+end
+
 ---@type table<string, number|boolean> values read from the file, by key
 Config.values = {}
 ---@type boolean? an entry's set changed the file's value: apply writes the file once all are set

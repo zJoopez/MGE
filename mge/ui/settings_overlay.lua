@@ -4,7 +4,6 @@ if MGE.settingsOverlay and not MGE.settingsOverlay.destroyed then return end
 
 local Widgets = MGE.Widgets
 local Rows = MGE.EditorRows
-local Camera = MGE.Camera
 
 ---@class MgeNumberSetting a typed number: applied on Enter, leaving or closing; an invalid one reverts
 ---@field label string
@@ -17,18 +16,20 @@ local Camera = MGE.Camera
 
 -- snap steps (MGE.Config), shared by the wheel over number fields and the gizmo's Ctrl snap
 local Config = MGE.Config
+---A Config.ENTRIES number as a field (its limits too)
 ---@param label string
----@param key "wheelStep"|"wheelFineStep"|"rotateStep" field on Config
----@param max number
-local function stepField(label, key, max)
-    return { label = label, min = 0, max = max, get = function() return Config[key] end, set = function(v) Config[key] = v end }
+---@param key "wheelStep"|"wheelFineStep"|"rotateStep"
+---@return MgeNumberSetting
+local function stepField(label, key)
+    local e = Config.entry(key)
+    return { label = label, min = e.min, minInclusive = true, max = e.max, whole = e.whole, get = e.get, set = e.set }
 end
 
 ---@type MgeNumberSetting[]
 local SNAP_STEPS = {
-    stepField("Step", "wheelStep", 1000),
-    stepField("Shift step", "wheelFineStep", 1000),
-    stepField("Rotate step", "rotateStep", 180),
+    stepField("Step", "wheelStep"),
+    stepField("Shift step", "wheelFineStep"),
+    stepField("Rotate step", "rotateStep"),
 }
 local SNAP_INFO = "Wheel over a number field\nCtrl while gizmo drag\nHold Shift for shift step."
 
@@ -191,8 +192,13 @@ end
 
 local ON_OFF = { { label = "On", value = true }, { label = "Off", value = false } }
 
-addChoiceRow("Camera follow", nil, ON_OFF, function() return Camera.followMoves end,
-    function(on) Camera.followMoves = on end)
+---A choice row reading and writing a Config.ENTRIES setting
+local function addConfigRow(label, help, choices, key)
+    local e = Config.entry(key)
+    addChoiceRow(label, help, choices, e.get, e.set)
+end
+
+addConfigRow("Camera follow", nil, ON_OFF, "cameraFollow")
 
 ---A heading and one number field per setting
 ---@param name string
@@ -225,16 +231,15 @@ do
     local AtmoLayer = MGE.AtmoLayer
     local choices = {}
     for i, n in ipairs(AtmoLayer.DRAW_CHOICES) do choices[i] = { label = tostring(n), value = n } end
-    addChoiceRow("Max draws", "Shapes a frame: the mod's objects on screen,\nthe nearest atmo the rest. Lower graphics\nsettings game can draw more", choices,
-        function() return AtmoLayer.maxDraws end, function(n) AtmoLayer.maxDraws = n end)
-    addChoiceRow("Shade", "Atmo fades slightly with distance,\nso walls of one color stay apart.", ON_OFF,
-        function() return AtmoLayer.shade end, function(v) AtmoLayer.shade = v end)
+    addConfigRow("Max draws", "Shapes a frame: the mod's objects on screen,\nthe nearest atmo the rest. Lower graphics\nsettings game can draw more", choices,
+        "maxDraws")
+    addConfigRow("Shade", "Atmo fades slightly with distance,\nso walls of one color stay apart.", ON_OFF, "atmoShade")
 end
 
 addNumberSection("Snapping", SNAP_STEPS, SNAP_INFO)
-addChoiceRow("Objects", "Align and Shift-drag snapping.\nEach: every selected object by itself.\n" ..
+addConfigRow("Objects", "Align and Shift-drag snapping.\nEach: every selected object by itself.\n" ..
     "Group: the selection keeps its layout.", { { label = "Each", value = true }, { label = "Group", value = false } },
-    function() return Config.snapEach end, function(v) Config.snapEach = v end)
+    "snapEach")
 addHelpHeading(y, "Dynamic atmo", "Playable atmo options.\nAllows disabling features to handle more dynamic atmos")
 y = y + SECTION_H
 do
@@ -246,11 +251,11 @@ do
         function() return MGE.Playable.flightLevel end, MGE.Playable.setFlightLevel)
 end
 -- ghosts run the flights ahead: as much work as playing them
-addChoiceRow("Ghosts", "Flying props' ghosts while a turn waits.\nOff saves work with many flying props.", ON_OFF,
-    function() return MGE.Playable.ghosts end, MGE.Playable.setGhosts)
-addChoiceRow("Distant", "Moving props far from every player:\nMove: keep moving. Pause: wait until\n" ..
+addConfigRow("Ghosts", "Flying props' ghosts while a turn waits.\nOff saves work with many flying props.", ON_OFF,
+    "propGhosts")
+addConfigRow("Distant", "Moving props far from every player:\nMove: keep moving. Pause: wait until\n" ..
     "someone comes near (less work).", { { label = "Move", value = false }, { label = "Pause", value = true } },
-    function() return MGE.Playable.pauseFar end, MGE.Playable.setPauseFar)
+    "propPauseFar")
 
 addHelpHeading(y, "Shortcuts", SHORTCUTS)
 y = y + SECTION_H
