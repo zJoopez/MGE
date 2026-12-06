@@ -544,7 +544,7 @@ local PART_KEYS = {
 }
 
 ---A part's value without the line: a classic part's (the game's modmaker.tbm, BodyParts' tables), an extra limb's
----as measured (BodyParts.EXTRA_DEFAULTS; nil: unknown)
+---BodyParts.EXTRA_DEFAULTS
 ---@return number?
 local function defaultValue(kind, name, key)
     if not (kind == "body" and BODYPARTS or JOINTS)[name:upper()] then return BodyParts.EXTRA_DEFAULTS[kind][key] end
@@ -557,8 +557,7 @@ local function defaultValue(kind, name, key)
 end
 
 ---Calls fn(part, value) for every part the key applies to (value: its line, else the default): the classic ones
----and the section's extra limbs. An extra limb without the line gets its measured default, nil where it isn't
----known (friction, bounce). With create, missing classic parts are added
+---and the section's extra limbs (BodyParts.EXTRA_DEFAULTS). With create, missing classic parts are added
 ---@param section table parseSection result
 ---@param key "density"|"strength"|"friction"|"bounce"
 ---@param create boolean
@@ -594,8 +593,7 @@ local function playerSection(player)
     return (BodyParts.section(MGE.ModData.parsed, player))
 end
 
----Average of a part value over a player's parts (defaults for missing lines; extra limbs without a friction or
----bounce line don't count: unknown)
+---Average of a part value over a player's parts (defaults for missing lines)
 ---@param player integer
 ---@param key "density"|"strength"|"friction"|"bounce"
 ---@return number
@@ -654,7 +652,6 @@ end
 function Players.multiplyParts(players, key, factor)
     local list = asList(players)
     if #list == 0 or (factor < 0 and key ~= "friction") or math.abs(factor - 1) < 1e-9 then return end
-    -- an extra limb without a friction / bounce line keeps the game's default (unknown, so no ratio to keep)
     changeParts(list, key, function(value) return value and value * factor end)
 end
 

@@ -408,10 +408,10 @@ T.test("players: part rows count the extra limbs", function()
         Players.multiplyParts({ 0 }, "strength", 2)
         local joint = MGE.BodyParts.part(section0(), "joint", "tail_base") --[[@as BodyPart]]
         T.eq(MGE.BodyParts.getProp(joint, "strength"), "4", "doubled from its default")
-        -- its friction isn't known: a factor leaves it alone
+        -- its friction: the classic 0.3 assumed
         Players.multiplyParts({ 0 }, "friction", 2)
         joint = MGE.BodyParts.part(section0(), "joint", "tail_base") --[[@as BodyPart]]
-        T.eq(MGE.BodyParts.getProp(joint, "friction"), nil, "unknown friction left alone")
+        T.eq(MGE.BodyParts.getProp(joint, "friction"), "0.6", "doubled from 0.3")
         Players.setParts({ 0 }, "strength", 3)
         joint = MGE.BodyParts.part(section0(), "joint", "tail_base") --[[@as BodyPart]]
         T.eq(MGE.BodyParts.getProp(joint, "strength"), "3", "a typed value is written")

@@ -98,10 +98,10 @@ BodyParts.JOINT_NUMBER_DEFAULTS = {
     point_dm = { neck = 15000, r_wrist = 2000, l_wrist = 2000, default = 5000 },
 }
 
--- An extra limb's values without the line, measured (tools/limb_default_probe.lua): density as the classic bodies
--- (NUMBER_DEFAULTS), strength as Mod Maker's. Its friction and bounce didn't show there: unknown, nil
-BodyParts.EXTRA_DEFAULTS = { body = { density = 0.25 }, joint = { strength = 2 } }
-local EXTRA_UNKNOWN = { friction = true, bounce = true }
+-- An extra limb's values without the line: density 0.25 (as the classic bodies) and strength 2 measured
+-- (tools/limb_default_probe.lua); friction and bounce assumed as the classic parts' (the probe couldn't tell)
+BodyParts.EXTRA_DEFAULTS = { body = { density = 0.25, friction = 0.3, bounce = 0.1 },
+    joint = { strength = 2, friction = 0.3, bounce = 0.1 } }
 
 ---A joint's single-number line, else the classic value (an extra joint: EXTRA_DEFAULTS)
 ---@param section BodySection
@@ -173,7 +173,6 @@ function BodyParts.number(section, name, key)
     local part = BodyParts.part(section, "body", name)
     local v = part and tonumber((BodyParts.getProp(part, key) or ""):match("^(%S+)"))
     if v then return v end
-    if EXTRA_UNKNOWN[key] and not BodyParts.DEFAULTS.body[name] then return nil end
     if key == "flag" and FLAG_DEFAULTS[name] then return FLAG_DEFAULTS[name] end
     if key == "point_hit" then
         return BodyParts.DEFAULTS.body[name] and (BODY_POINT_HIT[name] or 20) or nil
