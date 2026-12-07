@@ -8,6 +8,7 @@ local ModData = MGE.ModData
 local Widgets = MGE.Widgets
 local Events = MGE.Events
 local AP = MGE.AtmoPlay.Events
+local AP_COLLIDERS, AP_DYNAMICS = MGE.AtmoPlay.Colliders, MGE.AtmoPlay.Dynamics
 local Mat3 = MGE.Mat3
 local numbers = MGE.FileHandler.numbers
 local getSelected = ModData.getEditSelection
@@ -64,6 +65,12 @@ local HELP = "Changes in fights, with Atmo Play: When\n" ..
     "Place / Move / Turn / Size's ghost.\n" ..
     "Chase, Face, Orbit and Bob update at the mod's\n" ..
     "rate: set it with nothing selected."
+
+local ATMO_HELP = "Props shoot out of a mod object when\n" ..
+    "something happens, with Atmo Play. A shot takes\n" ..
+    "the nearest free prop of this kind within 4 of\n" ..
+    "the gun: keep some there. Pick an event, the\n" ..
+    "pencil edits it."
 
 local RATE_HELP = "How often Chase, Face, Orbit and Bob move\n" ..
     "their objects. Higher: smaller replays, jumpier\n" ..
@@ -356,6 +363,8 @@ end
 
 ---------------------------------------------------------------------------------------------------- edits
 
+local gunFor -- below
+
 ---@param items MGEEventItem[]
 ---@param skip integer? an item left out
 ---@return number the frame after the last `at` event
@@ -372,19 +381,36 @@ end
 ---@param kinds table<string, boolean>
 ---@param selected FileParserEnvObj[]
 local function add(items, kinds, selected)
-    local kind = (#selected == 1 and kinds.pos and "pos") or (kinds.move and "move") or (kinds.vel and "vel") or nil
-    if not kind then return end
-    local v = kind == "pos" and stateAt(selected[1], items).pos or { 0, 0, 0 }
     local f = nextFrame(items)
-    items[#items + 1] = { index = #items + 1, when = "at", frame = { f, f }, kind = kind, values = fixed(v) }
+    if selected[1].kind == "atmo" then -- a prop: shot out of the nearest mod object
+        local gun = gunFor(selected[1])
+        if not gun or not kinds.shoot then return end
+        items[#items + 1] = { index = #items + 1, when = "at", frame = { f, f }, kind = "shoot", source = gun,
+            values = fixed({ 10 }) }
+    else
+        local kind = (#selected == 1 and kinds.pos and "pos") or (kinds.move and "move") or (kinds.vel and "vel") or nil
+        if not kind then return end
+        local v = kind == "pos" and stateAt(selected[1], items).pos or { 0, 0, 0 }
+        items[#items + 1] = { index = #items + 1, when = "at", frame = { f, f }, kind = kind, values = fixed(v) }
+    end
     picked = #items
     write(items)
 end
 
----For a new Shoot: another object to shoot out of, a static one first (a gun stays put)
+---For a new Shoot: another object to shoot out of, a static one first (a gun stays put). A prop: the mod object
+---nearest it (nil without one)
 ---@param obj FileParserEnvObj
----@return integer
-local function gunFor(obj)
+---@return integer?
+gunFor = function(obj)
+    if obj.kind == "atmo" then
+        local at, best, bestD = numbers(obj.props.pos), nil, nil
+        for _, other in ipairs(ModData.parsed.env_obj) do
+            local p = numbers(other.props.pos)
+            local d = ((p[1] or 0) - (at[1] or 0)) ^ 2 + ((p[2] or 0) - (at[2] or 0)) ^ 2 + ((p[3] or 0) - (at[3] or 0)) ^ 2
+            if not bestD or d < bestD then best, bestD = other.id, d end
+        end
+        return best
+    end
     local any = nil
     for _, other in ipairs(ModData.parsed.env_obj) do
         if other.id ~= obj.id then
@@ -468,6 +494,7 @@ local function setWhen(items, index, when, obj)
     else
         it.who = "any"
         if when == "points" then it.value = 1000 elseif when == "dismember" then it.value = 1 end
+        if when == "touch" and obj.kind == "atmo" then it.area = gunFor(obj) end -- a prop has no number
     end
 end
 
@@ -587,8 +614,10 @@ local function summary(it)
 end
 
 ---@param kind string
+---@param atmo boolean? the selection is props
 ---@return string why an object can't take it
-local function offReason(kind)
+local function offReason(kind, atmo)
+    if atmo then return "Props shoot only, for now." end
     if AP.KINDS[kind] == "velocity" then return "Dynamic objects only." end
     if AP.KINDS[kind] == "shot" then return "Dynamic objects only, not joined ones." end
     return "Not on joined objects: they follow their joint."
@@ -675,14 +704,20 @@ end
 ---@param kinds table<string, boolean>
 ---@param selected FileParserEnvObj[]
 local function actionsRow(holder, items, first, kinds, selected)
-    local row, contentX, contentW = Rows.createRow("Events", holder, HELP)
+    local atmo = selected[1].kind == "atmo"
+    local row, contentX, contentW = Rows.createRow("Events", holder, atmo and ATMO_HELP or HELP)
     local inset, gap = Widgets.INSET, Widgets.GAP
     local h = row.size.h - inset * 2
     local x, w = contentX + inset, contentW - inset * 2
     local addW = math.floor(w * 0.35)
     local style = Widgets.PANEL_STYLE
-    Widgets.popupBelow(Widgets.button(row, { x = x, y = inset, w = addW, h = h }, "Add",
-        function() add(items, kinds, selected) end, nil, style), "A new event after the last one.")
+    local addRect = { x = x, y = inset, w = addW, h = h }
+    if atmo and not gunFor(selected[1]) then
+        offButton(row, addRect, "Add", "Needs a mod object as the gun.")
+    else
+        Widgets.popupBelow(Widgets.button(row, addRect, "Add", function() add(items, kinds, selected) end, nil, style),
+            "A new event after the last one.")
+    end
     x = x + addW + gap
     local last = math.min(first + PAGE - 1, #items)
     local function pageButton(bx, label, target)
@@ -742,20 +777,23 @@ end
 
 ---Nothing selected: what to do, the objects that have events, the mod's update rate
 ---@param holder UIElement
-local function buildNone(holder)
+---@param atmo boolean the Atmo list's (props: no rate)
+local function buildNone(holder, atmo)
     picked, pickedFor = nil, nil
-    Rows.createNote(holder, "Select objects to give them events.")
+    Rows.createNote(holder, atmo and "Select props to give them events." or "Select objects to give them events.")
+    local list = ModData.parsed and (atmo and ModData.parsed.atmo or ModData.parsed.env_obj) or {}
     local with = {}
-    for _, obj in ipairs(ModData.parsed and ModData.parsed.env_obj or {}) do
+    for _, obj in ipairs(list) do
         if Events.has(obj) then with[#with + 1] = obj end
     end
     if not with[1] then return end
     Rows.createToggleButtonRow("Events", holder, { { label = string.format("Select the %d with events", #with),
         active = false, onClick = function()
-            for _, obj in ipairs(ModData.parsed.env_obj) do obj.selected = Events.has(obj) or nil end
+            for _, obj in ipairs(list) do obj.selected = Events.has(obj) or nil end
             MGE.Main.updateWindow()
             MGE.Main.selectionMade()
         end } })
+    if atmo then return end
     rateRow(holder)
     local bytes = Events.replayGrowth(Events.rate())
     Rows.createNote(holder, bytes and "Replays: up to " .. sizeText(bytes) .. " more a fight."
@@ -765,9 +803,10 @@ end
 ---The Events group
 ---@param holder UIElement
 ---@param selected FileParserEnvObj[]
-local function buildEvents(holder, selected)
-    if atmoShown() then return end
-    if #selected == 0 then return buildNone(holder) end
+---@param atmo boolean? the Atmo list's (props)
+local function buildEvents(holder, selected, atmo)
+    if atmoShown() ~= (atmo == true) then return end
+    if #selected == 0 then return buildNone(holder, atmo == true) end
     local key = selectionKey(selected)
     if key ~= pickedFor then picked, pickedFor = nil, key end
     local text = Events.textOf(selected[1]) or ""
@@ -782,7 +821,12 @@ local function buildEvents(holder, selected)
     end
     local items, kinds = Events.items(text), sharedKinds(selected)
     if not next(kinds) and not items[1] then
-        Rows.createNote(holder, "Joined static objects take no events.")
+        local reason = "Joined static objects take no events."
+        if atmo then
+            reason = AP_COLLIDERS.isDynamicFlag(selected[1].props.flag) and "Needs Collision (Props group) to be shot."
+                or "Static atmo takes no events."
+        end
+        Rows.createNote(holder, reason)
         return
     end
     if picked and not items[picked] then picked = nil end
@@ -796,7 +840,41 @@ local function buildEvents(holder, selected)
     for i = first, math.min(first + PAGE - 1, #items) do eventLine(holder, items, i, kinds) end
 end
 
-Rows.object.events = buildEvents
+Rows.object.events = function(holder, selected) buildEvents(holder, selected, false) end
+Rows.object.atmoEvents = function(holder, selected) buildEvents(holder, selected, true) end
+
+---How many props of the prop's kind start within 4 of the gun's middle plus its half size (where shots come out:
+---Dynamics.shoot takes the nearest free one there)
+---@param obj FileParserEnvObj the prop
+---@param gunId integer
+---@return integer? nil when it can't be told
+local function ammo(obj, gunId)
+    local index = nil
+    for i, a in ipairs(ModData.parsed.atmo or {}) do
+        if a == obj then index = i end
+    end
+    local gun = nil
+    for _, o in ipairs(ModData.parsed.env_obj) do
+        if o.id == gunId then gun = o end
+    end
+    if not index or not gun then return nil end
+    local _, props = MGE.Playable.colliders(ModData.parsed.atmo)
+    local mine = nil
+    for _, p in ipairs(props or {}) do
+        if p.index == index then mine = p end
+    end
+    if not mine then return nil end
+    local g, size = numbers(gun.props.pos), numbers(gun.props.sides)
+    local reach = AP_DYNAMICS.MATCH_FAR + math.max(size[1] or 1, size[2] or 1, size[3] or 1) / 2
+    local count = 0
+    for _, p in ipairs(props) do
+        if p.group == mine.group then
+            local d = math.sqrt((p.pos[1] - (g[1] or 0)) ^ 2 + (p.pos[2] - (g[2] or 0)) ^ 2 + (p.pos[3] - (g[3] or 0)) ^ 2)
+            if d - p.radius <= reach then count = count + 1 end
+        end
+    end
+    return count
+end
 
 ---@class EventsUI what the panel, the editor and the world view share
 MGE.EventsUI = {
@@ -804,7 +882,7 @@ MGE.EventsUI = {
     selectionKey = selectionKey, sharedKinds = sharedKinds, write = write, copy3 = copy3, single = single,
     resultGhost = resultGhost, dragged = dragged, resultSetters = resultSetters, boxTarget = boxTarget,
     setKind = setKind, setWhen = setWhen, summary = summary, partText = partText, offReason = offReason,
-    offButton = offButton, choose = choose, refresh = refresh,
+    offButton = offButton, choose = choose, refresh = refresh, ammo = ammo,
     ---Picks a line (the editor closing on it)
     ---@param index integer
     pick = function(index)

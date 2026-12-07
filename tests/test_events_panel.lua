@@ -81,7 +81,7 @@ local Widgets = {
 MGE.Widgets = Widgets
 MGE.EditorRows = {
     object = {},
-    atmoShown = function() return false end,
+    atmoShown = function() return ui.atmo == true end,
     commitEdit = function() commits = commits + 1 end,
     refreshBlocks = function() refreshes = refreshes + 1 end,
     createRow = function(label, parent)
@@ -117,6 +117,7 @@ local transforms = MGE.Transforms or
     { applySideFactors = function(s, f) return { s[1] * f[1], s[2] * f[2], s[3] * f[3] } end }
 dofile(MGE.scriptPath .. "ui/editor_events.lua")
 local build, preview, target = MGE.EditorRows.object.events, MGE.Highlight.preview, MGE.Gizmo.previewTarget
+local buildAtmo = MGE.EditorRows.object.atmoEvents
 local Gizmo, Highlight = MGE.Gizmo, MGE.Highlight
 
 local MOD = [[
@@ -182,7 +183,8 @@ local function rebuild()
     if ui.panel then ui.panel:kill() end
     ui.rows, ui.notes = {}, {}
     ui.panel = element(400, 240)
-    build(ui.panel, ModData.getEditSelection())
+    local fn = ui.atmo and buildAtmo or build
+    fn(ui.panel, ModData.getEditSelection())
 end
 
 local function find(label)
@@ -630,3 +632,66 @@ T.test("events world view: area and result by the gizmo, Done / Esc back to the 
     icon("edit", 1)
     T.eq(find("In the world").onClick, nil, "several selected, no area: nothing to place")
 end))
+
+---@return boolean some text in the open editor
+local function editorSays(text)
+    local function walk(e)
+        if e.text == text and alive(e) then return true end
+        for _, c in ipairs(e.children or {}) do
+            if walk(c) then return true end
+        end
+        return false
+    end
+    return MGE.eventsOverlay ~= nil and walk(MGE.eventsOverlay)
+end
+
+---An atmo object as the Atmo list holds it
+local function atmoObject(name, props)
+    local lines = {}
+    for key in pairs(props) do lines[#lines + 1] = { key = key } end
+    table.sort(lines, function(a, b) return a.key < b.key end)
+    return { kind = "atmo", atmoName = name, props = props, lines = lines }
+end
+
+T.test("events panel, Atmo list: props shoot only, out of a mod object; notes for what can't; ammo near the gun",
+    using(function()
+        local objects = setup()
+        local bullet = atmoObject("b1", { shape = "sphere", pos = "5 5 4.5", sides = "0.1 0.1 0.1", flag = "0",
+            collide = "1 1" })
+        local spare = atmoObject("b2", { shape = "sphere", pos = "5 5 3.5", sides = "0.1 0.1 0.1", flag = "0",
+            collide = "1 1" })
+        local wall = atmoObject("wall", { shape = "box", pos = "0 0 0", sides = "1 1 1", flag = "8", collide = "1 1" })
+        local loose = atmoObject("loose", { shape = "box", pos = "9 9 1", sides = "0.3 0.3 0.3", flag = "0" })
+        ModData.parsed.atmo = { bullet, spare, wall, loose }
+        MGE.Main.listTab, ui.atmo = "atmo", true
+        rebuild()
+        T.eq(ui.notes[1], "Select props to give them events.", "nothing selected")
+        wall.selected = true
+        rebuild()
+        T.eq(ui.notes[1], "Static atmo takes no events.", "static atmo")
+        wall.selected, loose.selected = nil, true
+        rebuild()
+        T.eq(ui.notes[1], "Needs Collision (Props group) to be shot.", "a prop never made real")
+        loose.selected, bullet.selected = nil, true
+        rebuild()
+        click("Add")
+        T.eq(bullet.props.events, "0 shoot #2 10", "a shot out of the nearest mod object")
+        T.eq(commits, 1, "one undo step")
+        icon("edit", 1)
+        T.eq(editorRows(), "When,Frame,Repeat,Do,-,From,Speed,Ammo,-", "Shoot's rows and the ammo")
+        T.ok(editorSays("2 of this kind within 4 of the gun"), "both bullets near the gun")
+        local move = find("Move")
+        T.ok(move ~= nil and move.onClick == nil and move.popup == "Props shoot only, for now.", "others off")
+        click("Touches")
+        local own = find("This one")
+        T.ok(own ~= nil and own.onClick == nil, "a prop has no number")
+        T.ok(find("#2") ~= nil, "the gun touched instead")
+        click("Close")
+        T.eq(bullet.props.events, "touch any #2 shoot #2 10", "written to the prop")
+        T.ok(find("any touches #2  >  Shoot from #2 10") ~= nil, "the list line")
+        for _, obj in ipairs(objects) do obj.selected = nil end
+        bullet.selected = nil
+        rebuild()
+        T.eq(ui.rows[2], "Events", "Select the 1 with events")
+        ui.atmo = false
+    end))

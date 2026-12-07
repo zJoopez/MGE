@@ -351,7 +351,13 @@ code from downloaded mods. An event = **When** + **Do**.
   gun `0 face near head y`, ball `40 every 40 shoot #22 y 8` (events demo 22 / 23). Editor: Do's second row has
   Shoot; From (the gun: a world pick, not itself) + side buttons; Speed +/-. Face: Tilt on the Toward row, side
   buttons on the Part row (z / -z dimmed without Tilt).
-- **Atmo props shoot (runtime built, UI next):** a prop's `events` line (atmo key, read by `Colliders.build`) takes
+- **Atmo props shoot in MGE:** Atmo list > Atmo Play > Events, the same list / editor / world view: `events` key on
+  the atmo object (props copied per undo step: set in place; undo reloads when props' events differ); Shoot only
+  (others dimmed "Props shoot only, for now."); Add: `shoot #<nearest mod object> 10` (none: Add off); Touches
+  needs an object; an Ammo line counts the prop's kind within 4 (+ the gun's half size) of the gun. Notes: static
+  atmo, a prop without Collision. Reindex renumbers its gun. MGE test fights: the events set takes the props
+  (`Playable.dynamicsState`) and shoots through them (not yet run in game).
+- **Atmo props shoot (runtime built):** a prop's `events` line (atmo key, read by `Colliders.build`) takes
   Shoot only for now (`touch` needs `#object`: a prop has no id). A shot: `Dynamics.shoot` takes its kind's free prop
   nearest the muzzle (the replay's own take rule, `nearestFree`, within MATCH_FAR 4: keep a magazine of bullets at
   the gun), a free pool object of the group carries it from the muzzle with the shot's speed for one step (the replay

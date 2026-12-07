@@ -204,7 +204,10 @@ end
 local function remapEvents(idMap)
     local Events = MGE.Events
     if not Events or not next(idMap) then return end
-    for _, obj in ipairs(ModData.parsed.env_obj) do
+    local all = {}
+    for _, obj in ipairs(ModData.parsed.env_obj) do all[#all + 1] = obj end
+    for _, obj in ipairs(ModData.parsed.atmo or {}) do all[#all + 1] = obj end -- props shoot from mod objects
+    for _, obj in ipairs(all) do
         local text = Events.textOf(obj)
         if text then
             local items, changed = Events.items(text), false

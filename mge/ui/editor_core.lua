@@ -285,6 +285,8 @@ local ATMO_PLAY_GROUPS = {
     THRUST,
     { id = "video", label = "Video", contents = "Add screen, Video, Playback, Sound",
         build = function(holder, selected) Rows.object.video(holder, selected) end },
+    { id = "events", label = "Events", contents = "Props shot out of a mod object when something happens",
+        build = function(holder, selected) Rows.object.atmoEvents(holder, selected) end },
 }
 
 -- each page's input lists (closed groups have none); the Atmo list's Core has no physics / thrust fields

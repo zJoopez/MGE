@@ -112,7 +112,10 @@ env_obj 60
     #atmoplay events touch any #3 move 0 0 1; inside #50 box 0 0 0 1 1 1 pos 0 0 0; 5 shoot #3 z 4
 ]]))
         ModData.freeIds, ModData.jointIds = { nonStatic = {}, static = {} }, {}
+        local prop = { kind = "atmo", props = { flag = "0", events = "5 shoot #3 10" }, lines = {} }
+        ModData.parsed.atmo = { prop }
         ModData.reindex()
+        T.eq(prop.props.events, "5 shoot #50 10", "a prop's gun followed too")
         local byId = {}
         for _, obj in ipairs(ModData.parsed.env_obj) do byId[obj.id] = obj end
         T.ok(byId[3] and byId[3].props.flag == "0", "the dynamic one took id 3")

@@ -18,7 +18,7 @@ local TITLE_H = px(36)
 local ROW_H = Widgets.ROW_H
 local ROW_GAP = px(4)
 local LABEL_W = px(76)
-local LINES = 11 -- the most a layout takes, the footer included
+local LINES = 12 -- the most a layout takes, the footer included (a prop: Enters, Shoot and Ammo)
 local H = TITLE_H + LINES * (ROW_H + ROW_GAP) + PAD
 local INSTANT = { "pos", "move", "rot", "sides", "vel", "spin" }
 local SECOND = { "chase", "face", "orbit", "bob", "shoot" } -- the Do's second row
@@ -30,6 +30,7 @@ local WHOLE = { whole = true, step = 10, fineStep = 1 } -- frame fields
 ---@field kinds table<string, boolean>
 ---@field selected FileParserEnvObj[] as it opened (reloads and undo make new tables: sessionObjects)
 ---@field key string the selection it's for (selKeys: they survive reloads and undo)
+---@field atmo boolean props (the Atmo list): Shoot only
 
 ---@class EventEditor
 local Editor = {}
@@ -84,7 +85,8 @@ end
 local function sessionObjects(s)
     local keys, out = {}, {}
     for _, obj in ipairs(s.selected) do keys[tostring(obj.selKey)] = true end
-    for _, obj in ipairs(MGE.ModData.parsed and MGE.ModData.parsed.env_obj or {}) do
+    local parsed = MGE.ModData.parsed or {}
+    for _, obj in ipairs((s.atmo and parsed.atmo or parsed.env_obj) or {}) do
         if keys[tostring(obj.selKey)] then out[#out + 1] = obj end
     end
     return out
@@ -139,11 +141,12 @@ end
 local function newSession(index)
     local selected = MGE.ModData.getEditSelection()
     if not selected[1] then return nil end
-    MGE.ModData.keyObjects(MGE.ModData.parsed.env_obj) -- every object keyed: sessionObjects finds them by it
+    -- every object keyed: sessionObjects finds them by it
+    MGE.ModData.keyObjects(selected[1].kind == "atmo" and MGE.ModData.parsed.atmo or MGE.ModData.parsed.env_obj)
     local items = Events.items(Events.textOf(selected[1]))
     if not items[index] or items[index].raw then return nil end
     return { items = items, index = index, kinds = UI.sharedKinds(selected), selected = selected,
-        key = UI.selectionKey(selected) }
+        key = UI.selectionKey(selected), atmo = selected[1].kind == "atmo" }
 end
 
 ---Back after the world view, its edits in the copy (nothing if the selection changed meanwhile)
@@ -165,7 +168,7 @@ local function afterPick(index, field, id)
     local s = session
     if not s then return end
     local it = s.items[index]
-    local own = #s.selected == 1 and id == s.selected[1].id
+    local own = #s.selected == 1 and not s.atmo and id == s.selected[1].id
     if not id then
         -- cancelled
     elseif field == "area" and it.when == "touch" then
@@ -405,6 +408,7 @@ local function whenLines(s, it)
         whoLine(it, "who", "Player")
         cellLine("Object", {
             { button = "This one", lit = it.area == nil, popup = "The object with the event.",
+                off = s.atmo and "A prop has no number: pick an object." or nil,
                 onClick = change(function() it.area = nil end) },
             { button = it.area and "#" .. it.area or "Another", lit = it.area ~= nil,
                 popup = "Click, then click an object in the world.", onClick = function() pickObject("area") end },
@@ -456,7 +460,7 @@ local function doLines(s, it)
         local cells = {}
         for i, k in ipairs(list) do
             cells[i] = { button = KINDS[k].button, lit = it.kind == k, popup = KINDS[k].help,
-                off = not s.kinds[k] and UI.offReason(k) or nil,
+                off = not s.kinds[k] and UI.offReason(k, s.atmo) or nil,
                 onClick = change(function() UI.setKind(s.items, s.index, k, s.selected[1]) end) }
         end
         return cells
@@ -506,6 +510,12 @@ local function doLines(s, it)
         cellLine("From", cells)
         cellLine(label, { valueCell(get(1), set(1), 0, false, "speed", "Units a second."),
             spreadCell(get(1), set(1), 0, false, "+/-"), false })
+        if s.atmo then -- props: a shot takes one of this kind near the gun
+            local n = UI.ammo(s.selected[1], it.source)
+            local text = n == nil and "Can't count: the gun isn't a mod object." or n == 0
+                and "None within 4 of the gun: it won't shoot." or n .. " of this kind within 4 of the gun"
+            cellLine("Ammo", { { caption = text } }, nil, "Shots take the nearest free prop of\nthis kind there.")
+        end
     elseif kind == "orbit" then
         cellLine(label, { valueCell(get(1), set(1), nil, false, "x", "The point it circles."),
             valueCell(get(2), set(2), nil, false, "y", "The point it circles."),
@@ -583,7 +593,8 @@ build = function()
     content = box:addChild({ pos = { 0, 0 }, size = { W, H } })
     content:addChild({ pos = { PAD, 0 }, size = { W - PAD * 2, TITLE_H } }):addAdaptedText(true,
         string.format("Event %d of %d", s.index, #s.items) .. (#s.selected > 1 and
-            string.format(" (%d objects)", #s.selected) or ""), nil, nil, Widgets.FONT, nil, Widgets.TITLE_SCALE)
+            string.format(" (%d objects)", #s.selected) or (s.atmo and " (" .. tostring(s.selected[1].atmoName) .. ")")
+            or ""), nil, nil, Widgets.FONT, nil, Widgets.TITLE_SCALE)
     y = TITLE_H
     if it.raw then
         cellLine(nil, { { caption = "Can't read this event: remove it." } })

@@ -599,6 +599,9 @@ end
 -- one reused ghost per moved prop (a copy a frame was most of MGE's garbage)
 local movedGhosts = {}
 
+---@return AtmoPlayDynamics? this fight's props state (events shoot props through it)
+function Playable.dynamicsState() return dynamics end
+
 ---Whether props are moving (movedGhost can return other than g)
 ---@return boolean
 function Playable.moving() return dynamics ~= nil end

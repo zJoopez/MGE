@@ -114,6 +114,17 @@ local function sameEntries(a, b)
     return true
 end
 
+---The atmo's events lines in list order, as one string ("" without any)
+---@param atmo FileParserEnvObj[]?
+---@return string
+local function atmoEvents(atmo)
+    local out = {}
+    for _, obj in ipairs(atmo or {}) do
+        if obj.props.events then out[#out + 1] = tostring(obj.selKey) .. ":" .. obj.props.events end
+    end
+    return table.concat(out, "\n")
+end
+
 ---True when only live-applicable changes differ, so undo can skip the reload
 ---@param a FileParserResult
 ---@param b FileParserResult
@@ -138,7 +149,9 @@ local function sameObjects(a, b)
         if obj.id ~= other.id or obj.obj1 ~= other.obj1 or obj.obj2 ~= other.obj2 or
             not sameProps(obj.props, other.props) then return false end
     end
-    -- atmo doesn't count: it's not in the world, the restored copy is all there is
+    -- props' events: test fights take them at a reload (only props with events count: adds stay live)
+    if atmoEvents(a.atmo) ~= atmoEvents(b.atmo) then return false end
+    -- else atmo doesn't count: it's not in the world, the restored copy is all there is
     return true
 end
 History.sameObjects = sameObjects -- tests

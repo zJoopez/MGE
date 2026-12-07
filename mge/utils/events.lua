@@ -17,8 +17,9 @@ local function isEventsLine(raw)
 end
 
 ---@param obj FileParserEnvObj
----@return string? its events, nil without a line
+---@return string? its events, nil without a line (atmo objects: their `events` key, Atmo Play's props read it)
 function Events.textOf(obj)
+    if obj.kind == "atmo" then return obj.props.events end
     for _, entry in ipairs(obj.lines or {}) do
         local text = entry.raw and MGE.AtmoPlay.Format.eventsText(entry.raw)
         if text then return text end
@@ -40,6 +41,10 @@ end
 function Events.setText(obj, text)
     text = tostring(text or ""):match("^%s*(.-)%s*$")
     if text == (Events.textOf(obj) or "") then return false end
+    if obj.kind == "atmo" then -- props are copied per undo step: set in place
+        obj.props.events = text ~= "" and text or nil
+        return true
+    end
     local lines, done = {}, false
     for _, entry in ipairs(obj.lines or {}) do
         if isEventsLine(entry.raw) then
@@ -187,6 +192,11 @@ end
 ---@param obj FileParserEnvObj
 ---@return string[]
 function Events.kindsFor(obj)
+    if obj.kind == "atmo" then -- props shoot, when they can be made real (Collision on)
+        local Colliders = MGE.AtmoPlay.Colliders
+        local player, objects = Colliders.collision(obj.props)
+        return (Colliders.isDynamicFlag(obj.props.flag) and (player or objects)) and { "shoot" } or {}
+    end
     local info = { dynamic = not ModData.isStatic(obj, true), linked = ModData.jointIds and ModData.jointIds[obj.id] == true }
     local kinds = {}
     for _, kind in ipairs(Events.KIND_ORDER) do
@@ -264,8 +274,19 @@ function Events.onMatchBegin()
                 linked = ModData.jointIds and ModData.jointIds[obj.id] == true }
         end
     end
+    -- props that shoot: the test fight's props state (Playable started it already)
+    local dynamics = MGE.Playable.dynamicsState and MGE.Playable.dynamicsState()
+    if dynamics then
+        for _, object in ipairs(AP.atmoObjects(dynamics.props)) do objects[#objects + 1] = object end
+    end
     set = AP.new(objects, { fromFrame = MGE.AtmoPlay.Driver.FIRST_FRAME, rate = Events.rate() })
-    if set then AP.matchBegin(set, get_world_state()) end
+    if not set then return end
+    if dynamics then
+        local Dynamics = MGE.AtmoPlay.Dynamics
+        set.shootProp = function(prop, pos, rot, vel, frame) return Dynamics.shoot(dynamics, prop, pos, rot, vel, frame) end
+    end
+    AP.matchBegin(set, get_world_state())
+    AP.afterProps(set)
 end
 
 ---draw2d: once per new match frame in fights; replays set nothing
