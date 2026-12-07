@@ -9,6 +9,7 @@ local SHAPE = MGE.SHAPE
 ---@field sides number[]
 ---@field frame number[][] rotation, columns are the box's axes in world space
 ---@field rotTB MatrixTB? ready draw rotation (moved props), used instead of frame
+---@field shape string? "sphere" (x: radius) or "cylinder" (x: radius, y: length); else a box
 
 local Highlight = {
     color = { 0.0, 0.333, 1.0 },
@@ -48,6 +49,23 @@ local function setColor(c, alpha)
     set_color(c[1], c[2], c[3], alpha)
 end
 
+---A box, or a sphere / pill by its shape; sign -1 turns it inside out (the outline pass)
+---@param shape string?
+---@param p number[]
+---@param s number[]
+---@param rot MatrixTB
+---@param sign number
+---@param more number added to each size
+local function drawShape(shape, p, s, rot, sign, more)
+    if shape == "sphere" then
+        draw_sphere_m(p[1], p[2], p[3], sign * (s[1] + more), rot)
+    elseif shape == "cylinder" then
+        draw_capsule_m(p[1], p[2], p[3], sign * (s[2] + more), sign * (s[1] + more), rot)
+    else
+        draw_box_m(p[1], p[2], p[3], sign * (s[1] + more), sign * (s[2] + more), sign * (s[3] + more), rot)
+    end
+end
+
 ---A box that isn't an object: translucent fill plus an outline (negative-size pass) unless outline is
 ---false. fillAlpha 0 draws only the outline
 ---@param box HighlightBox
@@ -58,14 +76,14 @@ end
 function Highlight.drawBox(box, color, fillAlpha, outline, grow)
     local p, s, c = box.pos, box.sides, color
     grow = grow or 0
-    local rot = rotOf(box)
+    local rot, shape = rotOf(box), box.shape
     if fillAlpha > 0 then
         setColor(c, fillAlpha)
-        draw_box_m(p[1], p[2], p[3], s[1] + grow, s[2] + grow, s[3] + grow, rot)
+        drawShape(shape, p, s, rot, 1, grow)
     end
     if outline ~= false then
         setColor(c, 1.0)
-        draw_box_m(p[1], p[2], p[3], -(s[1] + 0.02), -(s[2] + 0.02), -(s[3] + 0.02), rot)
+        drawShape(shape, p, s, rot, -1, 0.02)
     end
 end
 
@@ -842,8 +860,9 @@ add_hook("draw3d", MGE.hookname, function()
         if Highlight.preview then boxes, anchors = Highlight.preview() end
         Highlight.lastPreview = boxes and #boxes or 0 -- tools/frame_timing.lua logs it
         if Highlight.placement then Highlight.placement() end -- map placement, on any list
-        -- the Align view hides the window but shows the editing scene
-        if not Main.window.displayed and not (MGE.Align and MGE.Align.active) then
+        -- the Align and Events views hide the window but show the editing scene
+        if not Main.window.displayed and not (MGE.Align and MGE.Align.active)
+            and not (MGE.EventView and MGE.EventView.active) then
             -- window hidden (F1): the atmo as in game. The placement view draws alone
             local placing = MGE.isPlacing()
             drawVideo(not placing)

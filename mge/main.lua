@@ -41,6 +41,7 @@
 ---@field AtmoLayer AtmoLayer objects over the game's limit, utils/atmo_layer.lua
 ---@field Atmo Atmo the atmo layer's file state, utils/atmo.lua
 ---@field Playable Playable playable atmo mods, utils/playable.lua
+---@field Events MGEEvents the mod objects' events, utils/events.lua
 ---@field AtmoPlay table MGE's own copy of Atmo Play's modules (../atmoplay/)
 ---@field Video MGEVideo video screens, utils/video.lua
 ---@field Players Players start positions (engageplayerpos), utils/players.lua
@@ -73,6 +74,11 @@
 ---@field Config table utils/config.lua
 ---@field settingsOverlay UIElement? ui/settings_overlay.lua
 ---@field mapOverlay UIElement? ui/map_overlay.lua
+---@field eventsOverlay UIElement? the Events editor (ui/event_editor.lua)
+---@field eventsListOverlay UIElement? the Events editor's lists (body parts)
+---@field EventsUI EventsUI ui/editor_events.lua
+---@field EventEditor EventEditor ui/event_editor.lua
+---@field EventView EventView ui/event_view.lua
 ---@field MapPlace table? ui/map_place.lua
 ---@field closeTopOverlay fun(): boolean
 ---@field overlayOpen fun(): boolean
@@ -90,6 +96,7 @@
 ---@field saveFolder string
 ---@field sourcePath string? file the data belongs to, under data/mod
 ---@field savedText string? that file's text, for unsaved-changes checks
+---@field savedRate integer? that file's events rate (its header), for the same
 ---@field FilePicker table ui/file_picker.lua
 ---@field Assets table ui/assets.lua
 MGE = MGE or { scriptPath = "mge/" }
@@ -119,6 +126,7 @@ end
 ---@return boolean
 function MGE.isPlacing()
     return (MGE.MapPlace ~= nil and MGE.MapPlace.active == true) or (MGE.Align ~= nil and MGE.Align.active == true)
+        or (MGE.EventView ~= nil and MGE.EventView.active == true)
 end
 
 -- map converter: pure Lua, needs mat3 / file_handler / mod_export
@@ -141,7 +149,7 @@ MGE.Config.load()
 -- Atmo Play's modules in MGE's own namespace, so a running Atmo Play keeps its own. First: MGE's mat3, file_handler,
 -- atmo_layer, highlight and world_select build on them
 MGE.AtmoPlay = { scriptPath = MGE.scriptPath .. "../atmoplay/" }
-for _, module in ipairs({ "mat3.lua", "format.lua", "colliders.lua", "pool.lua", "driver.lua", "flight.lua", "dynamics.lua", "drawer.lua", "video.lua" }) do
+for _, module in ipairs({ "mat3.lua", "format.lua", "colliders.lua", "pool.lua", "driver.lua", "events.lua", "flight.lua", "dynamics.lua", "drawer.lua", "video.lua" }) do
     ATMOPLAY_LOADING = MGE.AtmoPlay
     local ok, err = pcall(dofile, MGE.AtmoPlay.scriptPath .. module)
     ATMOPLAY_LOADING = nil
@@ -156,6 +164,7 @@ loadModule("utils/selection_history.lua")
 loadModule("utils/atmo_layer.lua") -- after history
 loadModule("utils/atmo.lua")
 loadModule("utils/playable.lua") -- after atmo_layer and history
+loadModule("utils/events.lua")
 loadModule("utils/video.lua") -- after atmo
 loadModule("utils/joints.lua")
 loadModule("utils/highlight.lua")
@@ -241,11 +250,18 @@ MGE_ATMO = MGE_ATMO
 ---The mod's atmo, from inside it (playable or drawn mod), and a playable mod's pool params
 local function loadSourceAtmo()
     local loaded = ModData.loadedPlayable
-    ModData.parsed.playable = loaded and {
-        rule = tonumber(loaded.header.rule) or MGE.Playable.DEFAULT_RULE,
-        radius = tonumber(loaded.header.radius) or MGE.Playable.DEFAULT_RADIUS,
-        dradius = tonumber(loaded.header.dradius), -- props' reach: none means Atmo Play's default
+    local header = ModData.loadedHeader or {} -- a drawn mod's has only the events' rate
+    local rate = tonumber(header.eventrate)
+    ModData.parsed.playable = (loaded or rate) and {
+        rule = tonumber(header.rule) or MGE.Playable.DEFAULT_RULE,
+        radius = tonumber(header.radius) or MGE.Playable.DEFAULT_RADIUS,
+        dradius = tonumber(header.dradius), -- props' reach: none means Atmo Play's default
+        eventrate = rate and math.max(1, math.floor(rate)) or nil,
     } or nil
+    if MGE.sourcePath then -- the file's rate is saved (setSource ran before the header was read)
+        MGE.savedRate = MGE.Events.rate()
+        if MGE_SOURCE then MGE_SOURCE.rate = MGE.savedRate end
+    end
     Atmo.load(MGE.modPath, loaded and loaded.atmo or ModData.loadedAtmo)
 end
 
@@ -390,15 +406,18 @@ end
 ---The data belongs to path now (loaded or just written) and counts as saved
 ---@param path string? under data/mod, nil: no file
 ---@param text string? the file's text, default the current data's
-function MGE.setSource(path, text)
+---@param rate integer? the file's events rate (in its header, not the text), default the current data's
+function MGE.setSource(path, text, rate)
     MGE.sourcePath = path
     MGE.savedText = path and (text or FileHandler.modText(ModData.parsed)) or nil
-    MGE_SOURCE = path and { path = path, text = MGE.savedText } or nil
+    MGE.savedRate = path and (rate or MGE.Events.rate()) or nil
+    MGE_SOURCE = path and { path = path, text = MGE.savedText, rate = MGE.savedRate } or nil
 end
 
 ---@return boolean the data or atmo differs from the source (always true without one)
 function MGE.hasUnsavedChanges()
     return MGE.savedText == nil or MGE.savedText ~= FileHandler.modText(ModData.parsed) or Atmo.hasChanges()
+        or MGE.savedRate ~= MGE.Events.rate()
 end
 
 ---The mod as Save writes it (no video: World > Export > +Video writes the copy with it)
@@ -573,7 +592,8 @@ function MGE.save()
 end
 
 -- MGE's overlay fields, topmost first (Esc closes in this order). New overlays only need adding here
-local OVERLAY_KEYS = { "confirmOverlay", "colorOverlay", "saveOverlay", "pickerOverlay", "settingsOverlay", "mapOverlay" }
+local OVERLAY_KEYS = { "confirmOverlay", "colorOverlay", "saveOverlay", "pickerOverlay", "settingsOverlay", "mapOverlay",
+    "eventsListOverlay", "eventsOverlay" }
 
 ---@return string? key its MGE field
 ---@return UIElement? overlay
@@ -677,6 +697,7 @@ add_hook("match_begin", MGE.hookname, function()
     MGE.focusAfterReload = nil
     MGE.AtmoLayer.reapplySeeThrough() -- the reload restored file colors
     MGE.Playable.onMatchBegin()
+    MGE.Events.onMatchBegin()
     if not kept then
         MGE.appliedKey = MGE.dataKey() -- what the game loaded
     elseif pending and get_world_state().replay_mode == 0 then
@@ -774,6 +795,11 @@ function MGE.closeTopOverlay()
         escFrame = frame
         return true
     end
+    if MGE.EventView and MGE.EventView.active then
+        MGE.EventView.back()
+        escFrame = frame
+        return true
+    end
     if MGE.isPlacing() then
         MGE.MapPlace.cancel()
         escFrame = frame
@@ -823,6 +849,8 @@ local function onKeyDown(key)
         local back = key == string.byte("z")
         if ctrl then
             if not overlayOpen() then MGE.SelectionHistory.step(back and -1 or 1) end
+        elseif MGE.EventEditor and MGE.EventEditor.isOpen() then
+            MGE.say("close the events editor first") -- closing writes its copy over what undo brings back
         elseif back then
             History.undo()
         else
@@ -923,7 +951,7 @@ if not isSaveOutput(MGE.modPath) then
     MGE.setSource(MGE.modPath)
     loadSourceAtmo()
 else
-    if MGE_SOURCE then MGE.setSource(MGE_SOURCE.path, MGE_SOURCE.text) end
+    if MGE_SOURCE then MGE.setSource(MGE_SOURCE.path, MGE_SOURCE.text, MGE_SOURCE.rate) end
     if MGE_ATMO then
         local ok, objects = pcall(MGE_ATMO.objects)
         local okState, state = pcall(MGE_ATMO.state)
@@ -943,6 +971,7 @@ MGE_ATMO = {
 }
 MGE.AtmoLayer.unloadGameAtmo() -- MGE draws the atmo itself
 MGE.Playable.onMatchBegin()
+MGE.Events.onMatchBegin()
 -- remember the player's shader, then show the mod's
 Atmo.rememberShader()
 Atmo.applyShader()

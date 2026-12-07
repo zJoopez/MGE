@@ -87,7 +87,10 @@ builds only (`atmoplay/debuglog.lua`, not zipped): `/atmoplay status|reload|time
 - Body state stored once per turn: plain dynamic objects drift in some fights without a script (0.46 from frame
   133). Per-frame lines would fix it (file 12x longer): not used.
 - Props need replaycache 0 (`Dynamics.CACHE_OFF`, while a props mod is loaded; player's value kept in the cfg):
-  a saved replay opened cached shows them frozen.
+  a saved replay opened cached shows them frozen. Rechecked (`tools/props_cache_probe.lua`, 2026-12-07): props
+  taken at frame 1 and held, saved and opened by `open_replay` cached: pool objects and drawn props within a frame
+  of the fight, 0 replay misses. But a real fight (dust2, props taken and released) saved and played from the
+  Replays menu cached (user, `tools/props_cache_menu_probe.lua`): some props froze, replay misses. Cache stays off.
 - No object color in replays: carried props painted while watching (`keepDressed`).
 - Recorded: `set_obj_pos`, `rot`, `linear_vel`, `force`, `sides`, `angular_vel` (statics and dynamics; events_probe
   2026-12-07: replay values and physics same per frame). Not recorded: `set_obj_mass` (user), `vis`, `color`,
@@ -97,13 +100,19 @@ builds only (`atmoplay/debuglog.lua`, not zipped): `/atmoplay status|reload|time
   (a velocity-only change: file place, no jump), plays on past matchframes (161, then loops from 0); no crash with
   one dynamic object. E back into the fight keeps them at 0,0,0 / sides 0 (planning and stepping on).
 - Saved replays get nothing extra: the game doesn't say which file is open; its last FRAME isn't the fight end.
+- Per-frame sets (perframe_probe 2026-12-07; 500 frames, turns of 10): pos / vel / rot set from `draw2d` every
+  frame replay exactly (diff 0.0000); `draw2d` saw all 500 frames (none skipped). Cost: each frame with a set gets
+  a `FRAME` line and an `EOBJ` line (~310 bytes) per object: the set ones and the untouched dynamic too (the
+  baseline's frame 0 lists only dynamics: untouched statics likely skipped, inferred). 3 set + 1 untouched dynamic,
+  500 frames: 3.7 KB -> 638 KB (1.3 KB a frame).
 - A match frame is ~0.006 s.
 
 ## 4. Code layout
 
 `atmoplay.lua` + `atmoplay/` (`format`, `colliders` + `mat3`, `pool`, `driver`, `dynamics` (props, ghosts),
-`flight`, `drawer`, `video` (docs/atmo-video-plan.md), `runtime`, `ui`); modules register on `ATMOPLAY_LOADING`
-(`ATMOPLAY`, `MGE.AtmoPlay`, tests). Tests `tests/test_atmoplay_*`, `test_playable.lua`. `tools/package.ps1`:
+`flight`, `drawer`, `video` (docs/atmo-video-plan.md), `events`, `runtime`, `ui`); modules register on `ATMOPLAY_LOADING`
+(`ATMOPLAY`, `MGE.AtmoPlay`, tests). Tests `tests/test_atmoplay_*`, `test_playable.lua`, `test_events.lua` (MGE's
+`utils/events.lua`). `tools/package.ps1`:
 mge.zip has the modules too; atmoplay.zip = entry, `$AtmoPlayModules`, README (`docs/atmoplay-readme.md`), LICENSE.
 
 ## 5. In MGE
@@ -224,7 +233,7 @@ leaving a pool of few free ids.
   the version: v2 mods play there with every static solid and props all on. Checked offline: ap-dust2, dust2, owo
   (170 props), play give the released build's colliders. Drawn headers keep `mode=draw` (what v1 code reads).
 
-## Plan: events (not built)
+## Plan: events (step 1 built: mod objects)
 
 **Goal:** mod makers change objects at given frames, with random ranges, so each game plays differently.
 Atmo Play only (without it: nothing happens; replays still play the recorded ones).
@@ -263,11 +272,99 @@ only). Events sorted by frame with a cursor: each fires once when `last < frame 
    a PRNG of our own (same rolls on every computer).
 3. **Props:** carried ones as 1; drawn flights get it in `Flight`; replays redo it from the same seed.
 
-**MGE:** Events row (Objects list, later Atmo list): frame, kind, values with ranges; test fights run them through
-the same module (from frame 1, so editing at frame 0 shows the file's layout; non-playable mods too).
+Sizes are floored at 0.0001 when set (a range through 0 could roll 0: zero sides crash physics).
 
-**Open:** triggers besides frames (player near, touched); "one of several" choices; joint-linked moves
-(probe).
+**MGE** (`utils/events.lua`, `ui/editor_events.lua`, `ui/event_editor.lua`, `ui/event_view.lua`): Objects list,
+Atmo Play tab (`objAtmoplay` groups), Events group: a list; an editor overlay and a world view edit (layout: "When +
+Do" below). One object selected: the picked place event's result is a ghost (file state through the events in fire
+order, physics not counted) the gizmo edits: Move for `pos` / `move`, Rotate `rot`, Scale `sides`, other tools none
+(`Gizmo.previewTarget`, chained after Generate's). Add: one object gets `pos` where its events leave it, several
+`move` 0. Nothing selected: a note, Select the ones with events. Several with the same events edit together;
+different: Clear all. Unreadable parts kept and shown. Test fights run them from frame 1 (editing at frame 0 shows
+the file's layout), any mod. Save writes a drawn-only header when only events need one (`Atmo.bundledText`).
+`Format.isOwnLine` excludes the events line (the builder kept dropping it).
+
+**Open:** "one of several" choices; joint-linked moves (probe).
+
+### When + Do (built)
+Events are unreleased: the format changes freely. Fixed actions only (user): no mod Lua, Atmo Play would run
+code from downloaded mods. An event = **When** + **Do**.
+- **When** (the checks of `events/template.lua`'s checkpoints):
+  - `at` F; `every` N from F, K times or until E (each repeat rolled).
+  - Player in area (`PLAYER_POS`): a player's (any / 1 / 2) joints inside an area, at least J (template:
+    `MIN_CHECKPOINT_JOINTS`). Area: a box given by numbers (world, not turned), as the template's checkpoints:
+    mod objects are solid, nothing gets inside them.
+  - Object in area (`ITEM_POS`: ball in goal), same boxes.
+  - Touch: a player's body within the object's shape plus a margin (`Colliders.distance`). The engine's own
+    `trig_mask` / `trig_id` / `trig_action` + `mod_trigger` (template's `*_TRIGGER`): touch-based and of little use
+    on their own (user); they act without Atmo Play too. Their most useful native effect is likely a win: a
+    possible later Do (open).
+  - Points / dismembers at least X (`PLAYER_POINTS`, `*_DISMEMBERS`).
+  - After event k (`dependsCheckpoints`): chains.
+  - Once, or each time (re-armed when it stops being true); a wait (+/-) before Do.
+  - Checked once per new frame in `draw2d` (between steps: replays record those exactly, section 3), fights only;
+    replays check nothing (the setters are recorded). Template checks in `pre_draw` once per frame too.
+- **Do:** instant: pos, move, rot, sides, vel, spin. Ongoing for D frames, stepped by frames passed (skipped draws):
+  Chase (nearest / 1 / 2, body part, speed; statics step pos, dynamics get vel), Face (turn toward a player),
+  Orbit (around a point or player: radius, speed, axis), Bob (back and forth: direction, distance, period).
+- **Probed:** ongoing actions replay exactly; each updating frame costs ~310 bytes per dynamic and per set
+  object in the replay (section 3).
+- **Update rate** (user): one per mod, "update every N frames" (default 1), shared by all ongoing actions so
+  their frames coalesce; MGE shows the estimated replay growth a fight.
+- **Built** (`atmoplay/events.lua`, grammar in its header comment): `<when> [each] [wait W] <do>`, e.g.
+  `at 10 every 20~30 x3 move 0 0 1`, `enter p1 box 1 0 0.5 2 2 1 3 each wait 5 chase near head 4 for 200`. Header
+  `eventrate=N` (1 not written). Frames roll at the fight's start, values each fire. One ongoing action an object
+  (a new one replaces it); steps on multiples of the rate, by the frames passed. Statics chase by place, dynamics by
+  velocity; orbit keeps radius and height; bob is a cosine swing; face turns about z (x axis at the target). Touch:
+  a body's center within its mean half side + 0.05 of the shape. Back from a replay / rewound: `at` schedules
+  replanned from their first frame (gaps roll again), an ongoing `at` action in its time goes on (bob from where it
+  is), conditions need to turn true again, triggered ones are lost. Errors stop the events, not the mod.
+- **MGE UI** (user: the panel lists, an overlay edits; fitting the editor into the 10 rows was a bad idea):
+  - Panel: header; actions (Add, < page >); 8 event lines (`P2 enters area each > Chase P1 Head 4`): click picks
+    (ghost + gizmo), pencil opens the editor, trash removes (later `after K` renumbered).
+  - Editor (`eventsOverlay`, 11 lines): When (7 buttons) and its rows (Frame / Repeat; Player + joints / reach;
+    Area at / Size; Object: This one, or a world pick that closes the editor for the click); Fires (Once / Each
+    time, wait +/-); Do (6 + 4 buttons, ones the objects can't take dimmed with the reason); values (x y z +/-;
+    Toward + Part (a list on top, `eventsListOverlay`) + speed; Around; Swing); For +/-; In the world, < Prev,
+    Next >, Close. Edits a copy written when it closes (Close / Esc: one undo step, typed fields included); Enter
+    rebuilds it next frame. Items are `AP.parse` specs, written back by `Events.formatSpec` (fields it doesn't
+    show, e.g. `until`, kept). When changes start its settings fresh (once / each, wait and the area stay among
+    triggers); a new area: 2 a side around where the object is then. Do changes start from the object's state then.
+  - World view (In the world; the Align view's pattern: window hidden, clicks off, `Gizmo.targetOverride`,
+    `Highlight.placement`): bar with Area (cyan; Move / Scale) | Result (orange; Place / Move / Turn / Size's
+    tool, one object), Done / Esc back to the editor.
+- **Rate in MGE:** nothing selected shows Update every N frames and the estimate (frames / rate x (objects with
+  ongoing actions + dynamics in the world) x 310 B). Kept in `parsed.playable.eventrate` (undo, restarts); Save
+  writes it in either header; a drawn mod's header is read too (`ModData.loadedHeader`).
+- **Tested in game** (`tools/events_demo_probe.lua`, results read from the fight's autosaved replay): every When
+  and Do fired at the expected frames: repeats, random rolls per fire, After chains with waits, Touch (each), Points,
+  Dismember (the mod's `dismemberthreshold` read), Object in on object shapes: sphere (first side = radius), pill
+  (sides = radius, length), turned box (since replaced by number boxes). Rate 2: ongoing actions write only on even frames. Static orbit kept radius and
+  height exactly, Bob stayed on its curve, Face pointed exactly at the head, static Chase moved 2.39 of 2.40 for its
+  speed. A dynamic Chase keeps driving into the player it reached. Events run on through the 100 frames the game
+  plays after the match (the saved replay stops at the match's end).
+- **Shoot, Face's side (user):** `face WHO [part] [SIDE] [tilt]` turns that side toward them: about z, or with
+  `tilt` straight at them (the smallest turn from its start, so it doesn't roll; z / -z need tilt). Turret demo: the
+  ball left the gun's side toward uke at the set speed (autosave read); tilt checked in game by the user;
+  `shoot #gun [side] SPEED` puts the object just off the gun's side (its extent + the shot's + 0.05) as the gun is
+  turned now, speed along it, spin 0: an instant change (two recorded setters). Dynamic, not joint-linked. A turret:
+  gun `0 face near head y`, ball `40 every 40 shoot #22 y 8` (events demo 22 / 23). Editor: Do's second row has
+  Shoot; From (the gun: a world pick, not itself) + side buttons; Speed +/-. Face: Tilt on the Toward row, side
+  buttons on the Part row (z / -z dimmed without Tilt).
+- **Review fixes (2026-12-07):** every due event fires in its frame (was capped at 64); `wait` / `each` after a
+  frame aren't read; `x0` = no limit; repairs after a replay put back the latest results, else the object's state
+  before the events' first change, else the file's place and size (a saved replay's fight). MGE: trashing an event
+  hands its When to the ones after it (waits added); Reindex / joint links renumber `#N` in events; undo reloads
+  when events lines or the rate differ; a rate change counts as unsaved; the editor writes before a world pick and
+  reads again after; it writes to its own objects (by selKey); undo waits while it shows. One test for an events
+  line (`Format.eventsText`): Atmo Play, the builder and MGE agree; blank = none.
+- **Cached replays** (`tools/events_cache_probe.lua`, 2026-12-07): event-moved objects (dynamic Bob, Orbit,
+  Place / Move, Speed; static Bob) show where the fight had them, uncached exactly, cached within one frame's motion
+  (the probe compared cached frame k+1 with the fight's k: cached frame k holds frame k). No replaycache 0 for
+  events (props keep `Dynamics.CACHE_OFF`).
+- **Enters on a mod object never fired:** mod objects are solid, joints can't get inside (measured); Object in
+  only worked between statics (they don't collide). So Enters / Object in take `box X Y Z SX SY SZ` (user: option
+  1); `#area` only stays for Touch. Demo redone with boxes (drawn by the probe); not yet run in game.
 
 ## Open
 

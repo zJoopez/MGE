@@ -11,6 +11,7 @@ local NS = ATMOPLAY_LOADING
 ---@field rule integer? Pool.RULES
 ---@field radius number? pool reach from a player's center
 ---@field dradius number? props' reach
+---@field eventrate integer? events' ongoing actions step every this many frames (events.lua), nil: 1
 
 ---@class AtmoPlayPoolObject
 ---@field id integer the env_obj id as written (the game's object id is id - 1)
@@ -35,10 +36,15 @@ local NS = ATMOPLAY_LOADING
 ---@field park integer? the parking platform's id
 ---@field real AtmoPlayRealObject[] the mod's objects in the pool, in file order
 ---@field own AtmoPlayOwnObject[] the mod's other objects (the game draws them), in file order
+---@field linked table<integer, boolean> 1-based ids of joint-linked objects
 
 ---@class AtmoPlayOwnObject
 ---@field id integer 1-based, as the file
 ---@field visible string? its visible line
+---@field flag string? its flag line
+---@field events string? its events line (EVENTS_LINE), the prefix taken off
+---@field pos string? its pos line
+---@field sides string? its sides line
 
 ---@class AtmoPlayFormat
 local Format = {
@@ -47,6 +53,7 @@ local Format = {
     DYNAMIC_MARKER = "#atmoplay dynamic",
     PARK_MARKER = "#atmoplay park",
     REAL_MARKER = "#atmoplay real",
+    EVENTS_LINE = "#atmoplay events", -- a mod object's events (events.lua): "#atmoplay events 120 move 0 0 5; ..."
     NOTE = "#atmoplay note: a playable atmo map: its atmo is solid with the Atmo Play script (without it only the mod's own objects are)",
     DRAW_NOTE = "#atmoplay note: this mod's atmo is in its #@ lines, drawn by the Atmo Play script (MGE exports it as an .atmo file)",
     ATMO_PREFIX = "#@ ",
@@ -350,14 +357,28 @@ function Format.extractVideos(raw)
     return Format.withoutVideos(read, size, videos), blocks
 end
 
----Lines Atmo Play writes: header, note, markers and atmo lines
+---An events line's text ("" when blank), nil for any other line. The one test Atmo Play, the builder and MGE use;
+---an object has events when the text isn't blank
+---@param trimmed string the line without its indent
+---@return string?
+function Format.eventsText(trimmed)
+    if trimmed == Format.EVENTS_LINE then return "" end
+    if trimmed:sub(1, #Format.EVENTS_LINE + 1) == Format.EVENTS_LINE .. " " then
+        return trimmed:sub(#Format.EVENTS_LINE + 2)
+    end
+    return nil
+end
+
+---Lines Atmo Play writes: header, note, markers and atmo lines (an events line is the mod maker's)
 ---@param line string
 ---@return boolean
 function Format.isOwnLine(line)
+    if line:match("^%s*#atmoplay events") then return false end
     return line:match("^%s*#atmoplay") ~= nil or line:match("^#@") ~= nil
 end
 
----@param params { rule: integer?, radius: number?, dradius: number? } no rule: the atmo is only drawn
+---@param params { rule: integer?, radius: number?, dradius: number?, eventrate: integer? } no rule: the atmo is only
+---drawn; eventrate: ongoing events step every N frames (1 when missing)
 ---@return string
 function Format.headerLine(params)
     local parts = { "#atmoplay v" .. Format.VERSION }
@@ -365,6 +386,7 @@ function Format.headerLine(params)
     parts[#parts + 1] = params.rule and "rule=" .. params.rule or "mode=draw"
     if params.radius then parts[#parts + 1] = "radius=" .. params.radius end
     if params.dradius then parts[#parts + 1] = "dradius=" .. params.dradius end
+    if params.eventrate and params.eventrate ~= 1 then parts[#parts + 1] = "eventrate=" .. params.eventrate end
     return table.concat(parts, " ")
 end
 
@@ -490,11 +512,12 @@ end
 ---@param lines string[]
 ---@return AtmoPlayModFile
 function Format.read(lines)
-    local result = { header = nil, atmo = {}, pool = {}, dynamic = {}, park = nil, real = {}, own = {} }
+    local result = { header = nil, atmo = {}, pool = {}, dynamic = {}, park = nil, real = {}, own = {}, linked = {} }
     local block = nil -- { id, props, marked = marker kind }
     local function closeBlock()
         if block and not block.marked then
-            result.own[#result.own + 1] = { id = block.id, visible = block.props.visible }
+            result.own[#result.own + 1] = { id = block.id, visible = block.props.visible, flag = block.props.flag,
+                events = block.events, pos = block.props.pos, sides = block.props.sides }
         elseif block and block.marked then
             local object = { id = block.id, shape = block.props.shape or "box", friction = block.props.friction,
                 hardness = block.props.hardness, pos = block.props.pos, sides = block.props.sides,
@@ -526,10 +549,17 @@ function Format.read(lines)
                 closeBlock()
                 local id = line:match("^%s*env_obj%s+(%d+)")
                 if id then block = { id = tonumber(id), props = {}, marked = false } end
+                local _, a, b = line:match("^%s*env_obj_joint%s+(%d+)%s+(%d+)%s+(%d+)")
+                if a then
+                    result.linked[tonumber(a)], result.linked[tonumber(b)] = true, true
+                end
             elseif block then
                 local trimmed = line:match("^%s*(.-)%s*$")
                 local marker = markerOf(trimmed)
-                if marker then
+                local events = Format.eventsText(trimmed)
+                if events then
+                    block.events = events
+                elseif marker then
                     block.marked = marker
                 else
                     local key, value = trimmed:match("^([%a_]+)%s+(.-)$")

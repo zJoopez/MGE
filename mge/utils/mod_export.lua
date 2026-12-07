@@ -29,6 +29,7 @@ local SHAPE = {
 ---@field parsed FileParserResult
 ---@field freeIds FreeIdHolder
 ---@field jointIds table<integer, boolean> object ids linked to a joint
+---@field loadedHeader AtmoPlayHeader? the opened mod's Atmo Play header (playable or drawn)
 local ModData = {}
 
 local MAX_ENV_OBJECTS = 256
@@ -198,6 +199,26 @@ local function changeId(obj, id)
     obj.id = id
 end
 
+---Events lines name other objects by id (`touch any #3`, `inside #5 ...`): moved ids follow, all at once (swaps)
+---@param idMap table<integer, integer> old id -> new id
+local function remapEvents(idMap)
+    local Events = MGE.Events
+    if not Events or not next(idMap) then return end
+    for _, obj in ipairs(ModData.parsed.env_obj) do
+        local text = Events.textOf(obj)
+        if text then
+            local items, changed = Events.items(text), false
+            for _, it in ipairs(items) do
+                for _, field in ipairs({ "area", "object", "source" }) do
+                    local id = it[field]
+                    if id and idMap[id] then it[field], changed = idMap[id], true end
+                end
+            end
+            if changed then Events.setText(obj, Events.format(items)) end
+        end
+    end
+end
+
 ---Frees low ids for joint-linked objects by moving static objects up (highest low ids first).
 ---All or nothing
 ---@param count integer low ids needed in total
@@ -215,11 +236,15 @@ local function freeLowIds(count)
     end
     if math.min(#candidates, #free.static) < missing then return false end
     table.sort(candidates, function(a, b) return a.id > b.id end)
+    local idMap = {}
     for i = 1, missing do
         local obj = candidates[i]
-        table.insert(free.nonStatic, obj.id)
+        local oldId = obj.id
+        table.insert(free.nonStatic, oldId)
         changeId(obj, table.remove(free.static, 1))
+        idMap[oldId] = obj.id
     end
+    remapEvents(idMap)
     table.sort(free.nonStatic)
     ModData.sortObjects()
     return true
@@ -318,6 +343,7 @@ function ModData.reindex()
         joint.obj2 = idMap[joint.obj2] or joint.obj2
     end
     ModData.jointIds = getJointIds(ModData.parsed.env_obj_joint)
+    remapEvents(idMap)
     ModData.sortObjects()
     return moved, left
 end
@@ -378,13 +404,14 @@ function ModData.reloadObjects()
     local atmo = ModData.parsed and ModData.parsed.atmo or {}
     local playable = ModData.parsed and ModData.parsed.playable
     init()
-    ModData.loadedPlayable, ModData.loadedAtmo = nil, nil
+    ModData.loadedPlayable, ModData.loadedAtmo, ModData.loadedHeader = nil, nil, nil
 
     if MGE.modPath then
         -- a playable or drawn mod: its pool / atmo lines aren't parsed as the mod
         local scan = MGE.Atmo and MGE.Atmo.scan(MGE.modPath) -- kept for the preview's Atmo.videos
         local lines = FileHandler.readModLines(MGE.modFolder .. MGE.modPath, scan) or {}
         local split = MGE.Playable and MGE.Playable.split(lines)
+        ModData.loadedHeader = split and split.header -- a drawn mod's too: its eventrate
         if split and split.header then
             if MGE.AtmoPlay.Format.isDrawOnly(split.header) then
                 ModData.loadedAtmo = split.atmo

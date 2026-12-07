@@ -220,3 +220,24 @@ T.test("highlight: Generate preview takes Max draws first, on screen and nearest
         assert(ok, err)
     end)
 end)
+
+T.test("highlight: a preview box with a shape draws that shape (event ghosts), fill then the outline", function()
+    local calls = {}
+    local saved3 = { draw_sphere_m = draw_sphere_m, draw_capsule_m = draw_capsule_m, set_color = set_color,
+        draw_box_m = draw_box_m }
+    draw_sphere_m = function(_, _, _, r) calls[#calls + 1] = "sphere " .. r end
+    draw_capsule_m = function(_, _, _, length, r) calls[#calls + 1] = "pill " .. length .. " " .. r end
+    draw_box_m = function(_, _, _, sx) calls[#calls + 1] = "box " .. sx end
+    set_color = function() end
+    local ok, err = pcall(function()
+        local frame = MGE.Mat3.IDENTITY
+        Highlight.drawBox({ shape = "sphere", pos = { 0, 0, 0 }, sides = { 0.5, 0.01, 0.01 }, frame = frame }, { 1, 1, 1 }, 0.2)
+        Highlight.drawBox({ shape = "cylinder", pos = { 0, 0, 0 }, sides = { 0.5, 2, 0.01 }, frame = frame }, { 1, 1, 1 }, 0.2)
+        Highlight.drawBox({ pos = { 0, 0, 0 }, sides = { 1, 1, 1 }, frame = frame }, { 1, 1, 1 }, 0.2)
+        T.eq(table.concat(calls, ","), "sphere 0.5,sphere -0.52,pill 2 0.5,pill -2.02 -0.52,box 1,box -1.02",
+            "radius / length from the sides; outline inside out")
+    end)
+    draw_sphere_m, draw_capsule_m, set_color, draw_box_m = saved3.draw_sphere_m, saved3.draw_capsule_m,
+        saved3.set_color, saved3.draw_box_m
+    assert(ok, err)
+end)

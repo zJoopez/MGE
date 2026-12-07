@@ -36,6 +36,7 @@ local MODULES = {
     dofile(MGE.scriptPath .. "ui/editor_advanced.lua"),
     dofile(MGE.scriptPath .. "ui/editor_thrust.lua"),
     dofile(MGE.scriptPath .. "ui/editor_generate.lua"),
+    dofile(MGE.scriptPath .. "ui/editor_events.lua"), -- after Generate: chains its preview and gizmo hooks
     dofile(MGE.scriptPath .. "ui/editor_player.lua"),
     dofile(MGE.scriptPath .. "ui/editor_parts.lua"),
     dofile(MGE.scriptPath .. "ui/editor_joints.lua"),

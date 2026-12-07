@@ -101,6 +101,19 @@ local function sameLines(a, b)
     return true
 end
 
+---Same object line entries: keys in the same order, same raw lines (events lines among them). Shared when unchanged
+---@param a table[]?
+---@param b table[]?
+---@return boolean
+local function sameEntries(a, b)
+    if a == b then return true end
+    if not a or not b or #a ~= #b then return false end
+    for i = 1, #a do
+        if a[i].key ~= b[i].key or a[i].raw ~= b[i].raw then return false end
+    end
+    return true
+end
+
 ---True when only live-applicable changes differ, so undo can skip the reload
 ---@param a FileParserResult
 ---@param b FileParserResult
@@ -114,7 +127,11 @@ local function sameObjects(a, b)
         if obj.id ~= other.id or not sameProps(obj.props, other.props, LIVE_KEYS) then return false end
         -- set_obj_flag can't switch static/dynamic, only a reload does
         if isStaticFlag(obj.props) ~= isStaticFlag(other.props) then return false end
+        -- events lines: test fights and the working copy (pool) take them at a reload
+        if not sameEntries(obj.lines, other.lines) then return false end
     end
+    -- the events' update rate, the same way
+    if (a.playable and a.playable.eventrate) ~= (b.playable and b.playable.eventrate) then return false end
     -- joints can't change live
     for i, obj in ipairs(a.env_obj_joint) do
         local other = b.env_obj_joint[i]

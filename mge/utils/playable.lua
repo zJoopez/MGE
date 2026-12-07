@@ -18,6 +18,7 @@ local Dynamics = MGE.AtmoPlay.Dynamics
 ---@field rule integer pool rule (Atmo Play's pool.lua)
 ---@field radius number pool reach from a player's center
 ---@field dradius number? props' reach (Atmo Play's dynamics.lua), its default without one
+---@field eventrate integer? events' ongoing actions step every this many frames (utils/events.lua), nil: 1
 
 ---@class Playable
 local Playable = {
@@ -57,6 +58,7 @@ end
 function Playable.poolable(obj)
     if not ModData.isStatic(obj, true) or ModData.jointIds[obj.id] then return false end
     if obj.props.use_model == "1" then return false end
+    if MGE.Events and MGE.Events.has(obj) then return false end -- its events move it, not the pool
     return not tostring(obj.props.shape or ""):match("^%s*custom")
 end
 

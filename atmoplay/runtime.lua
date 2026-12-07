@@ -9,6 +9,7 @@ local Format = NS.Format
 local Colliders = NS.Colliders
 local Pool = NS.Pool
 local Driver = NS.Driver
+local Events = NS.Events
 local Dynamics = NS.Dynamics
 local Drawer = NS.Drawer
 local Video = NS.Video
@@ -33,6 +34,7 @@ local Runtime = {
 ---@field dynamics table? nil without props
 ---@field screens table[]? the atmo's video screens (Drawer.split's)
 ---@field video AtmoPlayVideoSet?
+---@field events AtmoPlayEvents? the mod objects' events (events.lua); nil without any
 
 local state = {
     modName = nil, ---@type string? the mod gamerule last seen
@@ -308,10 +310,12 @@ local function loadPlayable(path, raw, videos)
     if not file.header then return nil end
     local name = path:match("([^/]+)%.tbm$") or path
     if Runtime.mgeRunning() then return nil end -- MGE plays it itself (two drivers would move the same objects)
+    -- the mod's objects changed when something happens
+    local events = Events.new(Events.objects(file), { rate = file.header.eventrate })
     if Format.isDrawOnly(file.header) then
         local drawn, screens = drawModAtmo(file.atmo, nil, file.own)
         return { path = path, name = name, file = file, drawn = drawn, drawOnly = true, screens = screens,
-            video = openVideo(screens, videos), videos = videos }
+            video = openVideo(screens, videos), videos = videos, events = events }
     end
     -- pool objects the world lacks (the file changed since /lm) are left out
     local missing = 0
@@ -359,7 +363,7 @@ local function loadPlayable(path, raw, videos)
     end
     return { path = path, name = name, file = file, colliders = colliders, stats = stats, pool = pool,
         driver = driver, missing = missing, drawn = drawn, dynamics = dynamics, screens = screens,
-        video = openVideo(screens, videos), videos = videos }
+        video = openVideo(screens, videos), videos = videos, events = events }
 end
 
 ---Cached replays misplace teleported dynamic objects: a mod with props has the replay cache off while it's loaded
@@ -517,6 +521,18 @@ local function runDynamics(fn, ws)
     end
 end
 
+---Runs an events.lua call; an error stops the events, not the rest
+local function runEvents(fn, ws)
+    local loaded = state.loaded
+    if not (loaded and loaded.events) then return end
+    local ok, err = pcall(fn, loaded.events, ws)
+    if not ok then
+        say("this mod's events stopped working")
+        print("[Atmo Play] events: " .. tostring(err)) -- the details off the chat
+        loaded.events = nil
+    end
+end
+
 local function onMatchBegin()
     if Runtime.mgeRunning() then
         state.modName = nil -- read again once MGE closes
@@ -534,6 +550,7 @@ local function onMatchBegin()
     end
     if state.loaded then
         local ws = get_world_state()
+        runEvents(Events.matchBegin, ws) -- frame 0 layouts first
         runDynamics(Dynamics.matchBegin, ws) -- props first: the static pool covers the carried ones
         local driver = state.loaded.driver
         if driver then
@@ -573,8 +590,9 @@ end
 ---draw2d, between physics steps: fights move the pools here
 local function onDraw2d()
     local loaded = state.loaded
-    if loaded and (loaded.driver or loaded.dynamics) and playing() then
+    if loaded and (loaded.driver or loaded.dynamics or loaded.events) and playing() then
         local ws = get_world_state()
+        runEvents(Events.draw, ws) -- before the pools: they follow moved objects
         drawProps(ws)
         if state.loaded.driver then Driver.draw(state.loaded.driver, ws) end
     end

@@ -1,0 +1,454 @@
+-- atmoplay/events.lua: events lines read, ranges rolled per fight, fired once per frame in fights, nothing in
+-- replays, repairs after a replay put changed objects at 0,0,0
+local T = ...
+local Events = ATMOPLAY.Events
+
+---A fake world: objects by 0-based id (box, unturned unless set), players' joints and bodies; every set call logged
+local function world(test)
+    local w = { objects = {}, log = {}, joints = {}, bodies = {}, injury = {}, lost = {} }
+    local names = { "get_obj_pos", "set_obj_pos", "get_obj_sides", "set_obj_sides", "set_obj_rot",
+        "set_obj_linear_vel", "set_obj_angular_vel", "get_obj_flag", "get_obj_shape", "get_obj_rot", "set_obj_rot_m",
+        "get_joint_pos", "get_body_info", "get_player_info", "get_joint_dismember" }
+    local saved = {}
+    for _, name in ipairs(names) do saved[name] = rawget(_G, name) end
+    local function obj(id)
+        w.objects[id] = w.objects[id] or { pos = { 0, 0, 0 }, sides = { 1, 1, 1 }, shape = 1 }
+        return w.objects[id]
+    end
+    get_obj_pos = function(id) local o = obj(id) return o.pos[1], o.pos[2], o.pos[3] end
+    get_obj_sides = function(id) local o = obj(id) return o.sides[1], o.sides[2], o.sides[3] end
+    get_obj_flag = function(id) return obj(id).flag or 8 end
+    get_obj_shape = function(id) return obj(id).shape end
+    get_obj_rot = function(id)
+        if obj(id).rotTB == false then return nil end -- the game gave nothing
+        return obj(id).rotTB or { 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1 }
+    end
+    get_joint_pos = function(p, j)
+        local at = (w.joints[p] or {})[j] or { 100, 100, 100 }
+        return at[1], at[2], at[3]
+    end
+    get_body_info = function(p, b)
+        local body = (w.bodies[p] or {})[b] or { pos = { 100, 100, 100 }, sides = { 0.2, 0.2, 0.2 } }
+        return { pos = { x = body.pos[1], y = body.pos[2], z = body.pos[3] },
+            sides = { x = body.sides[1], y = body.sides[2], z = body.sides[3] } }
+    end
+    get_player_info = function(p) return { injury = w.injury[p] or 0 } end
+    get_joint_dismember = function(p, j) return (w.lost[p] or {})[j] == true end
+    local function logged(name, field)
+        return function(id, x, y, z)
+            w.log[#w.log + 1] = string.format("%s %d %g %g %g", name, id, x, y, z)
+            if field then obj(id)[field] = { x, y, z } end
+        end
+    end
+    set_obj_pos, set_obj_sides = logged("pos", "pos"), logged("sides", "sides")
+    set_obj_rot, set_obj_linear_vel, set_obj_angular_vel = logged("rot"), logged("vel"), logged("spin")
+    set_obj_rot_m = function(id, tb)
+        w.log[#w.log + 1] = string.format("rotm %d %.3f %.3f", id, tb.r0, tb.r4) -- the x axis' x and y
+        obj(id).rotTB = tb
+    end
+    local savedRandom = Events.random
+    local ok, err = pcall(test, w, obj)
+    Events.random = savedRandom
+    for _, name in ipairs(names) do rawset(_G, name, saved[name]) end
+    if not ok then error(err, 0) end
+end
+
+local function ws(frame, replay) return { match_frame = frame, replay_mode = replay and 1 or 0 } end
+local function since(w, n) local out = {} for i = n + 1, #w.log do out[#out + 1] = w.log[i] end return out end
+
+T.test("events: lines read, ranges and errors", function()
+    local specs, errors = Events.parse("120 move 0 0 5; 200~300 spin -1~1 0 8 ;  ; 5 fly 1 2 3; x pos 1 2 3; 1 pos 1 2")
+    T.eq(#specs, 2, "two good events")
+    T.eq(specs[1].frame[1], 120, "a frame")
+    T.eq(specs[2].frame[2], 300, "a frame range")
+    T.eq(specs[2].values[1][1], -1, "a negative range")
+    T.eq(#errors, 3, "unknown kind, bad frame, two numbers")
+    T.eq(Events.parse("10~5 pos 3~1 0 0")[1].values[1][2], 3, "a range written high to low")
+    T.eq(#Events.parse(""), 0, "nothing")
+end)
+
+T.test("events: who takes what (statics no velocities, joint-linked only velocities)", function()
+    local static = { id = 1, text = "1 pos 0 0 1; 2 vel 1 0 0", dynamic = false }
+    local linked = { id = 2, text = "1 move 0 0 1; 2 spin 0 0 3", dynamic = true, linked = true }
+    local set = Events.new({ static, linked })
+    T.eq(#set.specs, 2, "static pos, linked spin")
+    T.eq(set.specs[1].spec.kind, "pos", "static pos kept")
+    T.eq(set.specs[2].spec.kind, "spin", "linked spin kept")
+    T.eq(#set.errors, 2, "static vel, linked move reported")
+    T.eq(Events.new({ { id = 1, text = "1 vel 1 0 0", dynamic = false } }), nil, "nothing usable: no set")
+end)
+
+T.test("events: frame 0 at match_begin, later ones once per frame in order; frames roll at the start, values each fire", function()
+    world(function(w, obj)
+        obj(0).pos = { 4, 6, 0.25 }
+        local rolls = { 0.5, 0, 1 }
+        local i = 0
+        Events.random = function() i = i + 1 return rolls[(i - 1) % #rolls + 1] end
+        local set = Events.new({ { id = 1, text = "5 move 0 0 1; 0 pos 4 6 1~3; 5 sides 2 2 2", dynamic = false },
+            { id = 2, text = "3~9 vel 0 0 5", dynamic = true } })
+        Events.matchBegin(set, ws(0))
+        T.eq(table.concat(w.log, "|"), "pos 0 4 6 1", "frame 0: z took the second roll (0); the first, 0.5, made 3~9 frame 6")
+        local n = #w.log
+        Events.draw(set, ws(0))
+        Events.draw(set, ws(4))
+        T.eq(#since(w, n), 0, "nothing before frame 5")
+        Events.draw(set, ws(5))
+        T.eq(table.concat(since(w, n), "|"), "pos 0 4 6 2|sides 0 2 2 2", "frame 5: move from where it is, sides")
+        n = #w.log
+        Events.draw(set, ws(7))
+        T.eq(table.concat(since(w, n), "|"), "vel 1 0 0 5", "frame 6 fired late at 7")
+        n = #w.log
+        Events.draw(set, ws(7))
+        Events.draw(set, ws(9))
+        T.eq(#since(w, n), 0, "each event once")
+    end)
+end)
+
+T.test("events: replays set nothing; back in the fight earlier events count as done, broken objects repaired", function()
+    world(function(w, obj)
+        Events.random = function() return 0 end
+        local set = Events.new({ { id = 1, text = "0 pos 4 6 1.5; 0 sides 1 1 2; 50 move 0 0 1", dynamic = false } })
+        Events.matchBegin(set, ws(0))
+        local n = #w.log
+        Events.draw(set, ws(10, true))
+        T.eq(#since(w, n), 0, "a replay: nothing")
+        obj(0).pos, obj(0).sides = { 0, 0, 0 }, { 0, 0, 0 } -- what R before the first Space leaves
+        Events.draw(set, ws(5))
+        T.eq(table.concat(since(w, n), "|"), "pos 0 4 6 1.5|rotm 0 1.000 0.000|sides 0 1 1 2",
+            "repaired from the latest results, the turn from before its first change")
+        n = #w.log
+        Events.draw(set, ws(50))
+        T.eq(table.concat(since(w, n), "|"), "pos 0 4 6 2.5", "later events still fire")
+        n = #w.log
+        Events.draw(set, ws(60, true))
+        Events.draw(set, ws(60))
+        T.eq(#since(w, n), 0, "back past everything, objects fine: nothing set")
+    end)
+end)
+
+T.test("events: repairs put back what the events didn't set: the start, else the file", function()
+    world(function(w, obj)
+        obj(0).pos, obj(0).sides = { 1, 2, 3 }, { 2, 2, 2 }
+        local set = Events.new({ { id = 1, text = "5 move 0 0 1", dynamic = false },
+            { id = 2, text = "50 pos 1 1 1", dynamic = false, pos = { 7, 8, 9 }, sides = { 3, 3, 3 } } })
+        Events.matchBegin(set, ws(0))
+        Events.draw(set, ws(5))
+        Events.draw(set, ws(10, true))
+        obj(0).pos, obj(0).sides = { 0, 0, 0 }, { 0, 0, 0 }
+        obj(1).pos, obj(1).sides = { 0, 0, 0 }, { 0, 0, 0 }
+        local n = #w.log
+        Events.draw(set, ws(10))
+        T.eq(table.concat(since(w, n), "|"), "pos 0 1 2 4|rotm 0 1.000 0.000|sides 0 2 2 2|pos 1 7 8 9|sides 1 3 3 3",
+            "moved: its place, its size from before; not changed yet: the file's")
+    end)
+end)
+
+T.test("events: an opened replay's fight (E) rolls fresh, fires only what's ahead", function()
+    world(function(w)
+        Events.random = function() return 0 end
+        local set = Events.new({ { id = 1, text = "0 pos 1 1 1; 20 pos 2 2 2", dynamic = false } })
+        Events.matchBegin(set, ws(0, true))
+        T.eq(#w.log, 0, "replay match_begin: nothing")
+        Events.draw(set, ws(10))
+        T.eq(#w.log, 0, "back at frame 10: frame 0 is in the replay")
+        Events.draw(set, ws(20))
+        T.eq(table.concat(w.log, "|"), "pos 0 2 2 2", "frame 20 fires")
+    end)
+end)
+
+T.test("events: fromFrame 1 (MGE) keeps frame 0 as the file, fires it at frame 1", function()
+    world(function(w)
+        local set = Events.new({ { id = 1, text = "0 pos 1 1 1", dynamic = false } }, { fromFrame = 1 })
+        Events.matchBegin(set, ws(0))
+        Events.draw(set, ws(0))
+        T.eq(#w.log, 0, "nothing at frame 0")
+        Events.draw(set, ws(1))
+        T.eq(table.concat(w.log, "|"), "pos 0 1 1 1", "at frame 1")
+    end)
+end)
+
+T.test("events: objects from a read mod (dynamic by the live flag, joint-linked)", function()
+    world(function(_, obj)
+        obj(1).flag = 0
+        local file = ATMOPLAY.Format.read({
+            "env_obj 1", "    shape box", "    #atmoplay events 5 pos 1 2 3",
+            "env_obj 2", "    shape box", "    flag 8", "    #atmoplay events 5 vel 0 0 1",
+            "env_obj 3", "    shape box",
+            "env_obj_joint 1 2 3",
+        })
+        local objects = Events.objects(file)
+        T.eq(#objects, 2, "two with events")
+        T.eq(objects[1].text, "5 pos 1 2 3", "the line without its prefix")
+        T.eq(objects[1].dynamic, false, "flag 8 by the game")
+        T.eq(objects[2].dynamic, true, "the live flag wins over the file's")
+        T.eq(objects[2].linked, true, "joint-linked")
+    end)
+end)
+
+T.test("events: a size range through 0 never sets 0 (it crashes physics)", function()
+    world(function(w)
+        Events.random = function() return 0 end -- the range's low end
+        local set = Events.new({ { id = 1, text = "0 sides -1~2 1 -3", dynamic = false } })
+        Events.matchBegin(set, ws(0))
+        T.eq(w.log[1], "sides 0 1 1 3", "-1 and -3 as sizes 1 and 3")
+        Events.random = function() return 1 / 3 end -- -1 + 3 / 3 = 0
+        set = Events.new({ { id = 1, text = "0 sides -1~2 1 1", dynamic = false } })
+        Events.matchBegin(set, ws(0))
+        T.eq(w.log[2], "sides 0 0.0001 1 1", "0: the smallest size")
+    end)
+end)
+
+---Draws frames from..to; returns "frame: set call" for every call made
+local function play(set, w, from, to)
+    local out = {}
+    for f = from, to do
+        local n = #w.log
+        Events.draw(set, ws(f))
+        for _, line in ipairs(since(w, n)) do out[#out + 1] = f .. ": " .. line end
+    end
+    return out
+end
+
+T.test("events: when + do read (triggers, repeats, modifiers, ongoing actions); what can't be read", function()
+    local specs, errors = Events.parse(table.concat({
+        "at 10 every 20~30 x3 move 0 0 1",
+        "5 every 10 until 100 vel 0 0 1",
+        "enter p1 box 0 0 1 2 2 1.5 3 each wait 5~10 chase near head 4 for 200",
+        "touch any face p2",
+        "inside #3 box 1 2 3 -4 4 4 orbit 0 0 2",
+        "points p2 500 bob 0 0 1 60 for 120",
+        "dismember any 2 pos 1 2 3",
+        "after 1 wait 30 sides 2 2 2",
+        "enter p5 pos 1 1 1",
+        "touch p1 chase p1 for 10",
+        "10 bob 0 0 1 0",
+        "after 0 pos 1 1 1",
+        "10 move 0 0 1 extra",
+        "enter p1 #2 move 0 0 1",
+        "inside #3 box 1 2 3 4 5 move 0 0 1",
+    }, "; "))
+    T.eq(#specs, 8, "eight read")
+    T.eq(table.concat(errors, "|"):gsub(" [^|]*", ""), "who?|numbers?|period?|after|extra|area?|area?",
+        "seven not, each says why (an object as an area, five numbers)")
+    local a, b, c, d, e, f, g, h = unpack(specs)
+    T.eq(a.when .. a.every[1] .. "-" .. a.every[2] .. " x" .. a.times, "at20-30 x3", "repeats")
+    T.eq(b.untilFrame, 100, "until")
+    T.eq(table.concat({ c.when, c.who, table.concat(c.box, ","), c.joints, tostring(c.each), c.wait[2], c.kind, c.target,
+        c.part, c.values[1][1], c.duration[1] }, " "), "enter p1 0,0,1,2,2,1.5 3 true 10 chase any 0 4 200",
+        "a player entering an area")
+    T.eq(table.concat({ d.when, d.who, tostring(d.area), d.kind, d.target, tostring(d.part), #d.values }, " "),
+        "touch any nil face p2 nil 0", "touching its own object; face takes no numbers")
+    T.eq(table.concat({ e.when, e.object, table.concat(e.box, ","), e.kind, #e.values }, " "), "inside 3 1,2,3,4,4,4 orbit 3",
+        "an object inside (sizes positive)")
+    T.eq(table.concat({ f.when, f.who, f.value, f.kind, f.values[4][1], f.duration[2] }, " "), "points p2 500 bob 60 120",
+        "points")
+    T.eq(g.when .. g.value, "dismember2", "dismembers")
+    T.eq(h.when .. h.after .. " " .. h.wait[1] .. " " .. h.index, "after1 30 8", "after; its place in the line")
+    T.eq(Events.parse("x pos 1 1 1; 5 pos 1 1 1")[1].index, 2, "unreadable parts count in the places")
+end)
+
+T.test("events: a frame takes no wait / each; x0 repeats with no limit; every due event fires in its frame", function()
+    local specs, errors = Events.parse("5 wait 20 move 0 0 1; 5 each move 0 0 1; 10 every 5 x0 move 0 0 1")
+    T.eq(table.concat(errors, "|"):gsub(" [^|]*", ""), "wait?|wait?", "wait / each after a frame: not read")
+    T.eq(#specs == 1 and tostring(specs[1].times), "nil", "x0: no limit")
+    world(function(w)
+        local objects = {}
+        for id = 1, 70 do objects[id] = { id = id, text = "0 pos 1 1 1", dynamic = false } end
+        Events.matchBegin(Events.new(objects), ws(0))
+        T.eq(#w.log, 70, "70 at frame 0, all of them")
+    end)
+end)
+
+T.test("events: chase on statics (by place) and dynamics, not joint-linked statics; face / orbit / bob not linked", function()
+    T.ok(Events.allowed({ dynamic = false }, "chase"), "static chase")
+    T.ok(not Events.allowed({ dynamic = false, linked = true }, "chase"), "joint-linked static: none")
+    T.ok(Events.allowed({ dynamic = true, linked = true }, "chase"), "joint-linked dynamic: by velocity")
+    T.ok(not Events.allowed({ dynamic = true, linked = true }, "bob"), "joint-linked: no places")
+end)
+
+T.test("events: repeats every N frames, x times or until a frame; each repeat rolls its gap", function()
+    world(function(w)
+        Events.random = function() return 0 end
+        local set = Events.new({ { id = 1, text = "10 every 20 x3 move 1 0 0", dynamic = false },
+            { id = 2, text = "5 every 10 until 30 move 0 1 0", dynamic = false },
+            { id = 3, text = "0 every 10~20 x2 move 0 0 1", dynamic = false } })
+        Events.matchBegin(set, ws(0))
+        local out = play(set, w, 1, 80)
+        T.eq(table.concat(w.log, "|"):match("^[^|]*"), "pos 2 0 0 1", "frame 0")
+        T.eq(table.concat(out, "|"), "5: pos 1 0 1 0|10: pos 0 1 0 0|10: pos 2 0 0 2|15: pos 1 0 2 0|25: pos 1 0 3 0|" ..
+            "30: pos 0 2 0 0|50: pos 0 3 0 0", "x3: 10 30 50; until 30: 5 15 25; 10~20 rolled 10: 0 10")
+    end)
+end)
+
+T.test("events: a player entering an area (joints inside), once or each time, after a wait", function()
+    world(function(w, obj)
+        local set = Events.new({ { id = 2, text = "enter p1 box 0 0 1 2 2 2 2 move 0 0 1; " ..
+            "enter any box 0 0 1 2 2 2 each wait 3 move 1 0 0",
+            dynamic = false } })
+        Events.matchBegin(set, ws(0))
+        local out = play(set, w, 1, 1)
+        T.eq(#out, 0, "nobody inside")
+        w.joints[0] = { [0] = { 0, 0, 1 }, [1] = { 0.5, 0, 1.5 } }
+        out = play(set, w, 2, 3)
+        T.eq(table.concat(out, "|"), "2: pos 1 0 0 1", "two joints inside: the first at once, the second waits")
+        w.joints[0] = {}
+        out = play(set, w, 4, 5)
+        T.eq(table.concat(out, "|"), "5: pos 1 1 0 1", "the wait over")
+        w.joints[0] = { [3] = { 0, 0, 0.5 } }
+        out = play(set, w, 6, 9)
+        T.eq(table.concat(out, "|"), "9: pos 1 2 0 1", "in again: each fires again, once doesn't")
+    end)
+end)
+
+T.test("events: touch (a body within the shape plus a margin), an object inside, points, dismembers", function()
+    world(function(w, obj)
+        obj(0).pos = { 0, 0, 0 } -- a box 1 1 1
+        obj(1).pos = { 5, 0, 0 }
+        local set = Events.new({ { id = 1, text = "touch p1 pos 9 9 9", dynamic = false },
+            { id = 2, text = "inside #2 box 9 9 9 1 1 1 sides 2 2 2", dynamic = false },
+            { id = 3, text = "points p1 100 pos 1 1 1; dismember p2 2 pos 2 2 2", dynamic = false } })
+        Events.matchBegin(set, ws(0))
+        w.bodies[0] = { [3] = { pos = { 0.66, 0, 0 }, sides = { 0.2, 0.2, 0.2 } } } -- 0.16 off: no
+        T.eq(#play(set, w, 1, 1), 0, "near, not touching")
+        w.bodies[0] = { [3] = { pos = { 0.64, 0, 0 }, sides = { 0.2, 0.2, 0.2 } } } -- 0.14 off: radius 0.1 + 0.05
+        obj(0).rotTB = false
+        T.eq(table.concat(play(set, w, 2, 2), "|"), "2: pos 0 9 9 9", "touching (no rotation read: not turned)")
+        obj(0).rotTB = nil
+        obj(1).pos = { 9, 9, 8.4 }
+        T.eq(#play(set, w, 3, 3), 0, "just under the area")
+        obj(1).pos = { 9, 9, 9.3 }
+        T.eq(table.concat(play(set, w, 4, 4), "|"), "4: sides 1 2 2 2", "inside the area")
+        w.injury[1] = 100 -- p2 lost 100: p1's points
+        w.lost[1] = { [4] = true }
+        T.eq(table.concat(play(set, w, 5, 5), "|"), "5: pos 2 1 1 1", "points")
+        w.lost[1][7] = true
+        T.eq(table.concat(play(set, w, 6, 6), "|"), "6: pos 2 2 2 2", "two dismembered")
+    end)
+end)
+
+T.test("events: after another event (chains, waits, same frame)", function()
+    world(function(w)
+        local set = Events.new({ { id = 1, text = "10 move 1 0 0; after 1 wait 5 move 0 1 0; after 2 move 0 0 1",
+            dynamic = false } })
+        Events.matchBegin(set, ws(0))
+        T.eq(table.concat(play(set, w, 1, 20), "|"), "10: pos 0 1 0 0|15: pos 0 1 1 0|15: pos 0 1 1 1",
+            "the second 5 frames later, the third with it")
+    end)
+end)
+
+T.test("events: ongoing actions: chase (statics step, dynamics get speed), the rate, the end", function()
+    world(function(w, obj)
+        w.bodies[0] = { [2] = { pos = { 10, 0, 0 }, sides = { 0.2, 0.2, 0.2 } } } -- p1's chest
+        local set = Events.new({ { id = 1, text = "0 chase p1 5 for 3", dynamic = false },
+            { id = 2, text = "0 chase near 2", dynamic = true } })
+        obj(1).pos = { 10, 4, 0 }
+        Events.matchBegin(set, ws(0))
+        T.eq(#w.log, 0, "started at frame 0, first step at 1")
+        T.eq(table.concat(play(set, w, 1, 4), "|"), "1: pos 0 0.03 0 0|1: vel 1 0 -2 0|2: pos 0 0.06 0 0|" ..
+            "2: vel 1 0 -2 0|3: pos 0 0.09 0 0|3: vel 1 0 -2 0|4: vel 1 0 -2 0", "5 a second, 0.006 s frames; ends at 3")
+        w.log = {}
+        obj(0).pos = { 0, 0, 0 }
+        set = Events.new({ { id = 1, text = "0 chase p1 5", dynamic = false } }, { rate = 2 })
+        Events.matchBegin(set, ws(0))
+        T.eq(table.concat(play(set, w, 1, 4), "|"), "2: pos 0 0.06 0 0|4: pos 0 0.12 0 0", "rate 2: every other frame")
+    end)
+end)
+
+T.test("events: face (turned about z, x axis at the target), orbit (radius and height kept), bob (a smooth swing)", function()
+    world(function(w, obj)
+        w.bodies[0] = { [2] = { pos = { 0, 5, 0 }, sides = { 0.2, 0.2, 0.2 } } }
+        obj(1).pos = { 2, 0, 1 }
+        local set = Events.new({ { id = 1, text = "0 face p1", dynamic = false },
+            { id = 2, text = "0 orbit 0 0 1.2", dynamic = false }, { id = 3, text = "0 bob 0 0 2 100", dynamic = false } })
+        Events.matchBegin(set, ws(0))
+        local out = play(set, w, 1, 1)
+        T.eq(out[1], "1: rotm 0 0.000 1.000", "x axis toward +y")
+        local p = obj(1).pos
+        T.near(math.sqrt(p[1] ^ 2 + p[2] ^ 2), 2, 1e-9, "orbit radius kept")
+        T.near(math.atan2(p[2], p[1]), 1.2 * 0.006 / 2, 1e-9, "1.2 a second along the circle")
+        T.eq(p[3], 1, "height kept")
+        play(set, w, 2, 50)
+        T.near(obj(2).pos[3], 2, 1e-9, "half a period: the full offset")
+        play(set, w, 51, 100)
+        T.near(obj(2).pos[3], 0, 1e-9, "a period: back")
+        set = Events.new({ { id = 3, text = "0 chase p1 1; 2 bob 0 0 1 10", dynamic = false } })
+        Events.matchBegin(set, ws(0))
+        play(set, w, 1, 2)
+        T.eq(#set.runs .. set.runs[1].kind, "1bob", "a new action replaces the object's running one")
+    end)
+end)
+
+T.test("events: face turns a chosen side; shoot puts it just off its gun's side and sends it along", function()
+    local specs, errors = Events.parse("0 face p1 head -y; 5 shoot #2 z 10~12; 5 face p1 z; 5 shoot 3; 5 shoot #2 3")
+    T.eq(#specs, 3, "face with a side, shoot with and without one")
+    T.eq(table.concat({ specs[1].side, specs[2].source, specs[2].side, specs[2].values[1][2], tostring(specs[3].side) },
+        " "), "-y 2 z 12 nil", "read")
+    T.eq(table.concat(errors, "|"):gsub(" [^|]*", ""), "side?|from?", "face up / down: tilt only; shoot needs a gun")
+    T.ok(Events.allowed({ dynamic = true }, "shoot") and not Events.allowed({ dynamic = false }, "shoot")
+        and not Events.allowed({ dynamic = true, linked = true }, "shoot"), "shots: dynamics, not joint-linked")
+    world(function(w, obj)
+        w.bodies[0] = { [2] = { pos = { 5, 0, 1 }, sides = { 0.2, 0.2, 0.2 } } }
+        obj(1).pos = { 0, 0, 1 }
+        obj(2).sides = { 0.2, 0.2, 0.2 }
+        local set = Events.new({ { id = 2, text = "0 face p1 y", dynamic = false },
+            { id = 3, text = "5 shoot #2 y 10; 9 shoot #2 -z 3", dynamic = true } })
+        Events.matchBegin(set, ws(0))
+        play(set, w, 1, 5)
+        T.nearList(obj(2).pos, { 0.65, 0, 1 }, 1e-9, "off the y side (turned to +x): 0.5 + 0.1 + 0.05")
+        local vel = nil
+        for _, line in ipairs(w.log) do
+            if line:match("^vel 2 ") then vel = line end
+        end
+        local vx, vy, vz = vel:match("^vel 2 (%S+) (%S+) (%S+)")
+        T.nearList({ tonumber(vx), tonumber(vy), tonumber(vz) }, { 10, 0, 0 }, 1e-9, "sent along it")
+        play(set, w, 6, 9)
+        T.nearList(obj(2).pos, { 0, 0, 0.35 }, 1e-9, "-z: out of the bottom")
+    end)
+    world(function(w, obj)
+        w.bodies[0] = { [2] = { pos = { 5, 0, 6 }, sides = { 0.2, 0.2, 0.2 } } } -- up at 45 degrees
+        obj(1).pos = { 0, 0, 1 }
+        obj(2).sides = { 0.2, 0.2, 0.2 }
+        obj(3).pos = { 0, 5, 1 }
+        local set = Events.new({ { id = 2, text = "0 face p1 tilt", dynamic = false },
+            { id = 3, text = "5 shoot #2 10", dynamic = true },
+            { id = 4, text = "0 face p1 -z tilt", dynamic = false } })
+        Events.matchBegin(set, ws(0))
+        play(set, w, 1, 5)
+        local h = math.sqrt(0.5)
+        T.nearList(obj(2).pos, { 0.65 * h, 0, 1 + 0.65 * h }, 1e-9, "tilted: shot up along its x side")
+        local f = ATMOPLAY.Mat3.fromTB(obj(3).rotTB)
+        local d = { 5, -5, 5 }
+        local n = math.sqrt(75)
+        T.nearList({ -f[1][3], -f[2][3], -f[3][3] }, { d[1] / n, d[2] / n, d[3] / n }, 1e-9, "-z straight at them")
+    end)
+end)
+
+T.test("events: back from a replay an ongoing action in its time goes on, a condition needs to turn true again", function()
+    world(function(w, obj)
+        local set = Events.new({ { id = 1, text = "0 bob 0 0 2 100 for 400", dynamic = false } })
+        Events.matchBegin(set, ws(0))
+        play(set, w, 1, 10)
+        Events.draw(set, ws(30, true))
+        obj(0).pos = { 0, 0, (1 - math.cos(2 * math.pi * 40 / 100)) } -- where the replay left it at frame 40
+        Events.draw(set, ws(40))
+        play(set, w, 41, 41)
+        T.near(obj(0).pos[3], 1 - math.cos(2 * math.pi * 41 / 100), 1e-9, "the swing goes on from where it is")
+
+        set = Events.new({ { id = 2, text = "enter p1 box 0 0 1 2 2 2 each move 0 0 1", dynamic = false } })
+        Events.matchBegin(set, ws(0))
+        w.joints[0] = { [0] = { 0, 0, 1 } }
+        Events.draw(set, ws(10, true))
+        Events.draw(set, ws(10))
+        T.eq(#play(set, w, 11, 11), 0, "inside on the return: not a new entry")
+        w.joints[0] = {}
+        play(set, w, 12, 12)
+        w.joints[0] = { [0] = { 0, 0, 1 } }
+        T.eq(table.concat(play(set, w, 13, 13), "|"), "13: pos 1 0 0 1", "left and came in: fires")
+    end)
+end)
+
+T.test("events: the mod's update rate rides in the header (1 left out)", function()
+    local Format = ATMOPLAY.Format
+    T.eq(Format.parseHeader(Format.headerLine({ eventrate = 3 })).eventrate, 3, "written and read")
+    T.ok(not Format.headerLine({ eventrate = 1 }):find("eventrate"), "1: the default, not written")
+end)

@@ -266,6 +266,13 @@ local GROUPS = {
     THRUST,
 }
 
+-- the Objects list's Atmo Play page: what only Atmo Play reads
+---@type RowGroup[]
+local OBJECT_ATMO_PLAY_GROUPS = {
+    { id = "events", label = "Events", contents = "Changes when something happens, random ranges",
+        build = function(holder, selected) Rows.object.events(holder, selected) end },
+}
+
 -- the Atmo list's Atmo Play page: what only Atmo Play reads
 ---@type RowGroup[]
 local ATMO_PLAY_GROUPS = {
@@ -313,9 +320,13 @@ end
 ---@param selected FileParserEnvObj[]
 local function buildAtmoPlayPage(holder, selected)
     Rows.begin()
-    if not atmoShown() then return end
-    for _, name in ipairs(ATMO_PLAY_INPUTS) do inwuts[name] = {} end
     local Main = MGE.Main
+    if not atmoShown() then
+        Rows.groups(holder, OBJECT_ATMO_PLAY_GROUPS, Main.openGroups.objAtmoplay,
+            function(id) Main.toggleGroup("objAtmoplay", id) end, selected)
+        return
+    end
+    for _, name in ipairs(ATMO_PLAY_INPUTS) do inwuts[name] = {} end
     Rows.groups(holder, ATMO_PLAY_GROUPS, Main.openGroups.atmoplay,
         function(id) Main.toggleGroup("atmoplay", id) end, selected)
 end

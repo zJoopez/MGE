@@ -33,7 +33,7 @@ local function fakeGame()
         "get_body_info", "BODYPARTS", "get_obj_pos", "set_obj_pos", "set_obj_sides", "set_obj_rot_m",
         "set_obj_flag", "set_obj_bounce", "set_obj_color", "set_obj_vis", "get_option", "set_option",
         "Atmospheres", "add_hook", "remove_hooks", "find_mod", "echo", "ATMOPLAY_LOADATMO", "ATMOPLAY_UNLOAD",
-        "get_obj_flag", "get_obj_bounce" }
+        "get_obj_flag", "get_obj_bounce", "get_obj_rot" }
     for _, name in ipairs(names) do saved[name] = rawget(_G, name) end
     function game.restore()
         for _, name in ipairs(names) do rawset(_G, name, saved[name]) end
@@ -64,6 +64,7 @@ local function fakeGame()
     get_obj_pos = function(id) if game.objects[id] then return 0, 0, 0 end end
     get_obj_flag = function() return 8 end
     get_obj_bounce = function() return 0.2 end
+    get_obj_rot = function() return { 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0 } end -- events read it before a first change
     local function logger(name)
         return function(id, ...)
             local args = { ... }
@@ -200,6 +201,22 @@ run("a drawn mod (no solid atmo): its atmo drawn, nothing moved", function(game)
     T.eq(#game.play(10, true), 0, "nor a replay")
     ATMOPLAY.DebugLog.command("atmoplay")
     T.ok(game.said[#game.said]:find("drawn mod", 1, true) ~= nil, "the status says so")
+end)
+
+run("events: a drawn mod's object moved at frame 0 and later in fights, nothing in replays", function(game)
+    local Format = ATMOPLAY.Format
+    local lines = { "env_obj 1", "    shape box", "    flag 8", "    " .. Format.EVENTS_LINE .. " 0 pos 1 2 3; 5 move 0 0 1",
+        "", Format.headerLine({}) }
+    for _, line in ipairs(ATMO) do lines[#lines + 1] = Format.ATMO_PREFIX .. line end
+    game.files["../data/mod/events.tbm"] = table.concat(lines, "\n")
+    game.objects[0] = true
+    local Runtime = startRuntime()
+    game.lm("events.tbm")
+    T.ok(Runtime.state.loaded.events ~= nil, "its events read")
+    T.eq(game.log[#game.log], "pos 0 1.000 2.000 3.000", "frame 0 set in match_begin")
+    T.eq(table.concat(game.play(10, false, 1), "|"), "pos 0 0.000 0.000 1.000", "frame 5 once (fake pos: 0,0,0)")
+    game.lm("events.tbm")
+    T.eq(#game.play(10, true, 1), 0, "a replay sets nothing")
 end)
 
 run("start: options untouched, normal mod left alone, playable mod drawn", function(game)

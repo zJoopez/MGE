@@ -271,9 +271,12 @@ end
 ---@param modText string FileHandler.modText of the mod
 ---@return string
 function Atmo.bundledText(modText)
-    if Atmo.contentCount() == 0 then return modText end
+    -- events need the header too: Atmo Play skips mods without one
+    if Atmo.contentCount() == 0 and not (MGE.Events and MGE.Events.any()) then return modText end
     local Format = MGE.AtmoPlay.Format
-    local out = { MGE.FileHandler.withNote(modText, Format.DRAW_NOTE), "", Format.headerLine({}) }
+    local params = MGE.ModData.parsed and MGE.ModData.parsed.playable
+    local out = { MGE.FileHandler.withNote(modText, Format.DRAW_NOTE), "",
+        Format.headerLine({ eventrate = params and params.eventrate }) }
     Atmo.appendHidden(out, Atmo.currentText())
     return table.concat(out, "\n")
 end

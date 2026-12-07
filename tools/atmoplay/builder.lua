@@ -2,7 +2,7 @@
 -- work, no game needed: a developer tool (tools/atmoplay/build_playable.lua). MGE makes playable mods in the
 -- editor with its own code (mge/utils/playable.lua) and the same Pool.plan.
 --   1. The base mod's lines stay as they are. Its static objects of a group the atmo has (not joint-linked, not
---      models) join the pool too (REAL_MARKER): real without Atmo Play, hidden and drawn as copies with it.
+--      models, no events) join the pool too (REAL_MARKER): real without Atmo Play, hidden and drawn as copies with it.
 --   2. Every free static id (above MAX_NONSTATIC, the range static objects need) gets a pool object: a
 --      hidden static object with the pool marker, parked far below the map. No more pool objects than
 --      collidable atmo objects.
@@ -80,6 +80,8 @@ local function readBase(lines)
                     break
                 else
                     item.body[#item.body + 1] = bodyLine
+                    local events = Format.eventsText(trimmed)
+                    if events and events:match("%S") then item.events = true end -- as MGE's Events.has
                     local key, value = trimmed:match("^([%a_]+)%s+(.-)$")
                     if key then item.props[key] = value end
                 end
@@ -191,7 +193,9 @@ function Builder.build(baseLines, atmoLines, options)
         if item.kind == "env_obj" then
             used[item.id] = true
             item.real = false
-            if isStatic(item.props) and not linked[item.id] and not isModel(item.props) and item.props.pos then
+            -- an object with events stays itself (its events move it, not the pool)
+            if isStatic(item.props) and not linked[item.id] and not isModel(item.props) and item.props.pos
+                and not item.events then
                 local shape = Colliders.shapeOf(item.props.shape) or "box"
                 item.real = atmoGroups[Colliders.groupKey(shape, item.props)] == true
             end
