@@ -519,6 +519,28 @@ run("own objects: the game draws them (never hidden), the drawer leaves them the
     T.eq(table.concat(Runtime.state.drawer.gameObjects, " "), "0", "the visible one counted, 0-based")
 end)
 
+run("a prop's events: shots are given the props' own state (the one Dynamics.shoot carries)", function(game)
+    game.files["../data/mod/shoot.tbm"] = table.concat({
+        "env_obj 1", "    #atmoplay dynamic", "    shape box", "    pos -48 0 50000.76", "    sides 0.4 0.4 0.4",
+        "    flag 0", "", "env_obj 60", "    shape box", "    pos 3 0 1", "    flag 8", "",
+        "#atmoplay v2 rule=1 radius=4 dradius=2",
+        "#@ env_obj crate", "#@    collide 1 1", "#@    shape box", "#@    pos 3 0 1", "#@    sides 0.4 0.4 0.4",
+        "#@    flag 0", "#@    events 40 shoot #60 10",
+    }, "\n")
+    game.objects[0], game.objects[59] = true, true
+    local Runtime = startRuntime()
+    game.lm("shoot.tbm")
+    local loaded = Runtime.state.loaded
+    local events, d = loaded and loaded.events, loaded and loaded.dynamics
+    T.ok(events ~= nil and d ~= nil and events.shootProp ~= nil, "events with a way to shoot")
+    local atmoObject = nil
+    for _, object in ipairs(events and events.objects or {}) do
+        if object.atmo then atmoObject = object end
+    end
+    T.ok(atmoObject ~= nil and atmoObject.atmo == d.props[1], "the prop is the props' own (grouped, carried)")
+    T.ok(atmoObject ~= nil and atmoObject.atmo.grouped == true, "pooled: it can be shot")
+end)
+
 run("replays are watched in pre_draw (before anything is drawn), fights in draw2d", function(game)
     -- a playable mod with one prop and one dynamic pool object, written as MGE writes them
     game.files["../data/mod/props.tbm"] = table.concat({

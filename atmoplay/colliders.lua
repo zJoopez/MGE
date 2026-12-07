@@ -288,6 +288,7 @@ function Colliders.build(source, options)
                 noReal = dynamic and not player and not objects or nil,
                 color = dynamic and p.color and numbers(p.color) or nil,
                 startMode = (dynamic and start ~= nil) and (start and 1 or 0) or nil,
+                events = dynamic and p.events or nil, -- a prop's events line (events.lua: Shoot)
             }
         end
     end

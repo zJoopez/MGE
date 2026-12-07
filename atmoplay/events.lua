@@ -51,6 +51,8 @@ local Mat3, Colliders = NS.Mat3, NS.Colliders
 ---@field text string its events line
 ---@field dynamic boolean
 ---@field linked boolean joint-linked: velocities only (moving one part fights the joint)
+---@field atmo AtmoPlayProp? an atmo prop's events (no id): Shoot only, its bullets are its kind (Dynamics.shoot)
+---@field name string? an atmo prop's name
 ---@field pos number[]? the file's place (repairs, when nothing else is known)
 ---@field sides number[]? the file's size
 
@@ -331,6 +333,19 @@ function Events.objects(file)
     return out
 end
 
+---The props with an events line, as event objects
+---@param props AtmoPlayProp[]
+---@return AtmoPlayEventObject[]
+function Events.atmoObjects(props)
+    local out = {}
+    for _, prop in ipairs(props or {}) do
+        if prop.events and prop.events:match("%S") then
+            out[#out + 1] = { atmo = prop, name = prop.name, text = prop.events, dynamic = true, linked = false }
+        end
+    end
+    return out
+end
+
 ---@param objects AtmoPlayEventObject[] objects with an events line
 ---@param options { fromFrame: integer?, rate: integer? }?
 ---@return AtmoPlayEvents? nil when no object has a usable event
@@ -341,16 +356,25 @@ function Events.new(objects, options)
         rate = math.max(1, math.floor(tonumber(options.rate) or 1)) }
     for _, object in ipairs(objects or {}) do
         local specs, errors = Events.parse(object.text)
-        for _, e in ipairs(errors) do set.errors[#set.errors + 1] = "object " .. object.id .. ": " .. e end
+        local label = object.atmo and "atmo " .. tostring(object.name) or "object " .. tostring(object.id)
+        for _, e in ipairs(errors) do set.errors[#set.errors + 1] = label .. ": " .. e end
         local byIndex, mine = {}, {}
         for _, spec in ipairs(specs) do
-            if Events.allowed(object, spec.kind) then
+            local why = nil
+            if object.atmo and spec.kind ~= "shoot" then
+                why = spec.kind .. ": atmo props shoot only (for now)"
+            elseif object.atmo and spec.when == "touch" and not spec.area then
+                why = "touch: which object? (a prop has no id)"
+            elseif not Events.allowed(object, spec.kind) then
+                why = spec.kind .. " not for this object"
+            end
+            if not why then
                 local entry = { object = object, spec = spec, order = #set.specs + 1, followers = {}, fires = 0,
                     pending = {}, prev = false }
                 set.specs[#set.specs + 1] = entry
                 byIndex[spec.index], mine[#mine + 1] = entry, entry
             else
-                set.errors[#set.errors + 1] = "object " .. object.id .. ": " .. spec.kind .. " not for this object"
+                set.errors[#set.errors + 1] = label .. ": " .. why
             end
         end
         for _, entry in ipairs(mine) do
@@ -700,25 +724,49 @@ end
 ---@param set AtmoPlayEvents
 ---@param entry AtmoPlayEventEntry
 ---@param speed number
-local function shoot(set, entry, speed)
-    local s, id = entry.spec, entry.object.id - 1
-    local gun = s.source - 1
+---Where a shot comes out of its gun: own = the shot's reach from its center
+---@return number[]? pos, number[] direction, number[][] the gun's axes
+local function muzzle(spec, own)
+    local gun = spec.source - 1
     local x, y, z = get_obj_pos(gun)
-    if not x or gun == id then return end
-    local side = SIDES[s.side or "x"]
+    if not x then return nil, {}, {} end
+    local side = SIDES[spec.side or "x"]
     local f = frameOf(gun)
     local d = { side[2] * f[1][side[1]], side[2] * f[2][side[1]], side[2] * f[3][side[1]] }
     local gunShape, gunSides = shapeOf(gun)
+    local gap = extent(gunShape, gunSides, side[1]) + own + SHOT_GAP
+    return { x + d[1] * gap, y + d[2] * gap, z + d[3] * gap }, d, f
+end
+
+local function shoot(set, entry, speed)
+    local s, id = entry.spec, entry.object.id - 1
+    if s.source - 1 == id then return end
     local shape, sides = shapeOf(id)
     local own = shape == "sphere" and sides[1] or shape == "cylinder" and math.max(sides[1], sides[2] / 2)
         or math.max(sides[1], sides[2], sides[3]) / 2
-    local gap = extent(gunShape, gunSides, side[1]) + own + SHOT_GAP
+    local p, d = muzzle(s, own)
+    if not p then return end
     local result = resultOf(set, id)
-    local px, py, pz = x + d[1] * gap, y + d[2] * gap, z + d[3] * gap
-    set_obj_pos(id, px, py, pz)
-    result.pos = { px, py, pz }
+    set_obj_pos(id, p[1], p[2], p[3])
+    result.pos = p
     set_obj_linear_vel(id, d[1] * speed, d[2] * speed, d[3] * speed)
     set_obj_angular_vel(id, 0, 0, 0)
+end
+
+---An atmo prop's Shoot: a prop of its kind out of the gun (Dynamics.shoot, through set.shootProp). Fired while the
+---props start their match (frame 0), it waits for them (Events.afterProps)
+local function shootProp(set, entry, speed, frame)
+    if not set.shootProp then return end
+    if set.holdShots then
+        set.heldShots[#set.heldShots + 1] = { entry = entry, speed = speed, frame = frame }
+        return
+    end
+    local prop = entry.object.atmo
+    local p, d, f = muzzle(entry.spec, prop.radius)
+    if not p then return end
+    local ok, why = set.shootProp(prop, p, Mat3.toTB(f), { d[1] * speed, d[2] * speed, d[3] * speed }, frame)
+    if not ok then set.shotMisses = (set.shotMisses or 0) + 1 end
+    set.lastShotMiss = not ok and why or nil
 end
 
 ---@param set AtmoPlayEvents
@@ -731,7 +779,7 @@ local function fire(set, entry, frame)
     if Events.ONGOING[s.kind] then
         startRun(set, entry, values, frame)
     elseif s.kind == "shoot" then
-        shoot(set, entry, values[1])
+        if entry.object.atmo then shootProp(set, entry, values[1], frame) else shoot(set, entry, values[1]) end
     else
         apply(set, entry.object.id - 1, s.kind, values[1], values[2], values[3])
     end
@@ -816,30 +864,39 @@ local function nonZero(v, eps)
     return v
 end
 
+---@param object AtmoPlayEventObject
+local function repairObject(set, object)
+    local id = object.id - 1
+    local x, y, z = get_obj_pos(id)
+    local ok, sx, sy, sz = pcall(get_obj_sides, id)
+    if (x and not nonZero({ x, y, z }, 1e-6)) or (ok and sx and not nonZero({ sx, sy, sz }, 1e-9)) then
+        local result = set.results[id] or {}
+        local start = result.start or {}
+        local pos = result.pos or nonZero(start.pos, 1e-6) or object.pos
+        local sides = result.sides or nonZero(start.sides, 1e-9) or object.sides
+        if pos then set_obj_pos(id, pos[1], pos[2], pos[3]) end
+        if result.rot and not result.rotTB then
+            set_obj_rot(id, math.rad(result.rot[1]), math.rad(result.rot[2]), math.rad(result.rot[3]))
+        elseif result.rotTB or start.rotTB then
+            set_obj_rot_m(id, result.rotTB or start.rotTB)
+        end
+        if sides then set_obj_sides(id, sides[1], sides[2], sides[3]) end
+    end
+end
+
 ---Back in a fight from a replay: past the recorded frames the game puts script-changed objects at 0,0,0 with
 ---sides 0 (measured). Those get their latest results set again, else where they were before the events' first
 ---change, else the file's place and size (a saved replay's fight: nothing changed yet). Dynamics: place only,
 ---their speed is lost
 function Events.repair(set)
     for _, object in ipairs(set.objects or {}) do
-        local id = object.id - 1
-        local x, y, z = get_obj_pos(id)
-        local ok, sx, sy, sz = pcall(get_obj_sides, id)
-        if (x and not nonZero({ x, y, z }, 1e-6)) or (ok and sx and not nonZero({ sx, sy, sz }, 1e-9)) then
-            local result = set.results[id] or {}
-            local start = result.start or {}
-            local pos = result.pos or nonZero(start.pos, 1e-6) or object.pos
-            local sides = result.sides or nonZero(start.sides, 1e-9) or object.sides
-            if pos then set_obj_pos(id, pos[1], pos[2], pos[3]) end
-            if result.rot and not result.rotTB then
-                set_obj_rot(id, math.rad(result.rot[1]), math.rad(result.rot[2]), math.rad(result.rot[3]))
-            elseif result.rotTB or start.rotTB then
-                set_obj_rot_m(id, result.rotTB or start.rotTB)
-            end
-            if sides then set_obj_sides(id, sides[1], sides[2], sides[3]) end
+        if object.id then -- atmo props have none: their pool objects are Dynamics'
+            repairObject(set, object)
         end
     end
 end
+
+
 
 ---Back in the fight at `frame` (from a replay, or rewound): what's in the world counts as done. `at` events' fires
 ---up to it are skipped, replanned from their first frame (repeat gaps roll again); an ongoing one still in its time
@@ -888,7 +945,16 @@ function Events.matchBegin(set, ws)
     set.wasReplay = ws.replay_mode > 0
     if set.wasReplay then return end
     start(set)
+    set.holdShots, set.heldShots = true, {} -- the props start after: atmo shots wait (Events.afterProps)
     if set.fromFrame <= 0 then step(set, 0, ws) else set.last = 0 end
+end
+
+---match_begin, after the props started: frame 0's atmo shots
+function Events.afterProps(set)
+    set.holdShots = false
+    local held = set.heldShots or {}
+    set.heldShots = {}
+    for _, h in ipairs(held) do shootProp(set, h.entry, h.speed, h.frame) end
 end
 
 ---draw2d: once per new match frame in fights; back from a replay or rewound, see resume

@@ -310,8 +310,9 @@ local function loadPlayable(path, raw, videos)
     if not file.header then return nil end
     local name = path:match("([^/]+)%.tbm$") or path
     if Runtime.mgeRunning() then return nil end -- MGE plays it itself (two drivers would move the same objects)
-    -- the mod's objects changed when something happens
-    local events = Events.new(Events.objects(file), { rate = file.header.eventrate })
+    -- the mod's objects changed when something happens (props' events join below, once the props are read)
+    local eventObjects = Events.objects(file)
+    local events = Events.new(eventObjects, { rate = file.header.eventrate })
     if Format.isDrawOnly(file.header) then
         local drawn, screens = drawModAtmo(file.atmo, nil, file.own)
         return { path = path, name = name, file = file, drawn = drawn, drawOnly = true, screens = screens,
@@ -356,6 +357,18 @@ local function loadPlayable(path, raw, videos)
             statics = colliders, level = Runtime.settings.flight, pauseFar = Runtime.settings.pauseFar })
         driver.moreCenters = function() return Dynamics.centers(dynamics) end
         driver.centersAt = function(frame) return Dynamics.playerCentersAt(dynamics, frame) end
+    end
+    if dynamics then -- props that shoot: their kind flies out of a gun (Dynamics.shoot)
+        local atmoObjects = Events.atmoObjects(dynamics.props) -- its own copies: they carry the state
+        if atmoObjects[1] then
+            for _, object in ipairs(atmoObjects) do eventObjects[#eventObjects + 1] = object end
+            events = Events.new(eventObjects, { rate = file.header.eventrate })
+            if events then
+                events.shootProp = function(prop, pos, rot, vel, frame)
+                    return Dynamics.shoot(dynamics, prop, pos, rot, vel, frame)
+                end
+            end
+        end
     end
     local drawn, screens = drawModAtmo(atmo, dynamics, file.own)
     if missing > 0 then
@@ -552,6 +565,7 @@ local function onMatchBegin()
         local ws = get_world_state()
         runEvents(Events.matchBegin, ws) -- frame 0 layouts first
         runDynamics(Dynamics.matchBegin, ws) -- props first: the static pool covers the carried ones
+        runEvents(Events.afterProps, ws) -- frame 0's atmo shots, now the props started
         local driver = state.loaded.driver
         if driver then
             Driver.matchBegin(driver, ws)

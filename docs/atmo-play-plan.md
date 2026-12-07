@@ -351,6 +351,14 @@ code from downloaded mods. An event = **When** + **Do**.
   gun `0 face near head y`, ball `40 every 40 shoot #22 y 8` (events demo 22 / 23). Editor: Do's second row has
   Shoot; From (the gun: a world pick, not itself) + side buttons; Speed +/-. Face: Tilt on the Toward row, side
   buttons on the Part row (z / -z dimmed without Tilt).
+- **Atmo props shoot (runtime built, UI next):** a prop's `events` line (atmo key, read by `Colliders.build`) takes
+  Shoot only for now (`touch` needs `#object`: a prop has no id). A shot: `Dynamics.shoot` takes its kind's free prop
+  nearest the muzzle (the replay's own take rule, `nearestFree`, within MATCH_FAR 4: keep a magazine of bullets at
+  the gun), a free pool object of the group carries it from the muzzle with the shot's speed for one step (the replay
+  records the launch, random speed included), then lets go (`e.shot`) and it flies drawn; near players it's taken
+  as usual. No free pool object or no bullet near: no shot (`shotMisses`, `lastShotMiss`). Frame-0 shots wait for the
+  props' match start (`Events.afterProps`). Replays: a shot's take counts as a far match (off its bullet's spot).
+  Probe `tools/atmo_shoot_probe.lua` (turret + 6 bullets, fight vs uncached replay).
 - **Review fixes (2026-12-07):** every due event fires in its frame (was capped at 64); `wait` / `each` after a
   frame aren't read; `x0` = no limit; repairs after a replay put back the latest results, else the object's state
   before the events' first change, else the file's place and size (a saved replay's fight). MGE: trashing an event

@@ -1098,6 +1098,45 @@ local function swapFight()
     return s, rec, parked, f
 end
 
+T.test("shoot: its kind's free prop nearest the gun flies out, real for one step; a replay sees the same", function()
+    local dt, tb = ATMOPLAY.Flight.DT, ATMOPLAY.Flight.IDENTITY
+    local function run(replay, rec)
+        local s = setup(1)
+        world.players[1] = { 100, 100, 1 } -- nothing wanted near the players
+        Dynamics.matchBegin(s, { replay_mode = replay and 1 or 0, match_frame = 0 })
+        for f = 1, 8 do
+            local o = world.objects[0]
+            if replay then
+                o.pos, o.lin = rec[f].pos, rec[f].lin
+            else
+                o.pos = { o.pos[1] + o.lin[1] * dt, o.pos[2] + o.lin[2] * dt, o.pos[3] + o.lin[3] * dt }
+                rec[f] = { pos = { o.pos[1], o.pos[2], o.pos[3] }, lin = { o.lin[1], o.lin[2], o.lin[3] } }
+                if f == 5 then
+                    T.ok(Dynamics.shoot(s, s.props[1], { 30, 31, 1 }, tb, { 0, 10, 0 }, f), "shot")
+                    T.eq(carried(s), "far", "crateA's kind: the free one nearest the gun (far), carried")
+                    T.nearList(world.objects[0].lin, { 0, 10, 0 }, 1e-9, "its object launched")
+                end
+            end
+            Dynamics.draw(s, { replay_mode = replay and 1 or 0, match_frame = f })
+            if not replay and f == 5 then T.eq(carried(s), "far", "still real through its first step") end
+        end
+        return s
+    end
+    local rec = {}
+    local fight = run(false, rec)
+    local far = fight.props[3]
+    T.ok(far.flight ~= nil and not far.entry, "let go: flying drawn")
+    T.near(far.flight.vel[2], 10, 1e-9, "at the shot's speed")
+    local _, why = Dynamics.shoot(fight, fight.props[1], { -50, 0, 1 }, tb, { 0, 0, 0 }, 9)
+    T.eq(why, "no prop of its kind within 4 of the gun", "nothing near the gun: no shot")
+    local replay = run(true, rec)
+    local seen = replay.props[3]
+    T.ok(seen.flight ~= nil and not seen.entry, "the replay: the same prop flying")
+    T.near(seen.flight.vel[2], 10, 1e-9, "at the same speed")
+    T.nearList(seen.pos, far.pos, 1e-6, "where the fight has it")
+    T.eq(replay.replayMisses.none, 0, "matched (a shot counts as a far match: it appears off its bullet's spot)")
+end)
+
 T.test("replay, every frame drawn: the swap is seen as in the fight", function()
     local fight, rec, parked, last = swapFight()
     T.eq(carried(fight), "crateB", "the fight: crateB carried")

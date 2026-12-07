@@ -372,6 +372,7 @@ local function clear(s)
     for _, e in ipairs(s.entries) do
         e.prop, e.seen, e.speed, e.spin, e.vel, e.angVel, e.pushedTo = nil, nil, 0, 0, nil, nil, nil
         e.unmatched = nil -- a replay's first miss counts again (replayMisses)
+        e.shot = nil
     end
     s.epoch = (s.epoch or 0) + 1 -- a new timeline: predictions start again
     s.prediction, s.predictionKey = nil, nil
@@ -846,7 +847,7 @@ local function release(s, e, tag, poseFrame)
     if fliesOn(prop, e.vel, e.angVel) then startFlight(s, prop, e.vel, poseFrame, e.angVel) end
     event(s, tag, "release", e, prop)
     park(e)
-    e.prop, prop.entry = nil, nil
+    e.prop, prop.entry, e.shot = nil, nil, nil
     gridPlace(s, prop)
 end
 
@@ -873,7 +874,7 @@ local function reseat(s)
                 park(e)
             end
         end
-        e.speed, e.spin, e.vel, e.pushedTo = 0, 0, nil, nil
+        e.speed, e.spin, e.vel, e.pushedTo, e.shot = 0, 0, nil, nil, nil
     end
 end
 
@@ -1006,7 +1007,8 @@ function Dynamics.step(s, frame, tag)
             if e.prop then
                 local fell = s.fallen and e.prop.pos[3] < s.fallen
                 local atRest = e.prop.thrust or (e.speed < Dynamics.REST_SPEED and e.spin < Dynamics.REST_SPIN)
-                if fell or (not isWanted[e.prop] and atRest and not touched(e.prop, parts)) then
+                local shotDone = e.shot ~= nil and frame >= e.shot -- launched (recorded): flies on drawn
+                if fell or (not isWanted[e.prop] and (atRest or shotDone) and not touched(e.prop, parts)) then
                     release(s, e, tag, frame)
                 else
                     kept[#kept + 1] = e
@@ -1072,6 +1074,8 @@ end
 
 ---------------------------------------------------------------------------------------------------- replays
 
+local nearestFree
+
 ---Whether a carrying object was put somewhere since last seen (not moved there by its velocity)
 local function jumped(e, pos, frame)
     local seen = e.seen
@@ -1101,6 +1105,60 @@ local function seenRelease(s, e, frame)
     event(s, frame, "release", e, prop)
     e.prop, prop.entry, e.seen = nil, nil, nil
     gridPlace(s, prop)
+end
+
+---The free prop of a group nearest to pos (flying ones `ahead` seconds on), its gap (center distance minus its
+---radius). Replays match takes by it; shots pick their bullet by it, so both pick the same one
+---@param reach number search this far
+---@return AtmoPlayProp?, number?
+nearestFree = function(s, group, pos, ahead, reach)
+    local best, bestD
+    local candidates = {}
+    gather(s, pos, reach + s.maxRadius + Dynamics.MAX_LEAD, candidates, {})
+    for _, prop in ipairs(candidates) do
+        if not prop.entry and prop.grouped and prop.group == group then
+            local p, fl = prop.pos, prop.flight
+            local px, py, pz = p[1], p[2], p[3]
+            if fl then px, py, pz = px + fl.vel[1] * ahead, py + fl.vel[2] * ahead, pz + fl.vel[3] * ahead end
+            local dx, dy, dz = px - pos[1], py - pos[2], pz - pos[3]
+            local d = math.sqrt(dx * dx + dy * dy + dz * dz) - prop.radius
+            if not bestD or d < bestD or (d == bestD and prop.index < best.index) then
+                best, bestD = prop, d
+            end
+        end
+    end
+    return best, bestD
+end
+
+---Shoots a prop of `prop`'s group (the free one nearest to pos, within MATCH_FAR: what a replay takes there) out
+---at pos: a free pool object of the group carries it from pos with vel for one step (the replay records the launch),
+---then lets go and it flies on drawn, unless something wants it. Fights only, between steps (draw2d)
+---@param prop AtmoPlayProp says the group
+---@param pos number[]
+---@param rot table MatrixTB
+---@param vel number[]
+---@param frame integer this fight frame
+---@return boolean shot, string? why not
+function Dynamics.shoot(s, prop, pos, rot, vel, frame)
+    prop = s.byIndex[prop.index] or prop -- the state's own copy (Dynamics.new copies the atmo's props)
+    if not prop.grouped then return false, "not a pooled prop" end
+    local entry = nil
+    for _, e in ipairs(s.groups[prop.group] or {}) do
+        if not e.prop then
+            entry = e
+            break
+        end
+    end
+    if not entry then return false, "no free pool object" end
+    local tag = frame + 1 -- shows from the next frame (Dynamics.step's tags)
+    local bullet, gap = nearestFree(s, prop.group, pos, (tag - s.simFrame) * Flight.DT, Dynamics.MATCH_FAR)
+    if not bullet or gap > Dynamics.MATCH_FAR then return false, "no prop of its kind within 4 of the gun" end
+    take(s, entry, bullet, tag)
+    placeAt(entry, pos, rot, vel, nil)
+    updatePose(bullet, pos[1], pos[2], pos[3], rot)
+    entry.vel, entry.speed, entry.angVel, entry.spin = copy3(vel), length(vel[1], vel[2], vel[3]), nil, 0
+    entry.shot = tag
+    return true
 end
 
 ---Replays: where the props are, from what the pool objects do
@@ -1137,21 +1195,7 @@ function Dynamics.observe(s, frame)
         local id = e.id - 1
         local vx, vy, vz = get_obj_linear_vel(id)
         local slack = Dynamics.MATCH + length(vx, vy, vz) * Flight.DT * steps
-        local best, bestD
-        local candidates = {}
-        gather(s, pos, math.max(slack, Dynamics.MATCH_FAR) + s.maxRadius + Dynamics.MAX_LEAD, candidates, {})
-        for _, prop in ipairs(candidates) do
-            if not prop.entry and prop.grouped and prop.group == e.group then
-                local p, fl = prop.pos, prop.flight
-                local px, py, pz = p[1], p[2], p[3]
-                if fl then px, py, pz = px + fl.vel[1] * ahead, py + fl.vel[2] * ahead, pz + fl.vel[3] * ahead end
-                local dx, dy, dz = px - pos[1], py - pos[2], pz - pos[3]
-                local d = math.sqrt(dx * dx + dy * dy + dz * dz) - prop.radius
-                if not bestD or d < bestD or (d == bestD and prop.index < best.index) then
-                    best, bestD = prop, d
-                end
-            end
-        end
+        local best, bestD = nearestFree(s, e.group, pos, ahead, math.max(slack, Dynamics.MATCH_FAR))
         local misses = s.replayMisses
         if best and bestD > slack and bestD <= Dynamics.MATCH_FAR then misses.far = misses.far + 1 end
         local first = not e.unmatched -- a miss counts once until the object parks

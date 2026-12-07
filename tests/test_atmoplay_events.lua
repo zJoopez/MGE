@@ -423,6 +423,37 @@ T.test("events: face turns a chosen side; shoot puts it just off its gun's side 
     end)
 end)
 
+T.test("events: an atmo prop shoots its kind out of a gun (set.shootProp); frame 0 waits for the props; shoot only", function()
+    local prop = { name = "bullet", radius = 0.2, events = "0 shoot #2 y 10; 5 shoot #2 3; 5 move 0 0 1; touch any shoot #2 1" }
+    local _, _, read = ATMOPLAY.Colliders.build({ "env_obj b", "   collide 1 1", "   shape box", "   pos 0 0 1",
+        "   flag 0", "   events 5 shoot #2 10", "env_obj s", "   shape box", "   pos 0 0 0", "   events 1 move 0 0 1" })
+    T.eq(#read .. " " .. tostring(read[1].events), "1 5 shoot #2 10", "a prop's events line read (statics: none)")
+    local objects = Events.atmoObjects({ { name = "still" }, prop })
+    T.eq(#objects .. objects[1].name, "1bullet", "props with an events line")
+    world(function(w, obj)
+        obj(1).pos = { 0, 0, 1 } -- the gun, #2: a box 1 1 1
+        local set = Events.new(objects)
+        T.eq(table.concat(set.errors, "|"), "atmo bullet: move: atmo props shoot only (for now)|" ..
+            "atmo bullet: touch: which object? (a prop has no id)", "what a prop can't do yet")
+        local shots = {}
+        set.shootProp = function(p, pos, _, vel, frame)
+            shots[#shots + 1] = { p = p, pos = pos, vel = vel, frame = frame }
+            return #shots ~= 2, "no free pool object"
+        end
+        Events.matchBegin(set, ws(0))
+        T.eq(#shots, 0, "frame 0 waits for the props")
+        Events.afterProps(set)
+        T.eq(#shots, 1, "then shoots")
+        T.ok(shots[1].p == prop and shots[1].frame == 0, "its kind, at frame 0")
+        T.nearList(shots[1].pos, { 0, 0.75, 1 }, 1e-9, "off the gun's y side: 0.5 + its radius 0.2 + 0.05")
+        T.nearList(shots[1].vel, { 0, 10, 0 }, 1e-9, "along it")
+        play(set, w, 1, 5)
+        T.eq(#shots .. " " .. tostring(set.shotMisses) .. " " .. tostring(set.lastShotMiss), "2 1 no free pool object",
+            "a shot that couldn't happen: counted, why kept")
+        Events.repair(set) -- no id: left to the props
+    end)
+end)
+
 T.test("events: back from a replay an ongoing action in its time goes on, a condition needs to turn true again", function()
     world(function(w, obj)
         local set = Events.new({ { id = 1, text = "0 bob 0 0 2 100 for 400", dynamic = false } })
