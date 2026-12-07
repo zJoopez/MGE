@@ -89,6 +89,13 @@ builds only (`atmoplay/debuglog.lua`, not zipped): `/atmoplay status|reload|time
 - Props need replaycache 0 (`Dynamics.CACHE_OFF`, while a props mod is loaded; player's value kept in the cfg):
   a saved replay opened cached shows them frozen.
 - No object color in replays: carried props painted while watching (`keepDressed`).
+- Recorded: `set_obj_pos`, `rot`, `linear_vel`, `force`, `sides`, `angular_vel` (statics and dynamics; events_probe
+  2026-12-07: replay values and physics same per frame). Not recorded: `set_obj_mass` (user), `vis`, `color`,
+  flag, bounce.
+- `match_begin` changes to mod objects (frame0_probe 2026-12-07): stay while turn 1 is planned; a saved replay
+  shows them from frame 0 (same per frame). R before the first Space: that replay has them at 0,0,0 with sides 0
+  (a velocity-only change: file place, no jump), plays on past matchframes (161, then loops from 0); no crash with
+  one dynamic object. E back into the fight keeps them at 0,0,0 / sides 0 (planning and stepping on).
 - Saved replays get nothing extra: the game doesn't say which file is open; its last FRAME isn't the fight end.
 - A match frame is ~0.006 s.
 
@@ -216,6 +223,51 @@ leaving a pool of few free ids.
   `prop_hits`, missing: on) as `p (d or a)`, old keys dropped. MGE saves them as v2. Released Atmo Play ignores
   the version: v2 mods play there with every static solid and props all on. Checked offline: ap-dust2, dust2, owo
   (170 props), play give the released build's colliders. Drawn headers keep `mode=draw` (what v1 code reads).
+
+## Plan: events (not built)
+
+**Goal:** mod makers change objects at given frames, with random ranges, so each game plays differently.
+Atmo Play only (without it: nothing happens; replays still play the recorded ones).
+
+**Kinds** (only setters replays record, section 3, so random values need no seed for the mod's objects):
+`pos x y z` / `move dx dy dz` (absolute / from where it is), `rot x y z` (degrees), `sides x y z`, `vel x y z`,
+`spin x y z` (`vel` / `spin` dynamic only). Left out: mass, flag, bounce, vis, color (not recorded); `push`
+(`set_obj_force` acts one step: `vel` and the `thrust` line cover it).
+
+**Format:** one line per object, events split by `;` (a repeated key would keep only the last: MGE's props and
+`Colliders.parse` hold one value per key): `events 120 move 0 0 5; 200~300 spin 0 0 8`. Any number may be a range
+`a~b` (uniform, rolled per fight at `match_begin`; frames whole). Same text on mod objects
+(`#atmoplay events ...`, a comment line the game skips; MGE keeps comment lines) and atmo objects (`events ...`
+in the `#@` block), so To atmo / To objects carry it over by swapping the prefix.
+- A mod with events gets a header (drawn-only `mode=draw` when it has no solid atmo): Atmo Play skips mods without
+  one (`runtime.lua` returns at no header).
+
+**Applying:** `atmoplay/events.lua`, run from `Driver.draw`'s place (`draw2d`, once per new match frame, fights
+only). Events sorted by frame with a cursor: each fires once when `last < frame <= now`.
+- **Frame 0** (start layouts) at `match_begin`: shown while turn 1 is planned, exact in saved replays (section 3).
+  Only R before the first Space shows them at 0,0,0 (sides 0); with many dynamic objects that may crash as props did
+  (`Driver.FIRST_FRAME`); mod makers choose (frame-0 dynamics allowed). Later frames from `draw2d`.
+- **Back from a replay** (E, `Driver.draw`'s `wasReplay`): `last` = the current frame; earlier events are in the
+  replay's state, except past the recorded frames: script-changed objects there are at 0,0,0 / sides 0 and stay so
+  (measured). Each object keeps its latest event result (absolute pos, rot, sides); on the return those reading
+  0,0,0 or sides 0 get it set again (dynamics: place only, speed lost). A fresh fight (`match_begin`) rolls again.
+- A draw that skips frames fires late; the replay keeps what happened (fights only).
+
+**Targets, in build order:**
+1. **Mod objects:** set on their id. An object with events isn't a pool member (`Playable.realObjects` /
+   builder skip it): no copy to move, one member fewer. Joint-linked: `vel` / `spin` only (moving one part of a
+   jointed set fights the joint; untested).
+2. **Atmo statics:** move the collider and its drawn entity; the pool grid re-files it; serving pool objects
+   follow (`Driver` sets pos, rot, sides per move). Replays must redraw every atmo event (fixed or random): rolls
+   travel in a seed written at frame 1 on a parked pool object's x (recorded exactly), read back while watching;
+   a PRNG of our own (same rolls on every computer).
+3. **Props:** carried ones as 1; drawn flights get it in `Flight`; replays redo it from the same seed.
+
+**MGE:** Events row (Objects list, later Atmo list): frame, kind, values with ranges; test fights run them through
+the same module (from frame 1, so editing at frame 0 shows the file's layout; non-playable mods too).
+
+**Open:** triggers besides frames (player near, touched); "one of several" choices; joint-linked moves
+(probe).
 
 ## Open
 
