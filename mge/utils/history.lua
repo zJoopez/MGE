@@ -237,11 +237,7 @@ local function restore(index)
     end
     for _, obj in ipairs(ModData.parsed.atmo) do obj.selected = obj.selKey and atmoSelected[obj.selKey] or nil end
 
-    if current.playable ~= ModData.parsed.playable and MGE.EditorRows then
-        MGE.EditorRows.refreshBlocks({ "playable" })
-    end
-    -- the Playable switch changes the working copy's pools: a reload, even with no object moved
-    if sameObjects(current, ModData.parsed) and current.playable == ModData.parsed.playable then
+    if sameObjects(current, ModData.parsed) then
         applyLive(ModData.parsed)
         -- a playable mod whose pools no longer fit reloads; else refresh the window
         local Main = MGE.Main -- created after this module loads

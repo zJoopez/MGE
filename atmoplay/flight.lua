@@ -825,7 +825,7 @@ local function sweepPairs(w, bodies, n)
     local m, old = 0, #order
     for i = 1, old do
         local b = order[i]
-        if b.sweepAt == stamp and not b.noHits then
+        if b.sweepAt == stamp and not b.noObjects then
             m = m + 1
             order[m] = b
             b.sweepSeen = true
@@ -834,7 +834,7 @@ local function sweepPairs(w, bodies, n)
     for i = old, m + 1, -1 do order[i] = nil end
     for k = 1, n do
         local b = bodies[k]
-        if not b.noHits and not b.sweepSeen then
+        if not b.noObjects and not b.sweepSeen then
             m = m + 1
             order[m] = b
         end
@@ -892,10 +892,10 @@ local function sweepPairs(w, bodies, n)
     for k = 1, firsts do table.sort(partnerLists[partnerFirsts[k]]) end
 end
 
----Props that pass through each other: prop_collide's atmo 0, or overlapping where the map placed them (`ignore` is keyed by
+---Props that pass through each other: collide's objects 0, or overlapping where the map placed them (`ignore` is keyed by
 ---the props; a prediction's copy stands for its prop through `of`)
 local function passes(A, B)
-    return A.noHits or B.noHits or (A.ignore ~= nil and A.ignore[B.of or B] == true)
+    return A.noObjects or B.noObjects or (A.ignore ~= nil and A.ignore[B.of or B] == true)
 end
 
 local function pairBodies(A, B)
@@ -981,11 +981,11 @@ function Flight.step(w, bodies, frame, opts)
             if list then
                 for k = 1, #list do pairBodies(A, bodies[list[k]]) end
             end
-            if not A.noHits then
+            if not A.noObjects then
                 for j = (i < n0 and n0 or i) + 1, #bodies do pairBodies(A, bodies[j]) end
             end
             -- a moving prop wakes the still ones it runs into (they join the list)
-            if fl.still == 0 and not A.noHits and opts.neighbors and opts.wake then
+            if fl.still == 0 and not A.noObjects and opts.neighbors and opts.wake then
                 for _, S in ipairs(opts.neighbors(A, reach)) do
                     if not S.flight and not S.entry and not passes(A, S) then
                         local sp = S.pos

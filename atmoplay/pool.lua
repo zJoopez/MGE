@@ -140,9 +140,10 @@ local function insertNearest(list, candidate, limit)
     if #list > limit then table.remove(list) end
 end
 
----The colliders a group wants this frame, nearest first
+---The colliders a group wants this frame, nearest first. Centers up to `players` are players, the rest objects
+---(the mod's dynamic objects, carried props): a collider skips the kind its collide line has off
 ---@return { collider: AtmoPlayCollider, distance: number }[]
-local function wanted(state, group, centers)
+local function wanted(state, group, centers, players)
     local limit = #state.groups[group]
     local radius = state.radius
     local candidates = state.targets[group] or {}
@@ -165,7 +166,11 @@ local function wanted(state, group, centers)
         local reach = radius + collider.radius
         local reachSquared = reach * reach
         local best
-        for _, p in ipairs(centers) do
+        local from, to = 1, #centers
+        if collider.noPlayer then from = players + 1 end
+        if collider.noObjects then to = math.min(to, players) end
+        for i = from, to do
+            local p = centers[i]
             local dx, dy, dz = p[1] - collider.pos[1], p[2] - collider.pos[2], p[3] - collider.pos[3]
             if dx * dx + dy * dy + dz * dz <= reachSquared then
                 local d = Colliders.distance(collider, p)
@@ -181,13 +186,15 @@ local function wanted(state, group, centers)
 end
 
 ---One frame of rule 1
----@param centers number[][]
+---@param centers number[][] players first, then objects
+---@param players integer? how many of centers are players (default all)
 ---@return AtmoPlayPoolChange[] changes in group order, then id order
-function Pool.step(state, centers)
+function Pool.step(state, centers, players)
     local changes = {}
+    players = players or #centers
     for _, group in ipairs(state.groupKeys) do
         local entries = state.groups[group]
-        local list = wanted(state, group, centers)
+        local list = wanted(state, group, centers, players)
         local isWanted = {}
         for _, candidate in ipairs(list) do isWanted[candidate.collider] = true end
         local held, free = {}, {}
@@ -242,28 +249,34 @@ end
 ---@field groups { group: string, colliders: integer, peak: integer, pool: integer }[] most needed first
 
 ---Splits the free ids by group: one each first (most needed first), then to the highest peak / (pool + 1),
----capped at the group's colliders. Peak demand, not count: a few big floors are always near players
+---capped at the group's colliders. Peak demand, not count: a few big floors are always near players. The mod's
+---own pooled objects are members of their groups already (each group's pool counts them)
 ---@param colliders AtmoPlayCollider[]
 ---@param free integer[] free ids in the order they're handed out
 ---@param radius number the pool rule's radius
+---@param fixed string[]? the groups of the mod's pooled objects, one per object
 ---@return AtmoPlayPoolPlan
-function Pool.plan(colliders, free, radius)
-    local counts = {}
+function Pool.plan(colliders, free, radius, fixed)
+    local counts, members = {}, {}
     for _, c in ipairs(colliders) do counts[c.group] = (counts[c.group] or 0) + 1 end
+    for _, group in ipairs(fixed or {}) do members[group] = (members[group] or 0) + 1 end
     local peaks = demandPeaks(colliders, radius)
     local groups = {}
     for group, count in pairs(counts) do
-        groups[#groups + 1] = { group = group, colliders = count, peak = math.max(peaks[group] or 1, 1), pool = 0 }
+        groups[#groups + 1] = { group = group, colliders = count, peak = math.max(peaks[group] or 1, 1),
+            pool = members[group] or 0 }
     end
     table.sort(groups, function(a, b)
         if a.peak ~= b.peak then return a.peak > b.peak end
         if a.colliders ~= b.colliders then return a.colliders > b.colliders end
         return a.group < b.group
     end)
-    local slots = math.min(#free, #colliders)
+    local slots = #free
+    local added = {} -- free ids per group
     for _, g in ipairs(groups) do
-        if slots > 0 then
-            g.pool = 1
+        added[g] = 0
+        if slots > 0 and g.pool == 0 then
+            g.pool, added[g] = 1, 1
             slots = slots - 1
         end
     end
@@ -276,12 +289,12 @@ function Pool.plan(colliders, free, radius)
             end
         end
         if not best then break end
-        best.pool = best.pool + 1
+        best.pool, added[best] = best.pool + 1, added[best] + 1
         slots = slots - 1
     end
     local objects, nextFree = {}, 1
     for _, g in ipairs(groups) do
-        for _ = 1, g.pool do
+        for _ = 1, added[g] do
             objects[#objects + 1] = { id = free[nextFree], group = g.group }
             nextFree = nextFree + 1
         end

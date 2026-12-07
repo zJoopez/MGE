@@ -127,9 +127,9 @@ local function writeMissingLines(obj)
     end
 end
 
----Moves the selected objects into the atmo, freeing their ids. Joint-linked objects stay
----@param mark boolean? Playable: tag each with FROM_KEY (its id) so Default can move it back
-function AtmoLayer.moveIn(mark)
+---Moves the selected objects into the atmo (drawn only: no collide line), freeing their ids. Joint-linked
+---objects stay
+function AtmoLayer.moveIn()
     local selected = ModData.getSelected()
     if #selected == 0 then
         MGE.say("select the objects to move to the atmo first")
@@ -144,7 +144,6 @@ function AtmoLayer.moveIn(mark)
                 joined = joined + 1
             else
                 writeMissingLines(obj)
-                if mark then obj.props[AtmoLayer.FROM_KEY] = tostring(obj.id) end
                 MGE.Atmo.fromMod(obj)
                 obj.kind = "atmo"
                 table.remove(ModData.parsed.env_obj, i)
@@ -166,53 +165,24 @@ function AtmoLayer.moveIn(mark)
     MGE.apply()
 end
 
--- Playable's tag on objects it moves into the atmo: their object id, so Default can move them back.
--- The game's atmo loader skips it
-AtmoLayer.FROM_KEY = "mge_was_object"
-
----Takes id off the free lists when it's on one
----@param id integer?
----@return boolean taken
-local function takeFreeId(id)
-    for _, pool in pairs(ModData.freeIds) do
-        for i, free in ipairs(pool) do
-            if free == id then
-                table.remove(pool, i)
-                return true
-            end
-        end
-    end
-    return false
-end
-
----Makes atmo objects objects again (FROM_KEY ones get their old id if free). With too few free ids,
----the first ones come back. No undo step: the caller commits
+---Makes atmo objects objects again. With too few free ids, the first ones come back. No undo step: the caller
+---commits
 ---@param list FileParserEnvObj[] atmo objects
 ---@return integer count moved back
 function AtmoLayer.returnObjects(list)
     local count = math.min(#list, ModData.freeCount())
     if count == 0 then return 0 end
-    local ids, plans, planned = {}, {}, {}
+    local plans = {}
     for i = 1, count do
-        local old = tonumber(list[i].props[AtmoLayer.FROM_KEY])
-        if old and takeFreeId(old) then
-            ids[i] = old
-        else
-            plans[#plans + 1] = { pool = ModData.idPool(list[i], false, {}), linked = false }
-            planned[#plans] = i
-        end
+        plans[i] = { pool = ModData.idPool(list[i], false, {}), linked = false }
     end
-    local got = ModData.allocateIds(plans) -- fits: count <= free ids
-    if not got then
-        for i = 1, count do if ids[i] then ModData.releaseId(ids[i]) end end
-        return 0
-    end
-    for k, i in ipairs(planned) do ids[i] = got[k] end
+    local ids = ModData.allocateIds(plans) -- fits: count <= free ids
+    if not ids then return 0 end
     local back = {}
     for i = 1, count do
         local obj = list[i]
         back[obj] = true
-        obj.props[AtmoLayer.FROM_KEY] = nil
+        obj.props.collide = nil -- an object's collision is the game's
         obj.id, obj.kind = ids[i], "env_obj"
         table.insert(ModData.parsed.env_obj, obj)
     end
@@ -252,11 +222,13 @@ function AtmoLayer.toObjects()
     if #ModData.parsed.atmo < before and MGE.Main then MGE.Main.show("objects", "core") end -- not the Joints tab
 end
 
----Adds objects to the atmo, selected (an import's overflow). The caller commits and applies
+---Adds objects to the atmo, selected and solid in Atmo Play (an import's overflow: a map's walls). The caller
+---commits and applies
 ---@param objects FileParserEnvObj[]
 function AtmoLayer.add(objects)
     for _, obj in ipairs(objects) do
         obj.kind, obj.selected = "atmo", true
+        if obj.props.collide == nil then obj.props.collide = MGE.AtmoPlay.Colliders.collideLine(true, true) end
         MGE.Atmo.fromMod(obj)
         table.insert(ModData.parsed.atmo, obj)
         obj.id = #ModData.parsed.atmo

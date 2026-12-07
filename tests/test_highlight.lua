@@ -138,7 +138,8 @@ T.test("highlight: atmo by cells draws what the per-object pass draws; selected 
         ---The draws by cells, and by the per-object pass (the one used while props move)
         local function both(cap)
             local cells = frame(list, "atmo", cap)
-            MGE.Playable = { moving = function() return true end, movedGhost = function(_, g) return g end }
+            MGE.Playable = { moving = function() return true end, movedGhost = function(_, g) return g end,
+                hiddenReal = function() return nil end, isHiddenReal = function() return false end }
             local ok, each = pcall(frame, list, "atmo", cap)
             MGE.Playable = Playable
             assert(ok, each)

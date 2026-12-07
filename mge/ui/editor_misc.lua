@@ -1,5 +1,5 @@
--- World list panel, about the whole mod: Name (Save's target), Message, Shader, Export, Atmo (Playable / Default),
--- Map (Convert map), Reset (Reset all), credits
+-- World list panel, about the whole mod: Name (Save's target), Message, Shader, Export, Map (Convert map), Reset
+-- (Reset all), credits
 local Rows = MGE.EditorRows
 local Widgets = MGE.Widgets
 local ModData = MGE.ModData
@@ -173,19 +173,6 @@ local function resetAll()
     end
 end
 
----Atmo row: Playable / Default (rebuilt by the switch, undo and opening a mod)
----@param holder UIElement
-local function buildPlayableRow(holder)
-    Rows.begin()
-    local Playable = MGE.Playable
-    local on = Playable.isOn()
-    Rows.createToggleButtonRow("Atmo", holder, {
-        { label = "Playable", active = on, onClick = function() Playable.setPlayable(true) end },
-        { label = "Default", active = not on, onClick = function() Playable.setPlayable(false) end },
-    }, "Playable: static objects move to the atmo,\nsolid in fights (needs Atmo Play).\n" ..
-        "Default: atmo only drawn, objects come back.")
-end
-
 ---Export row: an .atmo, the mod without its atmo (both for players without Atmo Play), and the mod with its videos
 ---@param holder UIElement
 local function buildExportRow(holder)
@@ -217,12 +204,11 @@ end
 return {
     fixed = {
         { build = buildExportRow, panel = "misc", row = 3, rows = 1 },
-        { build = buildMapRow, panel = "misc", row = 5, rows = 1 },
-        { build = buildModRow, panel = "misc", row = 6, rows = 1 },
+        { build = buildMapRow, panel = "misc", row = 4, rows = 1 },
+        { build = buildModRow, panel = "misc", row = 5, rows = 1 },
         { build = buildCredits, panel = "misc", row = 9, rows = 1 },
     },
     blocks = {
         { name = "miscFile", build = buildFileRows, panel = "misc", row = 0, rows = 3 },
-        { name = "playable", build = buildPlayableRow, panel = "misc", row = 4, rows = 1 },
     },
 }

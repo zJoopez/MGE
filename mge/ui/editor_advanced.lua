@@ -62,6 +62,10 @@ local function setStatic(static)
         local isStatic = atmo and hasBits(getFlag(v), MGE.FLAGS.STATIC) or (not atmo and ModData.isStatic(v, true))
         if isStatic ~= static then
             v.props.flag = tostring(withBits(getFlag(v), MGE.FLAGS.STATIC, static))
+            -- a new prop is solid (pushable), unless its collision was set already
+            if atmo and not static and v.props.collide == nil then
+                v.props.collide = MGE.AtmoPlay.Colliders.collideLine(true, true)
+            end
             changed = true
         end
     end

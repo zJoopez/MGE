@@ -266,14 +266,14 @@ function Atmo.load(modPath, embedded)
     Atmo.state.text = Atmo.currentText()
 end
 
----A Default mod's file: the mod plus its atmo behind Atmo Play's draw header and "#@ " lines (the game
----skips both). Without an atmo: the mod as is
+---A drawn mod's file (no solid atmo, no props): the mod plus its atmo behind Atmo Play's header (no rule: only
+---drawn) and "#@ " lines (the game skips both). Without an atmo: the mod as is
 ---@param modText string FileHandler.modText of the mod
 ---@return string
 function Atmo.bundledText(modText)
     if Atmo.contentCount() == 0 then return modText end
     local Format = MGE.AtmoPlay.Format
-    local out = { MGE.FileHandler.withNote(modText, Format.DRAW_NOTE), "", Format.headerLine({ mode = Format.DRAW_MODE }) }
+    local out = { MGE.FileHandler.withNote(modText, Format.DRAW_NOTE), "", Format.headerLine({}) }
     Atmo.appendHidden(out, Atmo.currentText())
     return table.concat(out, "\n")
 end

@@ -1,10 +1,10 @@
--- Makes a playable mod outside the game (plain Lua 5.1), with tools/atmoplay/builder.lua (MGE's World tab
--- does it in the editor: World > Atmo: Playable):
+-- Makes a playable mod outside the game (plain Lua 5.1), with tools/atmoplay/builder.lua (MGE saves one whenever
+-- the atmo has solid objects):
 --
 --   lua5.1 mgeDev/tools/atmoplay/build_playable.lua <base.tbm | classic> <atmo.atmo> <out.tbm> [radius]
 --
 -- "classic" means the game's built-in classic, which has no file (only the pool and the atmo are written).
--- Paths are ordinary file paths. Prints what was kept, converted and pooled.
+-- Paths are ordinary file paths. Prints what was kept and pooled.
 if not arg then
     echo("^04[Atmo Play] this tool runs outside the game: lua5.1 mgeDev/tools/atmoplay/build_playable.lua")
     return
@@ -46,10 +46,10 @@ file:write(table.concat(lines, "\n"), "\n")
 file:close()
 
 print(string.format("wrote %s: %d lines", out, #lines))
-print(string.format("base objects: %d kept as env objects, %d moved into the atmo", stats.kept, stats.converted))
+print(string.format("base objects: %d outside the pool, %d in it too (real without Atmo Play)", stats.kept, stats.pooled))
 print(string.format("atmo objects: %d, collidable %d", stats.atmoObjects, stats.collidable))
 for reason, count in pairs(stats.skipped) do print(string.format("  drawn only (%s): %d", reason, count)) end
-print(string.format("pool: %d objects (%d free ids)", stats.pool, stats.freeIds))
+print(string.format("pool: %d objects (%d free ids, %d base objects)", stats.pool, stats.freeIds, stats.pooled))
 for _, g in ipairs(stats.groups) do
     print(string.format("  %-16s %5d colliders, at most %4d in reach at once, %3d pool objects", g.group, g.colliders,
         g.peak, g.pool))

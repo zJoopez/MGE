@@ -238,7 +238,7 @@ MGE_SOURCE = MGE_SOURCE
 ---the atmo layer, kept over a script restart like MGE_SOURCE; functions so they give the old instance's latest
 MGE_ATMO = MGE_ATMO
 
----The mod's atmo, from inside it (playable or drawn mod); and whether it's playable
+---The mod's atmo, from inside it (playable or drawn mod), and a playable mod's pool params
 local function loadSourceAtmo()
     local loaded = ModData.loadedPlayable
     ModData.parsed.playable = loaded and {
@@ -246,9 +246,7 @@ local function loadSourceAtmo()
         radius = tonumber(loaded.header.radius) or MGE.Playable.DEFAULT_RADIUS,
         dradius = tonumber(loaded.header.dradius), -- props' reach: none means Atmo Play's default
     } or nil
-    MGE.savedPlayable = loaded ~= nil
     Atmo.load(MGE.modPath, loaded and loaded.atmo or ModData.loadedAtmo)
-    if MGE.EditorRows then MGE.EditorRows.refreshBlocks({ "playable" }) end
 end
 
 ---@param path string?
@@ -275,6 +273,7 @@ function MGE.apply()
         written = writeText(MGE.workPath, MGE.Playable.workingText(parsed)) -- carries the pool, MGE moves it in fights
     else
         written = FileHandler.WriteMod(parsed, MGE.modFolder .. MGE.workPath)
+        MGE.Playable.loadedKey = "" -- no pools: solid atmo added later reloads with them
     end
     -- reloading the old working copy would put it in the data: the edit would drop out, still in the history
     if not written then
@@ -397,10 +396,9 @@ function MGE.setSource(path, text)
     MGE_SOURCE = path and { path = path, text = MGE.savedText } or nil
 end
 
----@return boolean the data, atmo or playable state differs from the source (always true without one)
+---@return boolean the data or atmo differs from the source (always true without one)
 function MGE.hasUnsavedChanges()
     return MGE.savedText == nil or MGE.savedText ~= FileHandler.modText(ModData.parsed) or Atmo.hasChanges()
-        or (ModData.parsed.playable ~= nil) ~= (MGE.savedPlayable == true)
 end
 
 ---The mod as Save writes it (no video: World > Export > +Video writes the copy with it)
@@ -409,7 +407,7 @@ end
 local function modText()
     MGE.syncGamerules()
     local parsed = ModData.parsed
-    if parsed.playable then return MGE.Playable.text(parsed, Atmo.currentText()) end -- mod, pool and atmo
+    if MGE.Playable.isOn() then return MGE.Playable.text(parsed, Atmo.currentText()) end -- mod, pool and atmo
     return Atmo.bundledText(FileHandler.modText(parsed)), nil -- the mod with its atmo inside
 end
 
@@ -424,7 +422,6 @@ local function writeMod(path)
     end
     MGE.setSource(path)
     MGE.saveName = nil
-    MGE.savedPlayable = plan ~= nil
     MGE.say("saved")
     Atmo.markSaved()
     MGE.apply()

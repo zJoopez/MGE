@@ -63,11 +63,16 @@ a replay still plays right, the map just isn't drawn.
 
 ## Making playable mods
 
-With MGE (Mod Group Editor): **World → Atmo: Playable**, then Save. While it's Playable, fights in the editor are
-solid the same way. While MGE is open, Atmo Play leaves playable mods to it. A playable mod made with an
-older MGE version must be saved again.
+With MGE (Mod Group Editor): turn **Collision** on for the atmo objects that should be solid, then Save: the
+mod is playable. Fights in the editor are solid the same way. While MGE is open, Atmo Play leaves playable
+mods to it. Playable mods made with older versions play as before.
+
+The mod's own static objects stay in it, so the mod still works without Atmo Play. With Atmo Play they
+join the pool too: they're hidden in fights and drawn as atmo.
 
 What an atmo object needs to play, set on MGE's Atmo list (Core tab):
+- **Collision** (Atmo Play tab, Props): **Player** makes it solid near players, **Objects** near the mod's
+  moving objects and props (flying props hit it). Both off (the default): only drawn.
 - **Static** (Flags): solid and still. Static off makes it a prop.
 - **Friction, Hardness, Bounce, Weapon / Nogrip**: each combination gets pool objects of its own, written
   with those values (the game can't change them on a pool object in a way replays keep). Maps where most

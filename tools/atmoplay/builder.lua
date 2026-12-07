@@ -1,19 +1,17 @@
 -- Makes a playable mod (docs/atmo-play-plan.md, part 1) from a base mod's lines and an atmo's lines. Plain text
 -- work, no game needed: a developer tool (tools/atmoplay/build_playable.lua). MGE makes playable mods in the
 -- editor with its own code (mge/utils/playable.lua) and the same Pool.plan.
---   1. The base mod's lines stay as they are, except its static objects that the pool can stand in for:
---      those move into the atmo part (drawn and collided like the rest, their ids freed). Dynamic
---      objects (no static flag), objects linked by env_obj_joint and model objects (use_model 1) stay
---      real env objects.
+--   1. The base mod's lines stay as they are. Its static objects of a group the atmo has (not joint-linked, not
+--      models) join the pool too (REAL_MARKER): real without Atmo Play, hidden and drawn as copies with it.
 --   2. Every free static id (above MAX_NONSTATIC, the range static objects need) gets a pool object: a
 --      hidden static object with the pool marker, parked far below the map. No more pool objects than
 --      collidable atmo objects.
 --   3. The pool is split by group (shape, friction and hardness: the game can't change those on an object), in
 --      proportion to how many of each group a player can have in reach at once (sampled over the map),
---      at least one per group while ids last.
---   4. The header and the atmo (the given atmo's lines, then the converted objects), every line behind
---      "#@ ".
--- Lines Atmo Play wrote before (note, header, pool objects, "#@ " lines) are dropped first, so building
+--      at least one per group while ids last; the pooled real objects count as members already.
+--   4. The header and the atmo, every line behind "#@ ". Atmo objects without a collide line get "collide 1 1"
+--      (no line is drawn only; the atmos this tool gets are maps, meant solid).
+-- Lines Atmo Play wrote before (note, header, pool objects, markers, "#@ " lines) are dropped first, so building
 -- from a playable mod replaces its pool and atmo.
 
 local NS = ATMOPLAY_LOADING -- the namespace the loader gives (Atmo Play's ATMOPLAY, MGE's MGE.AtmoPlay)
@@ -30,11 +28,11 @@ local Pool = NS.Pool
 ---@field lowIds boolean? also use free ids 1..maxNonStatic for the pool
 
 ---@class AtmoPlayBuildStats
----@field kept integer the base mod's objects that stay real env objects
----@field converted integer the base mod's static objects moved into the atmo
+---@field kept integer the base mod's objects outside the pool
+---@field pooled integer the base mod's static objects in the pool too (REAL_MARKER)
 ---@field pool integer pool objects
 ---@field freeIds integer free ids the pool could use
----@field collidable integer collidable atmo objects (converted ones included)
+---@field collidable integer collidable atmo objects (pooled objects' copies included)
 ---@field atmoObjects integer all atmo objects
 ---@field skipped table<string, integer> atmo objects drawn but not collidable, by reason
 ---@field groups { group: string, colliders: integer, peak: integer, pool: integer }[]
@@ -76,6 +74,8 @@ local function readBase(lines)
                 local trimmed = bodyLine:match("^%s*(.-)%s*$")
                 if trimmed == Format.POOL_MARKER then
                     item.pool = true
+                elseif trimmed == Format.REAL_MARKER then -- marked again if it still joins the pool
+                    item.real = true
                 elseif Format.isOwnLine(bodyLine) then -- the header or atmo lines after a pool block
                     break
                 else
@@ -112,12 +112,24 @@ local function isModel(props)
     return props.use_model == "1" or tostring(props.shape or ""):match("^%s*custom") ~= nil
 end
 
----A base mod's env_obj as atmo lines: its property lines under "env_obj atmoplay_mod_<id>"
-local function asAtmoEntity(item)
-    local out = { "env_obj atmoplay_mod_" .. item.id }
-    for _, line in ipairs(item.body) do
-        local trimmed = line:match("^%s*(.-)%s*$")
-        if trimmed:match("^[%a_]+%s") then out[#out + 1] = Builder.INDENT .. trimmed end
+---The atmo's lines, each entity without a collide line given "collide 1 1"
+---@param lines string[]
+---@return string[]
+local function solidAtmo(lines)
+    local out, i = {}, 1
+    while i <= #lines do
+        local line = stripCR(lines[i])
+        out[#out + 1] = line
+        i = i + 1
+        if line:match("^%s*env_obj%s") then
+            local first, has = i, false
+            while i <= #lines and not stripCR(lines[i]):match("^%s*env_obj%s") do
+                if stripCR(lines[i]):match("^%s*collide%s") then has = true end
+                i = i + 1
+            end
+            if not has then out[#out + 1] = Builder.INDENT .. "collide 1 1" end
+            for k = first, i - 1 do out[#out + 1] = stripCR(lines[k]) end
+        end
     end
     return out
 end
@@ -166,28 +178,35 @@ function Builder.build(baseLines, atmoLines, options)
         end
     end
 
-    -- the atmo: the given lines, then the base mod's convertible static objects
-    local atmo = {}
-    for _, line in ipairs(atmoLines) do atmo[#atmo + 1] = stripCR(line) end
-    local used, kept, converted = {}, 0, 0
-    local keptItems = {}
+    local atmo = solidAtmo(atmoLines)
+    local parsed = Colliders.parse(atmo)
+    local colliders, colliderStats = Colliders.build(parsed)
+    if #colliders == 0 then return nil, "the atmo has no collidable objects (positioned boxes, spheres, cylinders)" end
+    local atmoGroups = {}
+    for _, c in ipairs(colliders) do atmoGroups[c.group] = true end
+
+    -- the base mod's static objects of a group the atmo has join the pool; every object keeps its id
+    local used, kept, real = {}, 0, {}
     for _, item in ipairs(items) do
         if item.kind == "env_obj" then
-            if isStatic(item.props) and not linked[item.id] and not isModel(item.props) then
-                for _, line in ipairs(asAtmoEntity(item)) do atmo[#atmo + 1] = line end
-                converted = converted + 1
-            else
-                used[item.id] = true
-                kept = kept + 1
-                keptItems[#keptItems + 1] = item
+            used[item.id] = true
+            item.real = false
+            if isStatic(item.props) and not linked[item.id] and not isModel(item.props) and item.props.pos then
+                local shape = Colliders.shapeOf(item.props.shape) or "box"
+                item.real = atmoGroups[Colliders.groupKey(shape, item.props)] == true
             end
-        else
-            keptItems[#keptItems + 1] = item
+            if item.real then real[#real + 1] = item else kept = kept + 1 end
         end
     end
-
-    local colliders, colliderStats = Colliders.build(atmo)
-    if #colliders == 0 then return nil, "the atmo has no collidable objects (positioned boxes, spheres, cylinders)" end
+    local fixed = {}
+    if real[1] then
+        local copies = Colliders.build({ entities = Format.copyEntities(real) },
+            { solid = true, firstIndex = #parsed.entities + 1 })
+        for _, c in ipairs(copies) do
+            colliders[#colliders + 1] = c
+            fixed[#fixed + 1] = c.group
+        end
+    end
 
     local free = {}
     for id = maxNonStatic + 1, maxId do
@@ -198,15 +217,16 @@ function Builder.build(baseLines, atmoLines, options)
             if not used[id] then free[#free + 1] = id end
         end
     end
-    if #free == 0 then return nil, "no free object ids for the pool" end
-    local plan = Pool.plan(colliders, free, radius)
+    if #free == 0 and not real[1] then return nil, "no free object ids for the pool" end
+    local plan = Pool.plan(colliders, free, radius, fixed)
 
     local out = { Format.NOTE }
-    for _, item in ipairs(keptItems) do
+    for _, item in ipairs(items) do
         if item.kind == "text" then
             out[#out + 1] = item.line
         else
             out[#out + 1] = item.header
+            if item.real then out[#out + 1] = Builder.INDENT .. Format.REAL_MARKER end
             for _, line in ipairs(item.body) do out[#out + 1] = line end
         end
     end
@@ -222,8 +242,8 @@ function Builder.build(baseLines, atmoLines, options)
 
     return out, {
         kept = kept,
-        converted = converted,
-        pool = #plan.objects,
+        pooled = #real,
+        pool = #plan.objects + #real,
         freeIds = #free,
         collidable = #colliders,
         atmoObjects = colliderStats.total,

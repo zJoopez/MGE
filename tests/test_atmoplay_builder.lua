@@ -1,4 +1,4 @@
--- atmoplay/builder.lua: which objects stay real, pool ids and groups, header and atmo, rebuilding
+-- atmoplay/builder.lua: which objects join the pool, pool ids and groups, header and atmo, rebuilding
 local T = ...
 local Builder = ATMOPLAY.Builder
 local Format = ATMOPLAY.Format
@@ -51,6 +51,7 @@ player 0
     body head
 ]]
 
+-- no collide lines: the builder makes a map's atmo solid
 local ATMO = [[
 shader dark
 env_obj tree
@@ -67,44 +68,49 @@ env_obj bush
    pos 5 0 0
 ]]
 
-T.test("which objects stay real and which become atmo", function()
+T.test("which objects join the pool: every object stays, statics of the atmo's groups marked", function()
     local lines, stats = Builder.build(T.lines(BASE), T.lines(ATMO))
     T.ok(lines ~= nil, "built")
-    -- 1: dynamic, 3: static but joint-linked, 50: model -> real; 2, 4 (flag 9 has the static bit), 60 -> atmo
-    T.eq(stats.kept, 3, "kept 1, 3, 50")
-    T.eq(stats.converted, 3, "converted 2, 4, 60")
-    T.ok(T.find(lines, "env_obj 1") ~= nil, "dynamic object kept")
-    T.ok(T.find(lines, "env_obj 3") ~= nil, "joint-linked static kept")
-    T.ok(T.find(lines, "env_obj 50") ~= nil, "model kept")
-    T.eq(T.find(lines, "env_obj 2"), nil, "static 2 isn't an env object any more")
-    T.ok(T.find(lines, "#@ env_obj atmoplay_mod_2") ~= nil, "static 2 is in the atmo")
-    T.ok(T.find(lines, "#@    friction 10000") ~= nil, "its physics lines go along")
-    T.ok(T.find(lines, "#@ env_obj atmoplay_mod_60") ~= nil, "flag 24 has the static bit too")
+    -- 2 (box, friction 10000) is a tree's group: pooled. 1 dynamic, 3 joint-linked, 50 model, 4 (flag 9: its own
+    -- flag bits) and 60 (flag 24) groups the atmo hasn't: not pooled
+    T.eq(stats.pooled, 1, "pooled: 2")
+    T.eq(stats.kept, 5, "kept: 1, 3, 4, 50, 60")
+    for _, id in ipairs({ 1, 2, 3, 4, 50, 60 }) do
+        T.ok(T.find(lines, "env_obj " .. id) ~= nil, "env_obj " .. id .. " stays an object")
+    end
+    local file = Format.read(lines)
+    T.eq(#file.real, 1, "one marked object")
+    T.eq(file.real[1].id, 2, "2 is marked")
+    T.eq(file.real[1].friction, "10000", "with its lines")
+    T.eq(T.find(lines, "#@ env_obj atmoplay_mod_2"), nil, "nothing moves into the atmo")
+    T.ok(T.find(lines, "#@    collide 1 1") ~= nil, "atmo objects without a collide line made solid")
+    local split = Format.split(lines)
+    T.ok(T.find(split.lines, "env_obj 2") ~= nil, "split keeps the marked object")
+    T.eq(T.find(split.lines, "    " .. Format.REAL_MARKER), nil, "without its marker")
     T.ok(T.find(lines, "env_obj_joint 1 3 1") ~= nil, "joint kept")
     T.ok(T.find(lines, "    matchframes 500") ~= nil, "gamerules kept")
     T.ok(T.find(lines, "player 0") ~= nil, "player section kept")
     T.eq(lines[1], Format.NOTE, "the note comes first")
 end)
 
-T.test("pool: free static ids, split by group, no more than colliders", function()
+T.test("pool: free static ids, split by group, the marked objects counted in, no more than colliders", function()
     local lines, stats = Builder.build(T.lines(BASE), T.lines(ATMO))
     local file = Format.read(lines)
-    -- colliders: tree (box|10000), rock (sphere|), 2 (box|10000), 4 (box|), 60 (sphere|); bush is a model
-    T.eq(stats.collidable, 5, "collidable")
+    -- colliders: tree (box|10000), rock (sphere|), 2's copy (box|10000); bush is a model
+    T.eq(stats.collidable, 3, "collidable")
     T.eq(stats.skipped.model, 1, "bush skipped")
-    T.eq(stats.pool, 5, "pool capped at the collidable count")
-    T.eq(stats.freeIds, 256 - 48 - 1, "static ids minus the model on 50")
-    T.eq(#file.pool, 5, "pool objects in the file")
+    T.eq(stats.pool, 3, "pool capped at the collidable count, 2 included")
+    T.eq(stats.freeIds, 256 - 48 - 2, "static ids minus 50 and 60")
+    T.eq(#file.pool, 2, "pool objects in the file")
     local ids, groups = {}, {}
     for _, p in ipairs(file.pool) do
         ids[#ids + 1] = p.id
         local key = p.shape .. "|" .. (p.friction or "")
         groups[key] = (groups[key] or 0) + 1
     end
-    T.eq(table.concat(ids, ","), "49,51,52,53,54", "free static ids in order, 50 is taken")
-    T.eq(groups["box|10000"], 2, "box|10000")
-    T.eq(groups["sphere|"], 2, "sphere|")
-    T.eq(groups["box|"], 1, "box|")
+    T.eq(table.concat(ids, ","), "49,51", "free static ids in order, 50 is taken")
+    T.eq(groups["box|10000"], 1, "box|10000: one besides 2")
+    T.eq(groups["sphere|"], 1, "sphere|")
     T.eq(file.header and file.header.rule, 1, "header rule")
     T.eq(file.header and file.header.radius, 4, "header radius")
 end)
@@ -157,17 +163,17 @@ T.test("classic (no base file) and rebuilding gives the same mod", function()
     local again = Builder.build(first, T.lines(ATMO))
     T.eq(table.concat(again, "\n"), table.concat(first, "\n"), "building from the playable mod gives the same")
     local fromBase = Builder.build(T.lines(BASE), T.lines(ATMO))
-    -- the converted objects are in the atmo part now: rebuilding converts nothing more and keeps them once
     local rebuilt = Builder.build(fromBase, T.lines(ATMO))
+    T.eq(table.concat(rebuilt, "\n"), table.concat(fromBase, "\n"), "rebuilding a mod with marked objects: the same")
     local count = 0
     for _, line in ipairs(rebuilt) do
-        if line == "#@ env_obj atmoplay_mod_2" then count = count + 1 end
+        if line:match(Format.REAL_MARKER) then count = count + 1 end
     end
-    T.eq(count, 0, "a rebuild with the original atmo drops the old atmo part (converted objects gone)")
+    T.eq(count, 1, "marked once")
 end)
 
 T.test("errors: nothing collidable, no ids", function()
-    local lines, err = Builder.build({}, { "env_obj m", "   shape custom x", "   pos 0 0 0" })
+    local lines, err = Builder.build({}, { "env_obj m", "   collide 1 1", "   shape custom x", "   pos 0 0 0" })
     T.eq(lines, nil, "no collidable objects")
     T.ok(type(err) == "string", "says why")
     local base = {}
@@ -187,5 +193,5 @@ T.test("CRLF input and empty atmo lines", function()
     T.ok(T.find(lines, "#@ env_obj a") ~= nil, "CR removed from atmo lines")
     T.eq(lines[#lines], "#@", "an empty atmo line is written as #@")
     local file = Format.read(lines)
-    T.eq(#file.atmo, 3, "read back: three atmo lines")
+    T.eq(#file.atmo, 4, "read back: three atmo lines and the collide line")
 end)

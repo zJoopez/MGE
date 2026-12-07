@@ -322,15 +322,27 @@ local function loadPlayable(path, raw, videos)
         end
         return out
     end
-    local poolObjects, dynamicObjects = present(file.pool), present(file.dynamic)
+    local poolObjects, dynamicObjects, realObjects = present(file.pool), present(file.dynamic), present(file.real)
     local atmo = Colliders.parse(file.atmo) -- once: the drawer splits the same entities
     local colliders, stats, props = Colliders.build(atmo)
+    if realObjects[1] then
+        -- the pooled objects' copies, after the atmo's entities: drawn and solid in their place
+        local copies = Format.copyEntities(realObjects)
+        local solid = Colliders.build({ entities = copies }, { solid = true, firstIndex = #atmo.entities + 1 })
+        for _, c in ipairs(solid) do colliders[#colliders + 1] = c end
+        local entities = {}
+        for i, e in ipairs(atmo.entities) do entities[i] = e end
+        for _, e in ipairs(copies) do entities[#entities + 1] = e end
+        atmo = { entities = entities, header = atmo.header }
+        for _, obj in ipairs(realObjects) do poolObjects[#poolObjects + 1] = obj end
+    end
     local pool, err = Pool.new(poolObjects, colliders, file.header)
     if not pool then
         say(name .. ": " .. tostring(err))
         return nil
     end
     local driver = Driver.new(pool)
+    driver.real = Driver.realSet(realObjects)
     local skip = {} -- the static pool keeps a floor under the mod's own dynamic objects too
     for _, object in ipairs(file.dynamic) do skip[object.id] = true end
     driver.follow = Driver.dynamicIds(skip)
@@ -523,7 +535,11 @@ local function onMatchBegin()
     if state.loaded then
         local ws = get_world_state()
         runDynamics(Dynamics.matchBegin, ws) -- props first: the static pool covers the carried ones
-        if state.loaded.driver then Driver.matchBegin(state.loaded.driver, ws) end
+        local driver = state.loaded.driver
+        if driver then
+            Driver.matchBegin(driver, ws)
+            if driver.real then Driver.setRealHidden(driver.real, true) end
+        end
         if ws.replay_mode > 0 and state.loaded.dynamics and get_replay_cache and (get_replay_cache() or 0) > 0 then
             say("replay opened cached: props may be off, open it again")
         end
@@ -532,8 +548,11 @@ end
 
 local function drawProps(ws) runDynamics(Dynamics.draw, ws) end
 
----pre_draw: replays are watched here (before draw3d draws the props; in draw2d a swap showed one frame late)
+---pre_draw: replays are watched here (before draw3d draws the props; in draw2d a swap showed one frame late). The
+---mod's pooled objects are hidden again after a replay showed them
 local function onPreDraw()
+    local driver = state.loaded and state.loaded.driver
+    if driver and driver.real and playing() then Driver.keepReal(driver.real, true) end
     if state.loaded and state.loaded.dynamics and playing() then
         local ws = get_world_state()
         if ws.replay_mode > 0 then drawProps(ws) end

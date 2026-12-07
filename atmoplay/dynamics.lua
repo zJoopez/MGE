@@ -255,10 +255,17 @@ end
 ---@param props AtmoPlayCollider[] Colliders.build's third result
 ---@param params { dradius: number?, noGrid: boolean?, follow: integer[]?, fromFrame: integer?, statics: AtmoPlayCollider[]?, gravity: number[]?, level: string?, pauseFar: boolean? }?
 ---follow: the mod's own dynamic objects (0-based ids);
----statics: what flights hit; gravity: fixed (tests), else the gamerule's
+---statics: the static colliders (flights hit those with Objects on); gravity: fixed (tests), else the gamerule's
 ---@return table state
 function Dynamics.new(objects, props, params)
     params = params or {}
+    local hit = nil
+    if params.statics then
+        hit = {}
+        for _, c in ipairs(params.statics) do
+            if not c.noObjects then hit[#hit + 1] = c end
+        end
+    end
     local s = {
         radius = tonumber(params.dradius) or Dynamics.DEFAULT_RADIUS,
         entries = {}, groups = {}, groupKeys = {}, props = {}, byIndex = {},
@@ -272,7 +279,7 @@ function Dynamics.new(objects, props, params)
         events = {}, lastFrame = nil,
         follow = params.follow, followSizes = {},
         fromFrame = params.fromFrame or Driver.FIRST_FRAME,
-        world = Flight.newWorld(params.statics, params.gravity), fixedGravity = params.gravity ~= nil,
+        world = Flight.newWorld(hit, params.gravity), fixedGravity = params.gravity ~= nil,
         flying = {},
         replayMisses = { far = 0, none = 0 },
         -- as after a replay: a state made mid-fight rebuilds and reseats on its first fight draw
@@ -953,13 +960,13 @@ function Dynamics.step(s, frame, tag)
                 end
             end
             if prop.noPlayer then nearPlayer = nil end
-            if prop.noDynamic then nearObject = nil end
+            if prop.noObjects then nearObject = nil end
             local best, tier
             if nearPlayer and nearPlayer <= s.radius then
                 best, tier = nearPlayer, Dynamics.TIER_PLAYER
             elseif nearObject and nearObject <= s.radius then
                 best, tier = nearObject, Dynamics.TIER_OBJECT
-            elseif not prop.noDynamic then -- pushed by carried props
+            elseif not prop.noObjects then -- pushed by carried props
                 for _, m in ipairs(movers) do
                     if m ~= prop then
                         local d = dist(m.pos, prop.pos) - m.radius - prop.radius

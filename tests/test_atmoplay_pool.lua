@@ -8,6 +8,7 @@ local function boxesAt(xs, extra)
     local lines = {}
     for i, x in ipairs(xs) do
         lines[#lines + 1] = "env_obj b" .. i
+        lines[#lines + 1] = "   collide 1 1"
         lines[#lines + 1] = "   shape box"
         lines[#lines + 1] = "   pos " .. x .. " 0 0"
         lines[#lines + 1] = "   sides 1 1 1"
@@ -67,9 +68,9 @@ end)
 
 T.test("groups: shape and friction", function()
     local colliders = Colliders.build({
-        "env_obj s", "   shape sphere", "   pos 1 0 0", "   sides 0.5 0 0",
-        "env_obj b", "   shape box", "   pos 1 0 0", "   sides 1 1 1",
-        "env_obj f", "   shape box", "   pos 0.5 0 0", "   sides 1 1 1", "   friction 5",
+        "env_obj s", "   collide 1 1", "   shape sphere", "   pos 1 0 0", "   sides 0.5 0 0",
+        "env_obj b", "   collide 1 1", "   shape box", "   pos 1 0 0", "   sides 1 1 1",
+        "env_obj f", "   collide 1 1", "   shape box", "   pos 0.5 0 0", "   sides 1 1 1", "   friction 5",
     })
     local objects = { { id = 60, shape = "box" }, { id = 61, shape = "sphere" }, { id = 62, shape = "box", friction = "5" } }
     local state = assert(Pool.new(objects, colliders, { radius = 4 }))
@@ -147,6 +148,7 @@ T.test("the grid gives exactly the moves of looking at every collider", function
         local shape = i % 7 == 0 and "sphere" or (i % 11 == 0 and "capsule" or "box")
         local big = i % 50 == 0
         lines[#lines + 1] = "env_obj o" .. i
+        lines[#lines + 1] = "   collide 1 1"
         lines[#lines + 1] = "   shape " .. shape
         lines[#lines + 1] = string.format("   pos %.3f %.3f %.3f", rand() * 80 - 40, rand() * 80 - 40, rand() * 6)
         lines[#lines + 1] = string.format("   sides %.3f %.3f %.3f", big and 40 or rand() * 2 + 0.1,
@@ -182,4 +184,33 @@ T.test("the grid gives exactly the moves of looking at every collider", function
     end
     T.ok(same, "identical moves every frame")
     T.ok(moves > 100, "the walk moved the pool a lot (" .. moves .. " moves)")
+end)
+
+T.test("center kinds: Player only wanted near players, Objects only near the rest", function()
+    local colliders = boxesAt({ 1, 1.5 }, { "collide 1 0", "collide 0 1" })
+    local state = Pool.new(poolOf(2), colliders, { radius = 4 })
+    local world = {}
+    apply(world, Pool.step(state, { { 0, 0, 0 } }, 1))
+    T.eq(world[49], "b1", "a player: the Player one")
+    T.eq(world[50], "parked", "not the Objects one")
+    Pool.reset(state)
+    world = {}
+    apply(world, Pool.step(state, { { 0, 0, 0 } }, 0))
+    T.eq(world[49], "b2", "an object: the Objects one")
+    T.eq(world[50], "parked", "not the Player one")
+    Pool.reset(state)
+    world = {}
+    apply(world, Pool.step(state, { { 0, 0, 0 } }))
+    T.eq(world[49], "b1", "no count given: all players")
+end)
+
+T.test("plan: the mod's pooled objects are members already, free ids on top, capped at the colliders", function()
+    local colliders = boxesAt({ 1, 2, 3 })
+    local plan = Pool.plan(colliders, { 49, 50, 51, 52 }, 4, { "box|" })
+    T.eq(#plan.objects, 2, "two free ids: the group has three colliders and one member")
+    T.eq(plan.objects[1].id, 49, "free ids in order")
+    T.eq(plan.groups[1].pool, 3, "the group's pool counts the member")
+    local none = Pool.plan(colliders, {}, 4, { "box|", "box|" })
+    T.eq(#none.objects, 0, "no free ids: members only")
+    T.eq(none.groups[1].pool, 2, "two members")
 end)

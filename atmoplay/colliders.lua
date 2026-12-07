@@ -1,6 +1,7 @@
 -- Atmo lines to collision shapes, parsed like the game's Atmospheres.ParseFile ("player N" skips to the next
 -- env_obj, later keys win, size = sides). Custom models, random, animated and parented entities aren't
--- collidable. Entities without the static flag bit are props (dynamics.lua), returned apart
+-- collidable; static ones without a collide line are drawn only. Entities without the static flag bit are props
+-- (dynamics.lua), returned apart
 
 local NS = ATMOPLAY_LOADING
 
@@ -23,9 +24,9 @@ local Mat3 = NS.Mat3
 ---@field mass number? props
 ---@field thrust string? props: the thrust line
 ---@field startMode integer? props: prop_motion start, 1 active from frame 0, 0 waits; nil: active iff it has thrust
----@field noHits boolean? props: flies through other props
----@field noPlayer boolean? props: doesn't become real near players
----@field noDynamic boolean? props: doesn't become real near real dynamic objects
+---@field noPlayer boolean? doesn't become real near players
+---@field noObjects boolean? doesn't become real near the mod's dynamic objects or carried props; drawn flights pass
+---through it
 ---@field noReal boolean? props: never real (needs no pool object)
 ---@field matrixTB table? set_obj_rot_m's rotation, made when first needed
 
@@ -66,18 +67,22 @@ function Colliders.startsActive(p, hasThrust)
     return start
 end
 
----`prop_collide <player> <dynamic> <atmo>` (no line: all on): whether a prop
----becomes real near players / real dynamic objects, and whether it hits other props in flight
+---`collide <player> <objects>` (no line: both off, drawn only): whether an atmo object becomes real near
+---players / near the mod's dynamic objects and carried props (drawn flights hit it then too)
 ---@param p table<string, string>
----@return boolean player, boolean dynamic, boolean atmo
+---@return boolean player, boolean objects
 function Colliders.collision(p)
-    local function on(n) return n == nil or n ~= 0 end
-    if p.prop_collide then
-        local n = {}
-        for v in tostring(p.prop_collide):gmatch("%S+") do n[#n + 1] = tonumber(v) end
-        return on(n[1]), on(n[2]), on(n[3])
-    end
-    return true, true, true
+    local n = {}
+    for v in tostring(p.collide or ""):gmatch("%S+") do n[#n + 1] = tonumber(v) end
+    return (n[1] or 0) ~= 0, (n[2] or 0) ~= 0
+end
+
+---A `collide` line's value
+---@param player boolean
+---@param objects boolean
+---@return string
+function Colliders.collideLine(player, objects)
+    return (player and "1" or "0") .. " " .. (objects and "1" or "0")
 end
 
 ---"1 2 3" -> { 1, 2, 3 }, {} for nil
@@ -196,13 +201,15 @@ function Colliders.entities(lines)
     return entities, header
 end
 
----An entity's verdict: skipped (and why), or its shape, pool group and whether it's a prop
+---An entity's verdict: skipped (and why), or its shape, pool group and whether it's a prop. A static object
+---without collision is "drawn" (props without it fly drawn, never real)
 ---@param p table<string, string>
----@return string? reason "random", "animated", "parented", "model", "unplaced"
+---@param solid boolean? collision on whatever the lines say (a mod's real objects)
+---@return string? reason "random", "animated", "parented", "model", "unplaced", "drawn"
 ---@return string? shape
 ---@return string? group
 ---@return boolean? prop
-function Colliders.classify(p)
+function Colliders.classify(p, solid)
     for key, why in pairs(SKIP_KEYS) do
         if p[key] ~= nil then return why, nil, nil, nil end
     end
@@ -210,6 +217,10 @@ function Colliders.classify(p)
     if not shape then return "model", nil, nil, nil end
     if not p.pos then return "unplaced", nil, nil, nil end
     local prop = Colliders.isDynamicFlag(p.flag)
+    if not prop and not solid then
+        local player, objects = Colliders.collision(p)
+        if not player and not objects then return "drawn", nil, nil, nil end
+    end
     return nil, shape, Colliders.groupKey(shape, p, prop), prop
 end
 
@@ -226,16 +237,20 @@ end
 
 ---Collision shapes of an atmo
 ---@param source string[]|AtmoPlayParsedAtmo the atmo's lines, or Colliders.parse's
+---@param options { solid: boolean?, firstIndex: integer? }? solid: collision on whatever the lines say (the mod's
+---real objects' copies); firstIndex: the first entity's index (default 1)
 ---@return AtmoPlayCollider[] colliders static ones
 ---@return { collidable: integer, total: integer, skipped: table<string, integer>, props: integer } stats
 ---@return AtmoPlayCollider[] props dynamic ones, in atmo order
-function Colliders.build(source)
+function Colliders.build(source, options)
     local entities = source.entities or Colliders.entities(source)
+    local solid = options and options.solid or false
+    local offset = (options and options.firstIndex or 1) - 1
     local colliders, skipped, props = {}, {}, {}
     local frames = {} -- one frame per rot line: maps repeat rotations a lot
     for index, entity in ipairs(entities) do
         local p = entity.props
-        local reason, shape, group, dynamic = Colliders.classify(p)
+        local reason, shape, group, dynamic = Colliders.classify(p, solid)
         if reason then
             skipped[reason] = (skipped[reason] or 0) + 1
         else
@@ -250,10 +265,11 @@ function Colliders.build(source)
                 frames[rotKey] = frame
             end
             local list = dynamic and props or colliders
-            local player, real, atmo = Colliders.collision(p)
+            local player, objects = Colliders.collision(p)
+            if solid then player, objects = true, true end
             local start = Colliders.motion(p)
             list[#list + 1] = {
-                index = index,
+                index = index + offset,
                 name = entity.name,
                 shape = shape,
                 pos = { pos[1] or 0, pos[2] or 0, pos[3] or 0 },
@@ -267,10 +283,9 @@ function Colliders.build(source)
                 visible = not (p.visible and p.visible:match("^0") ~= nil),
                 mass = dynamic and tonumber(p.mass) or nil,
                 thrust = dynamic and p.thrust or nil,
-                noHits = dynamic and not atmo or nil,
-                noPlayer = dynamic and not player or nil,
-                noDynamic = dynamic and not real or nil,
-                noReal = dynamic and not player and not real or nil,
+                noPlayer = not player or nil,
+                noObjects = not objects or nil,
+                noReal = dynamic and not player and not objects or nil,
                 color = dynamic and p.color and numbers(p.color) or nil,
                 startMode = (dynamic and start ~= nil) and (start and 1 or 0) or nil,
             }

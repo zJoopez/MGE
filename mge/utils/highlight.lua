@@ -372,6 +372,19 @@ local function collectAtmo(full, plain, most)
             addVisible(g, faintColor, faintAlpha)
         end
     end
+    -- a playable mod's pooled objects while hidden in a fight: drawn where the data has them, like the atmo
+    local hiddenReal = MGE.Playable and MGE.Playable.hiddenReal()
+    for _, obj in ipairs(hiddenReal or {}) do
+        local g = AtmoLayer.ghost(obj)
+        if g and obj.props.visible ~= "0" and nearEnough(g) and onScreen(g) then
+            if full then
+                local c = colorOf(obj)
+                addVisible(g, c, c[4], grow)
+            else
+                addVisible(g, faintColor, faintAlpha)
+            end
+        end
+    end
     if moved or not view then
         for i in ipairs(list) do
             local g = ghosts[i] or nil
@@ -424,10 +437,13 @@ local objectsOn, objectIds = {}, {}
 local function collectObjects()
     local hidden = MGE.AtmoLayer.hiddenObjects()
     if not hidden then return 0 end
+    local Playable = MGE.Playable
     local n = 0
     for id in pairs(hidden) do
-        n = n + 1
-        objectIds[n] = id
+        if not (Playable and Playable.isHiddenReal(id)) then -- drawn as the atmo where the data has it
+            n = n + 1
+            objectIds[n] = id
+        end
     end
     for i = #objectIds, n + 1, -1 do objectIds[i] = nil end
     return MGE.AtmoPlay.Drawer.collectObjects(objectIds, view and view.eye, shows, objectsOn)
@@ -437,10 +453,11 @@ end
 ---@return integer
 local function countGameObjects()
     local Shape, hidden = MGE.Shape, MGE.AtmoLayer.hiddenObjects() or {}
+    local Playable = MGE.Playable
     local n = 0
     for _, obj in ipairs(ModData.parsed.env_obj) do
         local id = obj.id - 1
-        if obj.props.visible ~= "0" and not hidden[id] then
+        if obj.props.visible ~= "0" and not hidden[id] and not (Playable and Playable.isHiddenReal(id)) then
             local x, y, z = get_obj_pos(id)
             if x then
                 local sx, sy, sz = get_obj_sides(id)

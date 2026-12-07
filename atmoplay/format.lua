@@ -1,16 +1,16 @@
 -- The playable-mod format (docs/atmo-play-plan.md): an ordinary .tbm with marked pool objects (hidden static
--- POOL_MARKER blocks; with props also dynamic ones on ids 1-48 and a parking platform), a header line
--- ("#atmoplay v1 rule=1 radius=4", or "mode=draw" for drawn-only mods), then the atmo as "#@ " lines,
--- which neither the mod loader nor the atmo parser reads
+-- POOL_MARKER blocks; with props also dynamic ones on ids 1-48 and a parking platform), the mod's own static
+-- objects that join the pool (REAL_MARKER: real without Atmo Play, its copy drawn in their place with it), a header
+-- line ("#atmoplay v2 rule=1 radius=4"; no rule: the atmo is only drawn), then the atmo as "#@ " lines, which
+-- neither the mod loader nor the atmo parser reads
 
 local NS = ATMOPLAY_LOADING
 
 ---@class AtmoPlayHeader
----@field version integer format version (the v in "#atmoplay v1")
+---@field version integer format version (the v in "#atmoplay v2")
 ---@field rule integer? Pool.RULES
 ---@field radius number? pool reach from a player's center
 ---@field dradius number? props' reach
----@field mode string? "draw": the atmo is only drawn
 
 ---@class AtmoPlayPoolObject
 ---@field id integer the env_obj id as written (the game's object id is id - 1)
@@ -23,13 +23,18 @@ local NS = ATMOPLAY_LOADING
 ---@field bounce string?
 ---@field flag string?
 
+---@class AtmoPlayRealObject: AtmoPlayPoolObject a mod object in the pool too
+---@field props table<string, string> its lines (later keys win)
+---@field visible string? its visible line
+
 ---@class AtmoPlayModFile
 ---@field header AtmoPlayHeader? nil when the mod isn't playable
 ---@field atmo string[] the atmo lines, ATMO_PREFIX removed
 ---@field pool AtmoPlayPoolObject[] in file order
 ---@field dynamic AtmoPlayPoolObject[] the props' pool, in file order
 ---@field park integer? the parking platform's id
----@field own AtmoPlayOwnObject[] the mod's own objects (not Atmo Play's), in file order
+---@field real AtmoPlayRealObject[] the mod's objects in the pool, in file order
+---@field own AtmoPlayOwnObject[] the mod's other objects (the game draws them), in file order
 
 ---@class AtmoPlayOwnObject
 ---@field id integer 1-based, as the file
@@ -37,14 +42,16 @@ local NS = ATMOPLAY_LOADING
 
 ---@class AtmoPlayFormat
 local Format = {
-    VERSION = 1,
+    VERSION = 2, -- 2: atmo collision by `collide` lines (v1 mods upgraded on read: Format.upgradeAtmo)
     POOL_MARKER = "#atmoplay pool",
     DYNAMIC_MARKER = "#atmoplay dynamic",
     PARK_MARKER = "#atmoplay park",
-    NOTE = "#atmoplay note: a playable atmo map, needs the Atmo Play script (without it nothing in the atmo is solid)",
+    REAL_MARKER = "#atmoplay real",
+    NOTE = "#atmoplay note: a playable atmo map: its atmo is solid with the Atmo Play script (without it only the mod's own objects are)",
     DRAW_NOTE = "#atmoplay note: this mod's atmo is in its #@ lines, drawn by the Atmo Play script (MGE exports it as an .atmo file)",
-    DRAW_MODE = "draw",
     ATMO_PREFIX = "#@ ",
+    -- copies' entity names: never an atmo entity's (parent lines name those)
+    COPY_PREFIX = "atmoplay_real_",
 }
 
 -- words that start a section of a mod file: a block ends at the next one
@@ -350,12 +357,12 @@ function Format.isOwnLine(line)
     return line:match("^%s*#atmoplay") ~= nil or line:match("^#@") ~= nil
 end
 
----@param params { rule: integer?, radius: number?, dradius: number?, mode: string? }
+---@param params { rule: integer?, radius: number?, dradius: number? } no rule: the atmo is only drawn
 ---@return string
 function Format.headerLine(params)
     local parts = { "#atmoplay v" .. Format.VERSION }
-    if params.mode then parts[#parts + 1] = "mode=" .. params.mode end
-    if params.rule then parts[#parts + 1] = "rule=" .. params.rule end
+    -- no rule: drawn only; mode=draw tells released Atmo Play (v1 code reads only that)
+    parts[#parts + 1] = params.rule and "rule=" .. params.rule or "mode=draw"
     if params.radius then parts[#parts + 1] = "radius=" .. params.radius end
     if params.dradius then parts[#parts + 1] = "dradius=" .. params.dradius end
     return table.concat(parts, " ")
@@ -364,16 +371,45 @@ end
 ---@param header AtmoPlayHeader?
 ---@return boolean the atmo only drawn, no pools
 function Format.isDrawOnly(header)
-    return header ~= nil and header.mode == Format.DRAW_MODE
+    return header ~= nil and header.rule == nil
 end
 
 ---@param line string a block's line, trimmed
----@return "pool"|"dynamic"|"park"|nil the marker it is
+---@return "pool"|"dynamic"|"park"|"real"|nil the marker it is
 local function markerOf(line)
     if line == Format.POOL_MARKER then return "pool" end
     if line == Format.DYNAMIC_MARKER then return "dynamic" end
     if line == Format.PARK_MARKER then return "park" end
+    if line == Format.REAL_MARKER then return "real" end
     return nil
+end
+
+---A color line as an atmo reads it: a mod's 0-1 colors, clamped as MGE's To Atmo does (an atmo takes values
+---over 2 as 0-255)
+---@param value string?
+---@return string?
+local function atmoColor(value)
+    if value == nil then return nil end
+    local n = {}
+    for v in value:gmatch("%S+") do n[#n + 1] = tonumber(v) or 1 end
+    for k = 1, 4 do n[k] = math.min(math.max(n[k] or 1, 0), k == 4 and 1 or 2) end
+    return string.format("%.6g %.6g %.6g %.6g", n[1], n[2], n[3], n[4])
+end
+
+---The atmo entities standing for the mod's objects in the pool: drawn and solid in their place while the objects
+---serve the pool (Colliders.build with solid, Drawer.split)
+---@param objects { id: integer, props: table<string, string> }[] Format.read's real, or MGE's objects
+---@return { name: string, props: table<string, string>, lines: string[], player: boolean }[]
+function Format.copyEntities(objects)
+    local out = {}
+    for _, obj in ipairs(objects) do
+        local props = {}
+        for key, value in pairs(obj.props) do props[key] = value end
+        props.color = atmoColor(props.color)
+        local name = Format.COPY_PREFIX .. obj.id
+        out[#out + 1] = { name = name, props = props, lines = { "env_obj " .. name }, player = false }
+    end
+    return out
 end
 
 ---@param line string
@@ -394,11 +430,67 @@ function Format.parseHeader(line)
     return header
 end
 
+-- v1 collision of a prop: `prop_collide <player> <dynamic> <atmo>`, older prop_real / prop_hits; missing: on
+local OLD_COLLISION_KEYS = { prop_collide = true, prop_real = true, prop_hits = true }
+local function v1Collide(p)
+    local flag = tonumber(p.flag)
+    if not (flag and math.floor(flag / 8) % 2 == 0) then return "1 1" end -- statics were all solid
+    local player, dynamic, atmo
+    if p.prop_collide then
+        local n = {}
+        for v in p.prop_collide:gmatch("%S+") do n[#n + 1] = tonumber(v) end
+        player, dynamic, atmo = n[1] ~= 0, n[2] ~= 0, n[3] ~= 0
+    else
+        dynamic = not (p.prop_real and p.prop_real:match("^0"))
+        player, atmo = dynamic, not (p.prop_hits and p.prop_hits:match("^0"))
+    end
+    return (player and "1" or "0") .. " " .. ((dynamic or atmo) and "1" or "0")
+end
+
+---A v1 playable mod's atmo (released before `collide`) with the `collide` lines that play it the same; other
+---atmos as they are
+---@param header AtmoPlayHeader?
+---@param atmo string[] without ATMO_PREFIX
+---@return string[]
+function Format.upgradeAtmo(header, atmo)
+    if not (header and header.rule ~= nil and (header.version or 1) < 2) then return atmo end
+    local out, block = {}, nil
+    local function close()
+        if not block then return end
+        local hasCollide = block.props.collide ~= nil
+        for _, line in ipairs(block.lines) do
+            local key = line:match("^%s+([%a_]+)")
+            if not (key and OLD_COLLISION_KEYS[key] and not hasCollide) then out[#out + 1] = line end
+        end
+        if not hasCollide then
+            out[#out + 1] = (block.indent ~= "" and block.indent or "    ") .. "collide " .. v1Collide(block.props)
+        end
+        block = nil
+    end
+    for _, line in ipairs(atmo) do
+        local indent, key, value = line:match("^(%s+)([%a_]+)%s*(.-)%s*$")
+        if block and indent then
+            block.lines[#block.lines + 1] = line
+            block.props[key] = value
+            if block.indent == "" then block.indent = indent end
+        else
+            close()
+            if line:match("^env_obj%s") then
+                block = { lines = { line }, props = {}, indent = "" }
+            else
+                out[#out + 1] = line
+            end
+        end
+    end
+    close()
+    return out
+end
+
 ---Reads a mod's lines: its header, atmo and pool objects
 ---@param lines string[]
 ---@return AtmoPlayModFile
 function Format.read(lines)
-    local result = { header = nil, atmo = {}, pool = {}, dynamic = {}, park = nil, own = {} }
+    local result = { header = nil, atmo = {}, pool = {}, dynamic = {}, park = nil, real = {}, own = {} }
     local block = nil -- { id, props, marked = marker kind }
     local function closeBlock()
         if block and not block.marked then
@@ -407,7 +499,10 @@ function Format.read(lines)
             local object = { id = block.id, shape = block.props.shape or "box", friction = block.props.friction,
                 hardness = block.props.hardness, pos = block.props.pos, sides = block.props.sides,
                 mass = block.props.mass, bounce = block.props.bounce, flag = block.props.flag }
-            if block.marked == "pool" then
+            if block.marked == "real" then
+                object.props, object.visible = block.props, block.props.visible
+                result.real[#result.real + 1] = object
+            elseif block.marked == "pool" then
                 result.pool[#result.pool + 1] = object
             elseif block.marked == "dynamic" then
                 result.dynamic[#result.dynamic + 1] = object
@@ -444,15 +539,18 @@ function Format.read(lines)
         end
     end
     closeBlock()
+    result.atmo = Format.upgradeAtmo(result.header, result.atmo)
     return result
 end
 
 ---@class AtmoPlaySplit
----@field lines string[] the mod without Atmo Play's lines and pool blocks (what MGE edits)
+---@field lines string[] the mod without Atmo Play's lines and pool blocks (what MGE edits; real objects kept,
+---their markers dropped)
 ---@field header AtmoPlayHeader? nil: not playable
 ---@field atmo string[] ATMO_PREFIX removed
----@field pool integer[] every marked block's env_obj id
+---@field pool integer[] every pool, dynamic and park block's env_obj id
 ---@field poolObjects AtmoPlayPoolObject[]? added by MGE's Playable.split
+---@field realObjects AtmoPlayRealObject[]? added by MGE's Playable.split
 
 ---A mod file's lines in parts: the mod itself and what Atmo Play's format adds
 ---@param lines string[]
@@ -484,8 +582,9 @@ function Format.split(lines)
                         or bodyLine:match("^#atmovideo ") then
                         break
                     end
-                    if markerOf(bodyLine:match("^%s*(.-)%s*$")) then marked = true end
-                    block[#block + 1] = bodyLine
+                    local marker = markerOf(bodyLine:match("^%s*(.-)%s*$"))
+                    if marker and marker ~= "real" then marked = true end
+                    if marker ~= "real" then block[#block + 1] = bodyLine end
                     i = i + 1
                 end
                 if marked then
@@ -499,6 +598,7 @@ function Format.split(lines)
             end
         end
     end
+    result.atmo = Format.upgradeAtmo(result.header, result.atmo)
     return result
 end
 

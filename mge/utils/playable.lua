@@ -1,16 +1,13 @@
 -- Playable atmo mods, made solid in game by Atmo Play (docs/atmo-play-plan.md) using its own modules
--- (MGE.AtmoPlay), so MGE writes and tests exactly what Atmo Play plays. File: a note line, the mod with a
--- pool of hidden static objects on every free static id (Format.POOL_MARKER), then a header and the atmo
--- as "#@ " lines (skipped by the game).
--- The World tab's Atmo switch: Playable moves the convertible static objects into the atmo (one undo
--- step) and the working copy carries the pool, moved in fights like Atmo Play does. Default makes an
--- ordinary mod again. The pool is never in the data: it's rebuilt from free ids on every write.
--- Props (atmo objects without the static bit) are pushable: the file also gets a dynamic pool on free
--- ids 1-48 and a hidden parking platform
+-- (MGE.AtmoPlay), so MGE writes and tests exactly what Atmo Play plays. A mod is playable when its atmo has
+-- solid objects (a collide line) or props. File: a note line, the mod with a pool of hidden static objects on
+-- every free static id (Format.POOL_MARKER) and its own static objects marked to join the pool
+-- (Format.REAL_MARKER: real without Atmo Play), then a header and the atmo as "#@ " lines (skipped by the game).
+-- The working copy carries the pool, moved in fights like Atmo Play does; the pool is never in the data: it's
+-- rebuilt from free ids on every write. Props (atmo objects without the static bit) are pushable: the file also
+-- gets a dynamic pool on free ids 1-48 and a hidden parking platform
 local ModData = MGE.ModData
 local FileHandler = MGE.FileHandler
-local AtmoLayer = MGE.AtmoLayer
-local History = MGE.History
 local Format = MGE.AtmoPlay.Format
 local Colliders = MGE.AtmoPlay.Colliders
 local Pool = MGE.AtmoPlay.Pool
@@ -37,20 +34,27 @@ function Playable.split(lines)
     local split = Format.split(lines)
     if split.header then
         local file = Format.read(lines)
-        split.poolObjects, split.dynamicObjects = file.pool, file.dynamic
+        split.poolObjects, split.dynamicObjects, split.realObjects = file.pool, file.dynamic, file.real
     end
     return split
 end
 
----@return boolean the data is a playable mod
+---@return boolean the data is a playable mod: its atmo has solid objects or props
 function Playable.isOn()
-    return ModData.parsed.playable ~= nil
+    return Playable.poolSplitKey(ModData.parsed.atmo) ~= ""
 end
 
----Objects Playable moves into the atmo: static, not joint-linked, not a model
+---The pool params: the opened mod's header, else the defaults
+---@param parsed FileParserResult
+---@return PlayableParams
+function Playable.params(parsed)
+    return parsed.playable or { rule = Playable.DEFAULT_RULE, radius = Playable.DEFAULT_RADIUS }
+end
+
+---Objects that can join the pool: static, not joint-linked, not a model
 ---@param obj FileParserEnvObj
 ---@return boolean
-function Playable.convertible(obj)
+function Playable.poolable(obj)
     if not ModData.isStatic(obj, true) or ModData.jointIds[obj.id] then return false end
     if obj.props.use_model == "1" then return false end
     return not tostring(obj.props.shape or ""):match("^%s*custom")
@@ -87,8 +91,8 @@ local function splitClass(obj)
     if reason then return false end
     local never = false
     if prop then
-        local player, real = Colliders.collision(obj.props)
-        never = not player and not real
+        local player, objects = Colliders.collision(obj.props)
+        never = not player and not objects
     end
     return (never and "n " or prop and "p " or "s ") .. group
 end
@@ -131,17 +135,20 @@ end
 ---@type string? poolSplitKey of the loaded pools, nil: not known yet
 Playable.loadedKey = nil
 
----After committed atmo changes: reloads the working copy when the pools no longer fit the atmo
+---After committed atmo changes: reloads the working copy when the pools no longer fit the atmo (playable or not
+---any more: the key is "" then)
 ---@return boolean reloaded the caller's refresh is done by the reload
 function Playable.reloadIfSplitChanged()
-    if not Playable.isOn() or Playable.loadedKey == nil then return false end
+    if Playable.loadedKey == nil then return false end
     if Playable.poolSplitKey(ModData.parsed.atmo) == Playable.loadedKey then return false end
     MGE.apply()
     return true
 end
 
 ---@class PlayablePlan
----@field objects { id: integer, group: string }[] the pool, by id
+---@field objects { id: integer, group: string }[] the pool on free ids, by id
+---@field real FileParserEnvObj[] the mod's objects in the pool too (marked), by id; a reused plan may hold older
+---copies of them: match by id
 ---@field groups { group: string, colliders: integer, peak: integer, pool: integer }[]
 ---@field freeIds integer static ids the mod doesn't use
 ---@field solid integer solid atmo objects
@@ -153,14 +160,55 @@ end
 ---@type { colliders: table?, props: table?, key: string?, plan: PlayablePlan? } read-only plans are shared
 local planCache = {}
 
----The pool a save would write: free static ids split by Pool.plan. With props, free ids 1-48 are their
----pool and the first free static id their parking platform
+local REAL_KEYS = { "shape", "pos", "rot", "sides", "friction", "hardness", "bounce", "flag", "visible", "color" }
+
+---The mod's objects that join the pool: poolable, of a group the atmo's solid objects have (any other would only
+---ever stand in for itself)
+---@param parsed FileParserResult
+---@param colliders AtmoPlayCollider[] the atmo's static colliders
+---@return FileParserEnvObj[] by id
+function Playable.realObjects(parsed, colliders)
+    local groups, out = {}, {}
+    for _, c in ipairs(colliders) do groups[c.group] = true end
+    if not next(groups) then return out end
+    for _, obj in ipairs(parsed.env_obj or {}) do
+        if obj.props.pos and Playable.poolable(obj) then
+            local shape = Colliders.shapeOf(obj.props.shape) or "box"
+            if groups[Colliders.groupKey(shape, obj.props)] then out[#out + 1] = obj end
+        end
+    end
+    table.sort(out, function(a, b) return a.id < b.id end)
+    return out
+end
+
+---The atmo's colliders with the real objects' copies after them (solid whatever their lines say)
+---@param colliders AtmoPlayCollider[]
+---@param real { id: integer, props: table<string, string> }[]
+---@param atmoCount integer the atmo's entities (the copies' indices follow)
+---@return AtmoPlayCollider[] all a new list
+---@return string[] fixed the copies' groups, one per object
+function Playable.withCopies(colliders, real, atmoCount)
+    local all, fixed = {}, {}
+    for i, c in ipairs(colliders) do all[i] = c end
+    if real[1] then
+        local copies = Colliders.build({ entities = Format.copyEntities(real) },
+            { solid = true, firstIndex = atmoCount + 1 })
+        for _, c in ipairs(copies) do
+            all[#all + 1] = c
+            fixed[#fixed + 1] = c.group
+        end
+    end
+    return all, fixed
+end
+
+---The pool a save would write: free static ids split by Pool.plan, the mod's own static objects of the atmo's
+---groups counted in. With props, free ids 1-48 are their pool and the first free static id their parking platform
 ---@param parsed FileParserResult
 ---@param colliders AtmoPlayCollider[]? Playable.colliders(parsed.atmo), made when not given
 ---@param props AtmoPlayCollider[]? its second result
 ---@return PlayablePlan
 function Playable.poolPlan(parsed, colliders, props)
-    local params = parsed.playable or {}
+    local params = Playable.params(parsed)
     local used = {}
     for _, obj in ipairs(parsed.env_obj or {}) do used[obj.id] = true end
     local free, freeDynamic = {}, {}
@@ -172,10 +220,16 @@ function Playable.poolPlan(parsed, colliders, props)
     end
     if not colliders then colliders, props = Playable.colliders(parsed.atmo) end
     props = props or {}
-    -- the same colliders (an unchanged atmo) and free ids: the same plan. Every edit of a playable mod reloads,
-    -- and planning a 5k atmo took ~95 ms
-    local key = table.concat(free, ",") .. "|" .. table.concat(freeDynamic, ",") .. "|" .. tostring(params.radius) ..
-        "|" .. tostring(params.dradius)
+    local real = Playable.realObjects(parsed, colliders)
+    -- the same colliders (an unchanged atmo), real objects and free ids: the same plan. Every edit of a playable
+    -- mod reloads, and planning a 5k atmo took ~95 ms
+    local parts = { table.concat(free, ","), table.concat(freeDynamic, ","), tostring(params.radius),
+        tostring(params.dradius) }
+    for _, obj in ipairs(real) do
+        parts[#parts + 1] = obj.id
+        for _, k in ipairs(REAL_KEYS) do parts[#parts + 1] = obj.props[k] or "" end
+    end
+    local key = table.concat(parts, "|")
     if planCache.colliders == colliders and planCache.props == props and planCache.key == key then
         return planCache.plan
     end
@@ -190,8 +244,9 @@ function Playable.poolPlan(parsed, colliders, props)
         dynamic = #real > 0 and Pool.plan(real, freeDynamic, tonumber(params.dradius) or Dynamics.DEFAULT_RADIUS).objects
             or {}
     end
-    local plan = Pool.plan(colliders, free, tonumber(params.radius) or Playable.DEFAULT_RADIUS)
-    local result = { objects = plan.objects, groups = plan.groups, freeIds = #free, solid = #colliders,
+    local all, fixed = Playable.withCopies(colliders, real, #(parsed.atmo or {}))
+    local plan = Pool.plan(all, free, tonumber(params.radius) or Playable.DEFAULT_RADIUS, fixed)
+    local result = { objects = plan.objects, real = real, groups = plan.groups, freeIds = #free, solid = #colliders,
         atmo = #(parsed.atmo or {}), props = #props, dynamic = dynamic, park = park }
     planCache = { colliders = colliders, props = props, key = key, plan = result }
     return result
@@ -315,8 +370,24 @@ local function parkObject(id, platform)
     return obj
 end
 
+---A real object as the file writes it: marked, its flag written (Atmo Play reads lines, not the game). The data's
+---object is left as it is
+---@param obj FileParserEnvObj
+---@return FileParserEnvObj
+local function markedReal(obj)
+    local out = ModData.copy(obj)
+    out.props = ModData.copy(obj.props)
+    out.lines = { { raw = Format.REAL_MARKER } }
+    for _, line in ipairs(obj.lines or {}) do out.lines[#out.lines + 1] = line end
+    if out.props.flag == nil then
+        local ok, flag = pcall(get_obj_flag, obj.id - 1)
+        out.props.flag = tostring(ok and tonumber(flag) or Colliders.STATIC_FLAG)
+    end
+    return out
+end
+
 ---The playable mod's text: note, mod with pools, header, atmo
----@param parsed FileParserResult with .playable set
+---@param parsed FileParserResult
 ---@param atmoText string the atmo as its file would hold it (Atmo.text)
 ---@param colliders AtmoPlayCollider[]? Playable.colliders(parsed.atmo), made when not given
 ---@param props AtmoPlayCollider[]? its second result
@@ -326,7 +397,12 @@ function Playable.text(parsed, atmoText, colliders, props)
     local plan = Playable.poolPlan(parsed, colliders, props)
     local copy = ModData.copy(parsed)
     copy.env_obj = {}
-    for _, obj in ipairs(parsed.env_obj or {}) do copy.env_obj[#copy.env_obj + 1] = obj end
+    -- by id: a reused plan may hold an older copy of the objects (undo restores copies)
+    local marked = {}
+    for _, obj in ipairs(plan.real) do marked[obj.id] = true end
+    for _, obj in ipairs(parsed.env_obj or {}) do
+        copy.env_obj[#copy.env_obj + 1] = marked[obj.id] and markedReal(obj) or obj
+    end
     for _, p in ipairs(plan.objects) do copy.env_obj[#copy.env_obj + 1] = poolObject(p.id, p.group) end
     local looks, laid = Playable.propLooks(props), {}
     for _, p in ipairs(plan.dynamic) do
@@ -340,7 +416,8 @@ function Playable.text(parsed, atmoText, colliders, props)
     end
     if plan.park and #plan.dynamic > 0 then copy.env_obj[#copy.env_obj + 1] = parkObject(plan.park, platform) end
     table.sort(copy.env_obj, function(a, b) return a.id < b.id end)
-    local out = { FileHandler.withNote(FileHandler.modText(copy), Format.NOTE), "", Format.headerLine(parsed.playable) }
+    local out = { FileHandler.withNote(FileHandler.modText(copy), Format.NOTE), "",
+        Format.headerLine(Playable.params(parsed)) }
     MGE.Atmo.appendHidden(out, atmoText)
     return table.concat(out, "\n"), plan
 end
@@ -353,66 +430,6 @@ function Playable.workingText(parsed)
     Playable.loadedKey = Playable.poolSplitKey(parsed.atmo)
     return (Playable.text(parsed, "", Playable.colliders(parsed.atmo))) -- passes both colliders and props
 end
-
----------------------------------------------------------------------------------------------------- the switch
-
-local function refreshRow()
-    if MGE.EditorRows then MGE.EditorRows.refreshBlocks({ "playable" }) end
-end
-
----Playable: convertible objects into the atmo and the mod marked playable (one undo step)
----@return boolean on
-local function turnOn()
-    ModData.refreshJointIds()
-    local count = 0
-    for _, obj in ipairs(ModData.parsed.env_obj) do
-        obj.selected = Playable.convertible(obj) or nil
-        if obj.selected then count = count + 1 end
-    end
-    for _, obj in ipairs(ModData.parsed.atmo or {}) do obj.selected = nil end
-    -- nothing solid yet is fine: atmo shapes added later are solid
-    -- set before moveIn commits, so one undo takes both back
-    ModData.parsed.playable = { rule = Playable.DEFAULT_RULE, radius = Playable.DEFAULT_RADIUS }
-    if count > 0 then
-        AtmoLayer.moveIn(true) -- marked for Default; commits and applies
-    else
-        History.commit()
-        MGE.apply()
-    end
-    return true
-end
-
----Default: not playable, and objects Playable moved return as far as ids allow. One undo step
-local function turnOff()
-    local marked = {}
-    for _, obj in ipairs(ModData.parsed.atmo or {}) do
-        obj.selected = nil
-        if obj.props[AtmoLayer.FROM_KEY] then marked[#marked + 1] = obj end
-    end
-    for _, obj in ipairs(ModData.parsed.env_obj) do obj.selected = nil end
-    ModData.parsed.playable = nil
-    local back = AtmoLayer.returnObjects(marked)
-    for i = 1, back do marked[i].selected = true end
-    History.commit()
-    MGE.apply()
-    if back < #marked then MGE.say((#marked - back) .. " stay in the atmo: no free ids") end
-end
-
----The World tab's Atmo switch (Playable / Default), one undo step
----@param on boolean
----@return boolean changed
-function Playable.setPlayable(on)
-    local changed = false
-    if on and not Playable.isOn() then
-        changed = turnOn()
-    elseif not on and Playable.isOn() then
-        turnOff()
-        changed = true
-    end
-    refreshRow()
-    return changed
-end
-
 
 ---------------------------------------------------------------------------------------------------- playing in the editor
 
@@ -495,9 +512,34 @@ local function runDynamics(fn, ws)
     end
 end
 
+---@type AtmoPlayRealSet? the mod's objects in the pool: hidden from a fight's first frame, shown at frame 0 (editing)
+local realSet = nil
+---@type FileParserEnvObj[] those objects in the data, while hidden (Highlight draws them as the atmo)
+local hiddenReal = {}
+---@type table<integer, boolean> their 0-based ids, while hidden
+local hiddenIds = {}
+
+---The pooled objects hidden now (Highlight draws them with the atmo where the data has them), nil when none
+---@return FileParserEnvObj[]?
+function Playable.hiddenReal()
+    return realSet ~= nil and realSet.hidden and hiddenReal[1] ~= nil and hiddenReal or nil
+end
+
+---@param id integer 0-based
+---@return boolean hidden as a pooled object now (its copy is drawn)
+function Playable.isHiddenReal(id)
+    return realSet ~= nil and realSet.hidden and hiddenIds[id] == true
+end
+
+local function showReal()
+    if realSet and realSet.hidden then Driver.setRealHidden(realSet, false) end
+end
+
 ---After every reload: a driver for the loaded file's pool (and props), placed for this fight
 function Playable.onMatchBegin()
     driver, dynamics = nil, nil
+    showReal() -- editing is at frame 0: the objects where they are, as the game loaded them
+    realSet, hiddenReal, hiddenIds = nil, {}, {}
     Dynamics.release() -- the last props' buffers
     -- every exit without props restores the replay cache
     if not Playable.isOn() then
@@ -511,20 +553,34 @@ function Playable.onMatchBegin()
     end
     -- an opened mod's pools were planned for its atmo
     Playable.loadedKey = Playable.loadedKey or Playable.poolSplitKey(ModData.parsed.atmo)
-    local colliders, props = Playable.colliders(ModData.parsed.atmo)
-    local pool, err = Pool.new(loaded.poolObjects, colliders, ModData.parsed.playable)
+    local atmoColliders, props = Playable.colliders(ModData.parsed.atmo)
+    local real = loaded.realObjects or {}
+    local colliders = Playable.withCopies(atmoColliders, real, #(ModData.parsed.atmo or {}))
+    local objects = {}
+    for _, obj in ipairs(loaded.poolObjects) do objects[#objects + 1] = obj end
+    for _, obj in ipairs(real) do objects[#objects + 1] = obj end
+    local pool, err = Pool.new(objects, colliders, Playable.params(ModData.parsed))
     if not pool then
         MGE.say("playable: " .. tostring(err))
         setReplayCache(false)
         return
     end
     driver = Driver.new(pool)
+    realSet = Driver.realSet(real)
+    if realSet then
+        local byId = {}
+        for _, obj in ipairs(ModData.parsed.env_obj or {}) do byId[obj.id] = obj end
+        for _, obj in ipairs(real) do
+            hiddenIds[obj.id - 1] = true
+            if byId[obj.id] then hiddenReal[#hiddenReal + 1] = byId[obj.id] end
+        end
+    end
     local skip = {}
     for _, object in ipairs(loaded.dynamicObjects or {}) do skip[object.id] = true end
     driver.follow = Driver.dynamicIds(skip)
     if #props > 0 then
         -- the mod's dynamic objects push props too
-        local params = { dradius = ModData.parsed.playable.dradius, follow = driver.follow,
+        local params = { dradius = Playable.params(ModData.parsed).dradius, follow = driver.follow,
             statics = colliders, level = Playable.flightLevel, pauseFar = Playable.pauseFar }
         dynamics = Dynamics.new(loaded.dynamicObjects or {}, props, params)
         local d = dynamics
@@ -596,7 +652,13 @@ local function watchReplay()
     local ws = get_world_state()
     if ws.replay_mode > 0 then runDynamics(Dynamics.draw, ws) end
 end
-add_hook("pre_draw", PLAY_HOOKS, watchReplay)
+---pre_draw: pooled objects shown at frame 0 (editing), hidden from the first moved frame (fights and replays) and
+---again after a replay showed them; replays' props
+function Playable.preDraw()
+    if realSet then Driver.keepReal(realSet, get_world_state().match_frame >= Driver.FIRST_FRAME) end
+    watchReplay()
+end
+add_hook("pre_draw", PLAY_HOOKS, function() Playable.preDraw() end)
 -- and every physics frame, so no take or release falls between drawn frames; also samples players for
 -- far props' pauses (same in fights and replays)
 add_hook("enter_frame", PLAY_HOOKS, function()
@@ -605,7 +667,8 @@ add_hook("enter_frame", PLAY_HOOKS, function()
 end)
 table.insert(MGE.onQuit, function()
     remove_hooks(PLAY_HOOKS)
-    driver, dynamics = nil, nil
+    showReal()
+    driver, dynamics, realSet = nil, nil, nil
     setReplayCache(false)
 end)
 

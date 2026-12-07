@@ -6,11 +6,11 @@ local Builder = ATMOPLAY.Builder
 
 local ATMO = {
     "shader dark",
-    "env_obj wall", "   shape box", "   pos 1 0 1", "   sides 0.5 4 2",
-    "env_obj floor", "   shape box", "   pos 0 0 -0.1", "   sides 6 6 0.2", "   bounce 0.5",
-    "env_obj ball", "   shape sphere", "   pos 0 2 1", "   sides 0.3 0 0",
-    "env_obj clip", "   shape box", "   pos -1 0 1", "   sides 0.2 4 2", "   visible 0",
-    "env_obj far", "   shape box", "   pos 50 0 0", "   sides 1 1 1",
+    "env_obj wall", "   collide 1 1", "   shape box", "   pos 1 0 1", "   sides 0.5 4 2",
+    "env_obj floor", "   collide 1 1", "   shape box", "   pos 0 0 -0.1", "   sides 6 6 0.2", "   bounce 0.5",
+    "env_obj ball", "   collide 1 1", "   shape sphere", "   pos 0 2 1", "   sides 0.3 0 0",
+    "env_obj clip", "   collide 1 1", "   shape box", "   pos -1 0 1", "   sides 0.2 4 2", "   visible 0",
+    "env_obj far", "   collide 1 1", "   shape box", "   pos 50 0 0", "   sides 1 1 1",
 }
 
 ---A fake game: files by path, hooks, world, a log of every object call
@@ -149,10 +149,45 @@ local function run(name, fn)
     end)
 end
 
-run("a drawn mod (MGE's Default): its atmo drawn, nothing moved", function(game)
+run("pooled mod objects: hidden from match_begin, their copies drawn, hidden again after a replay showed them", function(game)
+    local base = { "env_obj 60", "    shape box", "    pos 3 0 -0.1", "    sides 6 6 0.2", "    flag 8", "    bounce 0.5" }
+    local lines, stats = Builder.build(base, ATMO, { maxId = 56 })
+    T.eq(stats.pooled, 1, "the floor's group: pooled")
+    game.files["../data/mod/real.tbm"] = table.concat(lines, "\n")
+    game.objects[59] = true
+    local vis = {}
+    local saved = { set_obj_vis = set_obj_vis, get_obj_vis = rawget(_G, "get_obj_vis") }
+    local log = set_obj_vis
+    set_obj_vis = function(id, v)
+        vis[id] = v
+        log(id, v)
+    end
+    get_obj_vis = function(id) return vis[id] or 1 end
+    local ok, err = pcall(function()
+        local Runtime = startRuntime()
+        game.lm("real.tbm")
+        local loaded = Runtime.state.loaded
+        T.ok(loaded ~= nil, "playable")
+        T.eq(#loaded.file.real, 1, "the marked object read")
+        T.eq(vis[59], 0, "hidden at match_begin")
+        T.eq(#loaded.pool.entries, 6, "five pool objects and the marked one")
+        T.eq(Runtime.state.drawer.count, 5, "wall, floor, ball, far and the copy (clip is visible 0)")
+        for _, id in ipairs(Runtime.state.drawer.gameObjects) do T.ok(id ~= 59, "the game doesn't draw it") end
+        vis[59] = 1 -- a replay shows the file's visibility
+        game.fire("pre_draw")
+        T.eq(vis[59], 0, "hidden again before drawing")
+        local before = #game.log
+        game.fire("pre_draw")
+        T.eq(#game.log, before, "while hidden: nothing set")
+    end)
+    set_obj_vis, get_obj_vis = saved.set_obj_vis, saved.get_obj_vis
+    if not ok then error(err) end
+end)
+
+run("a drawn mod (no solid atmo): its atmo drawn, nothing moved", function(game)
     local Format = ATMOPLAY.Format
     local lines = { Format.DRAW_NOTE, "env_obj 1", "    shape box", "    flag 8", "",
-        Format.headerLine({ mode = Format.DRAW_MODE }) }
+        Format.headerLine({}) }
     for _, line in ipairs(ATMO) do lines[#lines + 1] = Format.ATMO_PREFIX .. line end
     game.files["../data/mod/drawn.tbm"] = table.concat(lines, "\n")
     local Runtime = startRuntime(true) -- its commands: dev builds only
@@ -471,8 +506,8 @@ run("replays are watched in pre_draw (before anything is drawn), fights in draw2
     -- a playable mod with one prop and one dynamic pool object, written as MGE writes them
     game.files["../data/mod/props.tbm"] = table.concat({
         "env_obj 1", "    #atmoplay dynamic", "    shape box", "    pos -48 0 50000.76", "    sides 0.4 0.4 0.4",
-        "    flag 0", "", "#atmoplay v1 rule=1 radius=4 dradius=2",
-        "#@ env_obj crate", "#@    shape box", "#@    pos 1 0 1", "#@    sides 0.4 0.4 0.4", "#@    flag 0",
+        "    flag 0", "", "#atmoplay v2 rule=1 radius=4 dradius=2",
+        "#@ env_obj crate", "#@    collide 1 1", "#@    shape box", "#@    pos 1 0 1", "#@    sides 0.4 0.4 0.4", "#@    flag 0",
     }, "\n")
     game.objects[0] = true
     local Runtime = startRuntime()
@@ -565,8 +600,8 @@ end)
 
 run("a playable mod whose props never become real (no dynamic pool) still flies them", function(game)
     game.files["../data/mod/ghosts.tbm"] = table.concat({
-        "#atmoplay v1 rule=1 radius=4",
-        "#@ env_obj ghost", "#@    shape box", "#@    pos 1 0 1", "#@    sides 0.4 0.4 0.4", "#@    flag 0",
+        "#atmoplay v2 rule=1 radius=4",
+        "#@ env_obj ghost", "#@    collide 1 1", "#@    shape box", "#@    pos 1 0 1", "#@    sides 0.4 0.4 0.4", "#@    flag 0",
         "#@    thrust 1 0 15 0", "#@    prop_collide 0 0 1",
     }, "\n")
     local Runtime = startRuntime()
@@ -748,7 +783,7 @@ end)
 run("video: on videos play from the load; the player's Video off loads nothing, screens black", function(game)
     local Format = ATMOPLAY.Format
     local lines = { "env_obj 1", "    shape box", "    flag 8", "", Format.headerLine({ mode = Format.DRAW_MODE }) }
-    for _, line in ipairs({ "env_obj screen", "shape box", "pos 0 6 3", "sides 6.4 0.2 4.8", "video clip" }) do
+    for _, line in ipairs({ "env_obj screen", "   collide 1 1", "shape box", "pos 0 6 3", "sides 6.4 0.2 4.8", "video clip" }) do
         lines[#lines + 1] = Format.ATMO_PREFIX .. line
     end
     for _, line in ipairs({ "#atmovideo 2 name=clip fps=10 frames=1 per=4 x", "#vf", "#v abc", "#va", "#v def", "#atmovideo end" }) do
@@ -809,7 +844,7 @@ end)
 run("video: a game without PNG textures (5.76): black screens, no sound, said once", function(game)
     local Format = ATMOPLAY.Format
     local lines = { "env_obj 1", "    shape box", "    flag 8", "", Format.headerLine({ mode = Format.DRAW_MODE }) }
-    for _, line in ipairs({ "env_obj screen", "shape box", "pos 0 6 3", "sides 6.4 0.2 4.8", "video clip" }) do
+    for _, line in ipairs({ "env_obj screen", "   collide 1 1", "shape box", "pos 0 6 3", "sides 6.4 0.2 4.8", "video clip" }) do
         lines[#lines + 1] = Format.ATMO_PREFIX .. line
     end
     for _, line in ipairs({ "#atmovideo 2 name=clip fps=10 frames=1 per=4 x", "#vf", "#v abc", "#atmovideo end" }) do
@@ -853,8 +888,8 @@ end)
 run("video: a screen whose video isn't in the mod plays from a video folder, quietly", function(game)
     local Format = ATMOPLAY.Format
     local lines = { "env_obj 1", "    shape box", "    flag 8", "", Format.headerLine({ mode = Format.DRAW_MODE }) }
-    for _, line in ipairs({ "env_obj a", "shape box", "pos 0 6 3", "sides 6.4 0.2 4.8", "video clip",
-        "env_obj b", "shape box", "pos 9 6 3", "sides 6.4 0.2 4.8", "video mine" }) do
+    for _, line in ipairs({ "env_obj a", "   collide 1 1", "shape box", "pos 0 6 3", "sides 6.4 0.2 4.8", "video clip",
+        "env_obj b", "   collide 1 1", "shape box", "pos 9 6 3", "sides 6.4 0.2 4.8", "video mine" }) do
         lines[#lines + 1] = Format.ATMO_PREFIX .. line
     end
     for _, line in ipairs({ "#atmovideo 2 name=clip fps=10 frames=1 per=4 x", "#vf 1 7", "#v abc", "#atmovideo end" }) do
@@ -895,8 +930,8 @@ end)
 run("video: left in the mod file, never read whole; loaded again only when the file changes", function(game)
     local Format = ATMOPLAY.Format
     local head = table.concat({ "env_obj 1", "    flag 8", "", Format.headerLine({ mode = Format.DRAW_MODE }),
-        "#@ env_obj screen", "#@ shape box", "#@ pos 0 6 3", "#@ sides 6.4 0.2 4.8", "#@ video clip",
-        "#@ env_obj second", "#@ shape box", "#@ pos 3 6 3", "#@ video two" }, "\r\n") .. "\r\n"
+        "#@ env_obj screen", "#@    collide 1 1", "#@ shape box", "#@ pos 0 6 3", "#@ sides 6.4 0.2 4.8", "#@ video clip",
+        "#@ env_obj second", "#@    collide 1 1", "#@ shape box", "#@ pos 3 6 3", "#@ video two" }, "\r\n") .. "\r\n"
     local block = "#atmovideo 2 name=clip fps=10 frames=1 per=4 x\r\n#vf\r\n#v abc\r\n#atmovideo end\r\n"
     block = block .. "#atmovideo 2 name=two fps=10 frames=1 per=4 x\r\n#vf\r\n#v xyz\r\n#atmovideo end\r\n"
     local text = head .. block
@@ -990,7 +1025,7 @@ end)
 run("video: a screen the maker turned off stays black, the others play", function(game)
     local Format = ATMOPLAY.Format
     local lines = { "env_obj 1", "    shape box", "    flag 8", "", Format.headerLine({ mode = Format.DRAW_MODE }) }
-    for _, line in ipairs({ "env_obj screen", "shape box", "pos 0 6 3", "sides 6.4 0.2 4.8", "video clip",
+    for _, line in ipairs({ "env_obj screen", "   collide 1 1", "shape box", "pos 0 6 3", "sides 6.4 0.2 4.8", "video clip",
         "video_off 1" }) do
         lines[#lines + 1] = Format.ATMO_PREFIX .. line
     end
@@ -1019,7 +1054,7 @@ end)
 local function tvWithSound(game)
     local Format = ATMOPLAY.Format
     local lines = { "env_obj 1", "    shape box", "    flag 8", "", Format.headerLine({ mode = Format.DRAW_MODE }) }
-    for _, line in ipairs({ "env_obj screen", "shape box", "pos 0 6 3", "sides 6.4 0.2 4.8", "video clip" }) do
+    for _, line in ipairs({ "env_obj screen", "   collide 1 1", "shape box", "pos 0 6 3", "sides 6.4 0.2 4.8", "video clip" }) do
         lines[#lines + 1] = Format.ATMO_PREFIX .. line
     end
     for _, line in ipairs({ "#atmovideo 2 name=clip fps=10 frames=1 per=4 x", "#vf", "#v abc", "#va", "#v def",

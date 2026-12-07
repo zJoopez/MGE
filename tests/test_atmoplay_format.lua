@@ -4,9 +4,9 @@ local Format = ATMOPLAY.Format
 
 T.test("header line round trip", function()
     local line = Format.headerLine({ rule = 1, radius = 4 })
-    T.eq(line, "#atmoplay v1 rule=1 radius=4", "written")
+    T.eq(line, "#atmoplay v2 rule=1 radius=4", "written")
     local h = Format.parseHeader(line)
-    T.eq(h.version, 1, "version")
+    T.eq(h.version, 2, "version")
     T.eq(h.rule, 1, "rule")
     T.eq(h.radius, 4, "radius")
     T.eq(Format.parseHeader("#atmoplay v1 radius=2.5").radius, 2.5, "fractional radius")
@@ -32,7 +32,7 @@ env_obj 50
    friction 10000
    #atmoplay pool
 player 0
-#atmoplay v1 rule=1 radius=4
+#atmoplay v2 rule=1 radius=4
 #@ shader dark
 #@ env_obj a
 #@    shape box
@@ -118,4 +118,75 @@ env_obj 49
     T.eq(file.own[1].id, 1, "in file order")
     T.eq(file.own[2].visible, "0", "visible line kept")
     T.eq(file.own[3].id, 3, "a model too: the game draws it")
+end)
+
+T.test("pooled mod objects: marked blocks read with their lines, kept by split without the marker", function()
+    local lines = {
+        "env_obj 3", "    " .. Format.REAL_MARKER, "    shape box", "    pos 1 2 3", "    color 3 0.5 0.5 2",
+        "    flag 8", "    visible 0",
+        "env_obj 4", "    shape box", "    pos 0 0 0",
+        "", Format.headerLine({ rule = 1, radius = 4 }), "#@ env_obj wall", "#@    pos 0 0 0",
+    }
+    local file = Format.read(lines)
+    T.eq(#file.real, 1, "one marked object")
+    T.eq(file.real[1].id, 3, "its id")
+    T.eq(file.real[1].props.pos, "1 2 3", "its lines")
+    T.eq(file.real[1].visible, "0", "its visible line")
+    T.eq(#file.own, 1, "the game draws only the other one")
+    T.eq(file.own[1].id, 4, "4")
+    local split = Format.split(lines)
+    T.eq(#split.pool, 0, "not a pool block")
+    T.ok(T.find(split.lines, "env_obj 3") ~= nil, "the block kept")
+    T.eq(T.find(split.lines, "    " .. Format.REAL_MARKER), nil, "without its marker")
+    T.ok(T.find(split.lines, "    flag 8") ~= nil, "with its lines")
+    local copies = Format.copyEntities(file.real)
+    T.eq(copies[1].name, Format.COPY_PREFIX .. "3", "a name no atmo entity has")
+    T.eq(copies[1].props.color, "2 0.5 0.5 1", "colors clamped as an atmo reads them")
+    T.eq(file.real[1].props.color, "3 0.5 0.5 2", "the file's object unchanged")
+end)
+
+T.test("draw-only: a header without a rule", function()
+    T.ok(Format.isDrawOnly(Format.parseHeader(Format.headerLine({}))), "no rule")
+    T.eq(Format.headerLine({}), "#atmoplay v2 mode=draw", "mode=draw for released Atmo Play")
+    T.ok(Format.isDrawOnly(Format.parseHeader("#atmoplay v1 mode=draw")), "an older drawn mod's header")
+    T.ok(not Format.isDrawOnly(Format.parseHeader(Format.headerLine({ rule = 1, radius = 4 }))), "with a rule: pools")
+end)
+
+T.test("v1 playable mods: collide lines that play the same", function()
+    local atmo = {
+        "shader A Day", "",
+        "env_obj wall", "   shape box", "   flag 8", "",                         -- static: was solid
+        "env_obj crate", "   shape box", "   flag 0", "   prop_collide 1 0 1", "", -- prop: player, atmo
+        "env_obj ball", "   flag 0", "   prop_collide 0 0 0",                     -- prop: never real
+        "env_obj old", "   flag 0", "   prop_real 0",                            -- older keys: hits on
+        "env_obj plain", "   flag 0",                                            -- no line: all on
+        "env_obj set", "   flag 0", "   collide 0 1", "   prop_collide 1 1 1",     -- has collide: kept as is
+        "env_obj bare",
+    }
+    local out = Format.upgradeAtmo(Format.parseHeader("#atmoplay v1 rule=1 radius=4"), atmo)
+    local function block(name)
+        local lines, inside = {}, false
+        for _, line in ipairs(out) do
+            if line:match("^env_obj ") then inside = line == "env_obj " .. name
+            elseif inside and line ~= "" then lines[#lines + 1] = line end
+        end
+        return table.concat(lines, "|")
+    end
+    T.eq(block("wall"), "   shape box|   flag 8|   collide 1 1", "static solid, indent kept")
+    T.eq(block("crate"), "   shape box|   flag 0|   collide 1 1", "Dynamic or Atmo -> Objects")
+    T.eq(block("ball"), "   flag 0|   collide 0 0", "all off")
+    T.eq(block("old"), "   flag 0|   collide 0 1", "prop_real off, hits on")
+    T.eq(block("plain"), "   flag 0|   collide 1 1", "missing: on")
+    T.eq(block("set"), "   flag 0|   collide 0 1|   prop_collide 1 1 1", "an existing collide wins")
+    T.eq(block("bare"), "    collide 1 1", "no flag: static")
+    T.eq(out[1], "shader A Day", "other lines kept")
+    T.eq(out[2], "", "blank kept")
+    T.eq(#Format.upgradeAtmo(Format.parseHeader(Format.headerLine({ rule = 1 })), atmo), #atmo, "v2: unchanged")
+    T.eq(#Format.upgradeAtmo(Format.parseHeader("#atmoplay v1 mode=draw"), atmo), #atmo, "v1 drawn: unchanged")
+end)
+
+T.test("v1 playable mods: read and split upgrade the atmo", function()
+    local lines = { "env_obj 1", "    shape box", "#atmoplay v1 rule=1 radius=4", "#@ env_obj a", "#@    flag 8" }
+    T.eq(Format.read(lines).atmo[3], "   collide 1 1", "Atmo Play")
+    T.eq(Format.split(lines).atmo[3], "   collide 1 1", "MGE")
 end)

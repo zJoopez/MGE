@@ -569,3 +569,21 @@ T.test("undo keeps the atmo selection by object, not by list position", function
     end
     T.eq(table.concat(selected, ","), "3 0 0", "C still selected (was: B, now at C's old position)")
 end)
+
+T.test("collide lines: To atmo writes none (drawn only), To objects drops it, an import's overflow is solid", function()
+    local a = object(60, { flag = "8" })
+    setup({ a })
+    a.selected = true
+    AtmoLayer.moveIn()
+    T.eq(a.props.collide, nil, "To atmo: no collide line")
+    a.props.collide = "1 1"
+    a.selected = true
+    AtmoLayer.moveOut()
+    T.eq(a.kind, "env_obj", "back")
+    T.eq(a.props.collide, nil, "an object's collision is the game's: the line goes")
+    setup({})
+    local wall, set = object(1, { flag = "8" }), object(2, { flag = "8", collide = "1 0" })
+    AtmoLayer.add({ wall, set })
+    T.eq(wall.props.collide, "1 1", "overflow: solid")
+    T.eq(set.props.collide, "1 0", "a line it had stays")
+end)

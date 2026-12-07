@@ -79,7 +79,8 @@ local function run(tab, viewName, maxDraws, pieces, hidden)
     MGE.WorldSelect = { measureProjection = function() return view end }
     MGE.Video, MGE.isPlacing = nil, function() return false end
     MGE.History = { states = { {} }, index = 1 } -- else the atmo cells rebuild every frame
-    MGE.Playable = { drawGhosts = function() end, moving = function() return false end }
+    MGE.Playable = { drawGhosts = function() end, moving = function() return false end,
+        hiddenReal = function() return {} end, isHiddenReal = function() return false end }
     preview(pieces)
     Highlight.preview = pieces > 0 and function() return boxes, {} end or nil
     for _ = 1, 5 do draw3d() end

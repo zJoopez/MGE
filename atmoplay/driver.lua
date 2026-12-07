@@ -111,6 +111,53 @@ function Driver.dynamicIds(skip)
     return ids
 end
 
+---@class AtmoPlayRealSet the mod's objects in the pool: hidden while they serve it, their copies drawn instead
+---@field ids integer[] 0-based
+---@field shown integer[] each one's visibility as the file has it
+---@field sentinel integer? one the file shows: a replay resets visibility to the file's, and it shows again
+---@field hidden boolean
+
+---@param objects AtmoPlayRealObject[] Format.read's real
+---@return AtmoPlayRealSet?
+function Driver.realSet(objects)
+    if not objects[1] then return nil end
+    local set = { ids = {}, shown = {}, sentinel = nil, hidden = false }
+    for _, obj in ipairs(objects) do
+        local id = obj.id - 1
+        local shown = (obj.visible and obj.visible:match("^%s*0")) and 0 or 1
+        set.ids[#set.ids + 1], set.shown[#set.shown + 1] = id, shown
+        if shown == 1 and not set.sentinel then set.sentinel = id end
+    end
+    return set
+end
+
+---Hides or shows the set (shown: as the file has them)
+---@param set AtmoPlayRealSet
+---@param hidden boolean
+function Driver.setRealHidden(set, hidden)
+    for i, id in ipairs(set.ids) do
+        if get_obj_pos(id) ~= nil then pcall(set_obj_vis, id, hidden and 0 or set.shown[i]) end
+    end
+    set.hidden = hidden
+end
+
+---Each frame before drawing: hidden when `hide`, again after a reset (one get_obj_vis a frame)
+---@param set AtmoPlayRealSet
+---@param hide boolean
+function Driver.keepReal(set, hide)
+    if not hide then
+        if set.hidden then Driver.setRealHidden(set, false) end
+        return
+    end
+    if not set.hidden then
+        Driver.setRealHidden(set, true)
+        return
+    end
+    if not set.sentinel then return end
+    local ok, vis = pcall(get_obj_vis, set.sentinel)
+    if ok and tonumber(vis) and tonumber(vis) ~= 0 then Driver.setRealHidden(set, true) end
+end
+
 ---Start over: the next move assigns from scratch and sets every pool object again
 function Driver.reset(d)
     Pool.reset(d.pool)
@@ -132,6 +179,7 @@ function Driver.drive(d, ws)
     else
         centers = playerCenters(ws.num_players)
     end
+    local players = #centers
     for _, id in ipairs(d.follow or {}) do
         local x, y, z = get_obj_pos(id)
         if x then centers[#centers + 1] = { x, y, z } end
@@ -139,7 +187,7 @@ function Driver.drive(d, ws)
     if d.moreCenters then
         for _, c in ipairs(d.moreCenters()) do centers[#centers + 1] = c end
     end
-    local changes = Pool.step(d.pool, centers)
+    local changes = Pool.step(d.pool, centers, players)
     if d.onDrive then d.onDrive(changes, ws) end
     local force = d.force
     d.force = nil

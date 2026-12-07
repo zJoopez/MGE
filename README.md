@@ -27,7 +27,7 @@ The window has four lists, each with its own tabs. Rows are in collapsible group
 | **Objects** | **Core**: Transform (position, rotation, scale, color, shape, align), Physics (mass, friction, bounce, hardness, flags), Misc (visibility, model, reindexing ids, To atmo), Thrust (frames, direction, axes). **Joints**: the 24 joint slots; Place (position, Link, Align), Motor (axis, range, strength, velocity), Other (type, visibility). **Generate**: rows, rings and grids of new objects, each piece turned with Rot or the Rotate gizmo. |
 | **Atmo** | **Core**: Transform's rows as on Objects and To objects, no groups. **Generate**: as on Objects. **Atmo Play**: what only Atmo Play reads: Physics, Props (visibility, Collision, Motion), Thrust, Video (screens). |
 | **Players** | **Player**: start position, rotation, scale and part averages of the selected players, model reset. **Parts**: Transform, Physics, Thrust and Scoring of the selected body parts. **Joints**: Place, Motor, Physics and Scoring of the selected joints. |
-| **World** | The mod's name (where Save writes), its message lines (`|` starts the next one), the atmo's shader, Export (Atmo, Mod, +Video), Atmo: Playable / Default (a playable atmo mod, or the atmo only drawn), map import, Reset all (loads the classic mod). |
+| **World** | The mod's name (where Save writes), its message lines (`|` starts the next one), the atmo's shader, Export (Atmo, Mod, +Video), map import, Reset all (loads the classic mod). |
 
 - Number fields apply what you type when you leave them (click elsewhere) or press Enter, then show the
   new value as their placeholder. Esc while typing drops it. The Generate tab's fields keep their text:
@@ -144,20 +144,19 @@ Atmo objects are only drawn: tori fall through them. A **playable atmo mod** mak
 the **Atmo Play** script, which the players need: it moves hidden objects onto the atmo objects near
 each player, in fights, and the game records those moves, so replays need nothing extra.
 
-- **World → Atmo: Playable / Default** (for the whole mod, whatever is selected). Playable makes the mod playable, one undo step:
-  - its static objects move into the atmo (like To atmo; dynamic, joint-linked and model objects stay objects),
+- **Collision** (Atmo list, Atmo Play tab, Props): **Player** makes an atmo object solid near players,
+  **Objects** near the mod's dynamic objects and moving props (flying props hit it). Both off (the default, and
+  To atmo): only drawn. Map import's atmo overflow and atmo objects turned dynamic get both on.
+- A mod whose atmo has solid objects or props is **playable**; there's no switch:
   - fights in the editor are solid: MGE moves the pool with the same code Atmo Play uses (hide the window
     with F1 to play),
   - **Save** writes one file into `modmaker/` like any mod: the mod, its atmo inside it and a pool of hidden
     static objects on every free id. No separate `.atmo` file.
-
-  Default makes it an ordinary mod again (the atmo only drawn, still saved inside the mod). The objects Playable
-  moved into the atmo become objects again, on their old ids when those are free, as many as there are free ids;
-  MGE says how many stay in the atmo when ids run out (To objects moves them later). The atmo's own objects stay.
-  Playable marks the objects it moved with a `mge_was_object` line saved with the atmo (the game skips it).
-  Switching to Playable again moves static objects added since.
-- Opening a playable mod reads its atmo back into the Atmo list and the Atmo row shows Playable; the pool isn't shown
-  (it's made again from the free ids on every save and reload).
+  - the mod's own static objects stay (the mod works without Atmo Play). Those that match a solid atmo
+    object's material join the pool too: from frame 1 of a fight they're hidden and drawn as atmo (marked
+    `#atmoplay real`, a line the game skips).
+- Opening a playable mod reads its atmo back into the Atmo list; the pool isn't shown (it's made again from
+  the free ids on every save and reload).
 - Solid are boxes, spheres and capsules with a position. Custom models and objects with `count`, random
   (`rpos`, `rsize`), animated (`move`, `rotate`, draw functions) or parented lines are only drawn.
 - **Atmo Play** comes with MGE (`atmoplay.lua` and `atmoplay/` in MGE's folder: `/ls mge/atmoplay.lua`) and

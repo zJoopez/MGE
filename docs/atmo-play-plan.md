@@ -3,7 +3,7 @@
 Current design and the game facts it rests on. History: git log of this file.
 
 **Status:** works in game (fights, replays, two players, props). Single player and replays
-only (no online). Not deployed: no older playable mods to support (save again from MGE).
+only (no online). Released: older mods and their replays must keep playing (v1 upgrade below).
 
 **Why:** a mod holds 256 env objects, an atmo 5,000+ (only drawn). The mod's free ids are a hidden pool moved
 onto the atmo objects nearest each player, so only what a tori can touch is solid.
@@ -12,10 +12,11 @@ onto the atmo objects nearest each player, so only what a tori can touch is soli
 
 ```
 (the mod's own lines: gamerules, players, joints)
-env_obj <id>                  real objects: dynamic, joint-linked, model
+env_obj <id>                  the mod's objects; statics a copy stands in for:
+    #atmoplay real            marker (section 8)
 env_obj <id>                  static pool: hidden, every free static id
     #atmoplay pool            marker
-#atmoplay v1 rule=1 radius=4  header (version, pool rule)
+#atmoplay v2 rule=1 radius=4  header (version, pool rule; no rule: drawn only)
 #@ shader <name>              the atmo, every line commented out
 #@ env_obj 1 ...
 ```
@@ -23,11 +24,11 @@ env_obj <id>                  static pool: hidden, every free static id
 - The game skips `#` lines; its atmo parser reads only `shader`, `opt`, `env_obj`. 5k atmo as `#@ ` (1.6 MB,
   65k lines): `/lm` 39 ms, same as the pool alone (6.3 MB: 54 ms).
 - Without Atmo Play: live play falls through; replays play right (game replays the pool) but show no atmo.
-- **Drawn mods:** MGE's Default save keeps the atmo inside too, header `#atmoplay v1 mode=draw`
-  (`Format.isDrawOnly`), no pools. World > Export writes clean copies (`MGE - exp_<name>.atmo`,
+- **Drawn mods:** no solid atmo statics or props: header `mode=draw`, no rule (`Format.isDrawOnly`: no rule;
+  released code reads `mode=draw`), no pools or markers. World > Export writes clean copies (`MGE - exp_<name>.atmo`,
   `modmaker/exp_<name>.tbm`). Older mods open with their separate `.atmo`.
-- **Stays real:** dynamic objects, joint-linked objects (fixed ids), static model objects. Other statics move
-  into the atmo, marked `mge_was_object <id>` (`AtmoLayer.FROM_KEY`) so Default can move them back.
+- **One kind of mod:** the mod's objects stay (it plays without Atmo Play); Playable is derived
+  (`Playable.isOn()`: the atmo has solid statics or props).
 - **Pool groups** (`Colliders.groupKey`): shape | friction | hardness | bounce | flag bits. EOBJ records neither
   flag nor bounce and no friction setter exists, so each pool object is written with its group's values;
   nothing set live. Typical map: one group (dust2-5k: friction 10000, flag 8, bounce 0.1). `visible 0` statics
@@ -35,10 +36,10 @@ env_obj <id>                  static pool: hidden, every free static id
 
 ## 1. Builder
 
-MGE World > Atmo: Playable (`mge/utils/playable.lua`); offline `tools/atmoplay/build_playable.lua` +
+MGE Save (`mge/utils/playable.lua`); offline `tools/atmoplay/build_playable.lua` +
 `builder.lua`. Fills every free static id (above `MAX_NONSTATIC_OBJECTS` 48) with pool objects split by demand
-(`Pool.plan`: most objects of a group one player can reach), appends header + `#@ ` atmo. Converting is MGE's
-job; Atmo Play is player-side only.
+(`Pool.plan`: most objects of a group one player can reach), real objects counted as members (`Pool.plan`'s `fixed`),
+appends header + `#@ ` atmo. Atmo Play is player-side only.
 
 ## 2. Runtime
 
@@ -100,8 +101,8 @@ mge.zip has the modules too; atmoplay.zip = entry, `$AtmoPlayModules`, README (`
 
 ## 5. In MGE
 
-World > Atmo **Playable / Default** (one undo step): the working copy carries the pool, MGE runs the driver after
-each reload. A playable mod opens with its atmo in the Atmo list, pool left out of Objects. Atmo list edits (Core /
+No switch: a mod whose atmo has solid statics or props saves playable. The working copy carries the pool, MGE
+runs the driver after each reload (`Playable.loadedKey` / `poolSplitKey` decide reloads). A playable mod opens with its atmo in the Atmo list, pool left out of Objects. Atmo list edits (Core /
 Advanced panels) reload the working copy (`Rows.afterAtmoEdit`). F1 draws the atmo as in game. Atmo Play leaves
 playable mods to MGE while MGE runs.
 
@@ -125,7 +126,11 @@ size/mass/bounce (`Playable.propLooks`), parked on a hidden static platform **ab
   props on rewinds.
 - Flags set in fights only, when not 0. No mass line: flies with its pool object's `get_obj_mass`; Atmo list
   New writes mass 0.1.
-- **Collision:** `prop_collide <player> <dynamic> <atmo>` (no line: all on). Player / Dynamic: what it turns real for (both off: never real). Atmo: drawn flights hit other props.
+- **Collision:** `collide <player> <objects>`, statics and props alike (no line: both off, drawn only; not a game
+  keyword). Player: real near players. Objects: real near the mod's dynamic objects and moving carried props
+  (chain); drawn flights hit it. Once real it hits everything (the game can't filter). MGE writes `collide 1 1` on
+  map import's atmo overflow (`AtmoLayer.add`) and an atmo object turned dynamic in Flags; the builder on every atmo
+  object without a line.
   Props overlapping at placement never push each other (`Flight.overlap`).
 - **Motion:** `prop_motion 1` Active flies from frame 0; `0` waits until reached; no line: active with a pushing
   thrust (`Colliders.startsActive`).
@@ -184,90 +189,33 @@ MGE draws every shape.
 faces merge. Shade darkens by 0.2 x (1 - e^(-d / 20)) in 16 bands (0.35 / 0.6 looked dark; on / off is enough).
 ~0.2 ms a frame offline (dust2-5k, 1000 draws). Screens and prop ghosts unshaded.
 
-## Plan: real objects in the pool (not built)
+## 8. Real objects in the pool
 
-**Goal:** one kind of mod, no World > Atmo Playable / Default. The mod's static objects stay real (a mod without
-Atmo Play keeps them), and Atmo Play also uses them as pool objects.
+The mod's poolable statics (static, not joint-linked, not a model, with a position; group among the atmo's solid
+colliders: `Playable.realObjects`) are also pool objects. Why: map import fills free ids with the biggest boxes,
+leaving a pool of few free ids.
 
-**Why pool them:** map import fills the free ids with the biggest boxes (`objectBudget`), so pooling free ids alone
-leaves an imported map almost no pool. Pooling real objects only when ids run short would add a second path, and
-it would only save looks: objects carry no textures, so a copy looks the same.
-
-**Measured** (user, 2026-12-06): `set_obj_vis(id, 0)` hides a static mod object live, through turns, and works
-while a replay plays. Replays don't record it (cache off: a replay shows the file's visibility). A hidden dynamic
-is drawn at the world center: don't hide dynamic objects.
-
-**Format**
-- Real static objects that can be pooled (`Playable.convertible`'s rule: static, not joint-linked, not a model)
-  get a marker `#atmoplay real` in their block, like `#atmoplay pool`. Nothing else is written: Atmo Play builds
-  each one's copy (an atmo collider, drawn) from its own `env_obj` lines (same keys as atmo lines), after the
-  atmo's colliders so `index` stays stable. Copies are always solid (`collide` ignored: they're real objects).
-  MGE writes a missing `flag` line on marked objects (`writeMissingLines`): Atmo Play reads lines, not the game.
-- `Format.split` keeps a real block and drops only its marker (it drops every marked block today: MGE would lose
-  the objects). `Format.read` gives real blocks with their keys (`own` has only id and visible now).
-- Header `#atmoplay v1 rule=1 radius=4` and markers only when the atmo has solid statics or props; else the
-  header is draw-only and real objects stay unmarked (nothing to pool for). `mode=draw` and `Format.isDrawOnly`
-  go: draw-only = no pool objects and no real ones. v1 kept (not deployed).
-- **Collision** for props and static atmo: `prop_collide <player> <dynamic> <atmo>` becomes `collide <player>
-  <objects>` (not a game keyword, checked in toribash.exe). Atmo list row: Player / Objects.
-  - **No line = both off** (drawn only, as the game's own atmo and To Atmo's tooltip say). MGE writes `collide 1 1`
-    where solid is the point: map import's atmo overflow (`AtmoLayer.add` from `Assets.addObjects`) and an atmo
-    object turned dynamic in Flags (`buildFlags`), only when it has no line yet.
-  - Player: becomes real near players.
-  - Objects (today's Dynamic + Atmo): becomes real near the mod's dynamic objects and when a moving carried prop
-    touches it (chain); drawn flights hit it.
-  - Both off: drawn only (statics: no collider; props: never real, as now).
-  - Lost combinations: real near dynamic objects but drawn flights pass through, and the reverse.
-  - Once real, a pool object hits everything (the game can't filter): the bits only say when it becomes real and
-    what drawn flights hit.
-
-**Pool:** rule 1, plus center kinds: each center is a player or an object (the mod's dynamic objects, carried
-props); `wanted` skips a collider whose bit for that kind is off. Drawn flights get only statics with Objects on
-(`Dynamics.new`'s `statics`). Real objects are ordinary pool members of their own group (shape, friction,
-hardness, bounce, flag bits; never set live). Their copies are ordinary colliders: any pool object serves them on demand,
-no home. `Pool.plan` counts real objects as members of their groups already; free ids split as now on top. Idle
-real objects park like the rest (one replay line each when first parked).
-A real object never changes group (no shape / friction / hardness setter; flag, bounce not recorded), so only
-free ids follow demand: enough free ids or matching materials is the mod maker's job (no conversion, no warning).
-
-**Hiding:** while Atmo Play runs, every pooled real object is hidden from `match_begin` and its copy is drawn.
-A replay resets visibility to the file's, and R mid-fight fires only `leave_game`: each draw reads one pooled
-object's `get_obj_vis` and hides them all again when it shows (one call a frame). Objects with `visible 0` in the
-file have no drawn copy. Quit / a normal mod: nothing to undo (the next load resets objects).
-
-**Drawing:** `Drawer.gameObjects` skips pooled real objects; their copies are atmo draws (Max draws). Copies are
-plain shapes and colors: whatever the drawer can't show on a real object is lost while Atmo Play runs.
-
-**MGE**
-- Remove: the Atmo row (`buildPlayableRow`, `Playable.setPlayable` / `turnOn` / `turnOff`), `AtmoLayer.moveIn`'s
-  `mark` and `FROM_KEY` / `mge_was_object`. To Atmo / To Objects stay (user moves).
-- `Playable.isOn()` derived: the atmo has solid objects or props. `parsed.playable` keeps rule / radius / dradius.
-- Objects and Atmo lists, undo: unchanged (no stored copies).
-- Editing is at frame 0; the driver moves from frame 1 (`Driver.FIRST_FRAME`), so real objects are visible and in
-  place while editing. From frame 1 of a test fight MGE hides them and draws their copies (`AtmoLayer.ghost`).
-  `match_begin` sets them visible again itself (file visibility), not trusting a reset. A selected, moved object
-  highlights where it is (accepted).
-- MGE's see-through (`AtmoLayer.setObjectsSeeThrough`, `setObjectVis`) also sets visibility: the two must not
-  undo each other.
-
-**Builder** (`tools/atmoplay/build_playable.lua`, `builder.lua`): mark real objects instead of moving them; writes
-`collide 1 1` on atmo objects without a line (its input atmos are meant solid).
-
-**Without Atmo Play:** fights: real objects solid, solid atmo-only parts missing. Replays: used real objects
-show where the pool put them (parked far below, or at 0,0,0 past the recorded frames).
-
-**Tests:** `test_playable.lua` (toggle tests out; marking, isOn, text), `test_atmoplay_format` (marker, header
-without mode, split keeps real blocks, copies from real objects and always solid), colliders (`collide` for
-statics and props, no line = off), pool (center kinds, real members in plan), dynamics (Objects bit = old
-Dynamic + Atmo, flight statics without Objects-off ones), MGE (`collide 1 1` on import and Flags dynamic, flag
-line on marked objects, no markers without solid atmo), runtime (hiding at match_begin, again after a reset),
-drawer (count).
-
-**Checked in game** (user): a hidden object stays hidden when moved (`set_obj_pos`) until a replay shows the
-file's state. Statics at ids 1-48 as pool objects: fine.
-
-**Existing mods:** drawn mods stay decoration. Playable mods' statics and props lose solidity (no `collide`
-line): turn Player / Objects on in MGE, or re-import (dust2 test maps, `tools/atmoplay` builds).
+- **Copies:** Atmo Play builds each one's copy from its own lines (`Format.copyEntities`, `atmoplay_real_<id>`),
+  after the atmo's colliders (stable `index`), always solid, drawn as atmo (Max draws). Any pool object serves a
+  copy on demand, no home. MGE writes a missing `flag` line on marked objects (`get_obj_flag`).
+- **Groups:** a real object never changes group (no setters, flag / bounce not recorded): only free ids follow
+  demand. Enough free ids or matching materials is the mod maker's job (no conversion, no warning).
+- **Pool centers:** 1..players are players, then objects; `wanted` skips a kind whose `collide` bit is off.
+- **Hiding:** `match_begin` hides them (`Driver.setRealHidden`); a replay resets to the file's visibility and R
+  mid-fight fires only `leave_game`, so pre_draw reads one sentinel's `get_obj_vis` and hides all again
+  (`Driver.keepReal`). Never hide dynamics (drawn at world center). `visible 0` objects: no drawn copy.
+- **MGE:** editing at frame 0 shows them real; from `Driver.FIRST_FRAME` `Playable.preDraw` hides them and
+  Highlight draws ghosts (`AtmoLayer.ghost`), skipping them in object draws and counts. `match_begin` and Quit
+  show them again.
+- **Without Atmo Play:** fights: real objects solid, solid atmo-only parts missing. Replays: used real objects
+  show where the pool put them.
+- **Measured** (user, 2026-12-06): `set_obj_vis(id, 0)` hides a mod static live, through turns and `set_obj_pos`
+  moves, and while a replay plays; replays don't record it. Statics at ids 1-48 as pool objects: fine.
+- **v1 mods** (released before `collide`; header with a rule): `Format.read` / `split` add the `collide` line that
+  plays the same (`Format.upgradeAtmo`): statics `1 1`; props from `prop_collide p d a` (or `prop_real` /
+  `prop_hits`, missing: on) as `p (d or a)`, old keys dropped. MGE saves them as v2. Released Atmo Play ignores
+  the version: v2 mods play there with every static solid and props all on. Checked offline: ap-dust2, dust2, owo
+  (170 props), play give the released build's colliders. Drawn headers keep `mode=draw` (what v1 code reads).
 
 ## Open
 

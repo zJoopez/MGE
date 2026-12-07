@@ -47,27 +47,32 @@ end
 
 local ATMO = [[
 env_obj floor
+   collide 1 1
    shape box
    pos 0 0 0
    sides 20 20 1
    flag 8
 env_obj crateA
+   collide 1 1
    shape box
    pos 1 0 1
    sides 0.4 0.4 0.4
    color 0.2 0.4 0.6 1
    flag 0
 env_obj crateB
+   collide 1 1
    shape box
    pos 1.5 0 1
    sides 0.4 0.4 0.4
    flag 0
 env_obj far
+   collide 1 1
    shape box
    pos 30 30 1
    sides 0.4 0.4 0.4
    flag 0
 env_obj plain
+   collide 1 1
    shape box
    pos 5 5 5]]
 
@@ -122,7 +127,7 @@ env_obj 49
 env_obj 50
    #atmoplay pool
    shape box
-#atmoplay v1 rule=1 radius=4 dradius=2
+#atmoplay v2 rule=1 radius=4 dradius=2
 #@ env_obj a]])
     local file = Format.read(lines)
     T.eq(#file.dynamic, 2, "two dynamic pool objects")
@@ -223,11 +228,13 @@ T.test("a prop's mass: its own group, carried by a pool object written with that
     stubEngine()
     local _, _, props = Colliders.build(T.lines([[
 env_obj light
+   collide 1 1
    shape box
    pos 1 0 1
    sides 0.4 0.4 0.4
    flag 0
 env_obj heavy
+   collide 1 1
    shape box
    pos 1.5 0 1
    sides 0.4 0.4 0.4
@@ -381,6 +388,7 @@ local function lineSetup(ys, poolSize, vy)
     local lines = {}
     for i, y in ipairs(ys) do
         lines[#lines + 1] = "env_obj c" .. i
+        lines[#lines + 1] = "   collide 1 1"
         lines[#lines + 1] = "   shape box"
         lines[#lines + 1] = "   pos 0 " .. y .. " 1"
         lines[#lines + 1] = "   sides 0.4 0.4 0.4"
@@ -503,6 +511,7 @@ T.test("the static pool follows the mod's own dynamic objects (not the dynamic p
     -- a floor far from the players, under that object: the pool covers it
     local colliders = Colliders.build(T.lines([[
 env_obj floorFar
+   collide 1 1
    shape box
    pos 30 0 0
    sides 4 4 1]]))
@@ -523,6 +532,7 @@ T.test("driver: the first fight frame after a replay sets pool objects already i
     world.players = { { 30, 0, 1 }, { 90, 90, 1 } }
     local colliders = Colliders.build(T.lines([[
 env_obj floor
+   collide 1 1
    shape box
    pos 30 0 0
    sides 4 4 1]]))
@@ -552,11 +562,13 @@ T.test("a fight frame with props reads the players' body parts once: the static 
     get_body_linear_vel = function() return 0, 0, 0 end
     local colliders = Colliders.build(T.lines([[
 env_obj floor
+   collide 1 1
    shape box
    pos 30 0 0
    sides 4 4 1]]))
     local _, _, props = Colliders.build(T.lines([[
 env_obj crate
+   collide 1 1
    shape box
    pos -40 0 0.2
    sides 0.4 0.4 0.4
@@ -589,14 +601,15 @@ local function gridField(big)
     for i = 0, 299 do
         local x, y = (i % 20) * 0.9 + math.random() * 0.3, math.floor(i / 20) * 0.9 + math.random() * 0.3
         lines[#lines + 1] = "env_obj c" .. i
+        lines[#lines + 1] = "   collide 1 1"
         lines[#lines + 1] = "   shape " .. (i % 7 == 0 and "sphere" or "box")
         lines[#lines + 1] = string.format("   pos %.3f %.3f 0.2", x, y)
         lines[#lines + 1] = i % 7 == 0 and "   sides 0.25 0 0" or "   sides 0.4 0.4 0.4"
         lines[#lines + 1] = "   flag 0"
     end
     if big then
-        for _, l in ipairs({ "env_obj slab", "   shape box", "   pos 9 7 -0.3", "   sides 40 40 0.4", "   flag 0",
-            "env_obj far", "   shape box", "   pos 500 500 0.5", "   sides 120 120 1", "   flag 0" }) do
+        for _, l in ipairs({ "env_obj slab", "   collide 1 1", "   shape box", "   pos 9 7 -0.3", "   sides 40 40 0.4", "   flag 0",
+            "env_obj far", "   collide 1 1", "   shape box", "   pos 500 500 0.5", "   sides 120 120 1", "   flag 0" }) do
             lines[#lines + 1] = l
         end
     end
@@ -708,11 +721,13 @@ T.test("a weapon prop: its own group, carried by a pool object written with that
     stubEngine()
     local _, _, props = Colliders.build(T.lines([[
 env_obj crate
+   collide 1 1
    shape box
    pos 1 0 1
    sides 0.4 0.4 0.4
    flag 0
 env_obj blade
+   collide 1 1
    shape box
    pos 1.5 0 1
    sides 0.4 0.4 0.4
@@ -733,11 +748,13 @@ end)
 -- a rocket prop (thrust 200 along x: 1.2 m/s more each frame) 6 left of player 1, on a static floor
 local ROCKET_ATMO = [[
 env_obj floor
+   collide 1 1
    shape box
    pos 0 0 0
    sides 200 60 1
    flag 8
 env_obj rocket
+   collide 1 1
    shape box
    pos -6 0 1
    sides 0.4 0.4 0.4
@@ -921,6 +938,7 @@ T.test("collide: the rocket wakes a crate in its way; a rewind and the replay fl
     local atmo = ROCKET_ATMO .. [[
 
 env_obj crate
+   collide 1 1
    shape box
    pos -2 0 0.7
    sides 0.4 0.4 0.4
@@ -1176,11 +1194,13 @@ T.test("a carried prop tipping over (spinning, its center slow) makes the props 
     world.players = { { -2.2, 0, 1 }, { 50, 50, 1 } }
     local _, _, props = Colliders.build(T.lines([[
 env_obj tipping
+   collide 1 1
    shape box
    pos 0 0 1
    sides 0.4 0.4 0.4
    flag 0
 env_obj leaned
+   collide 1 1
    shape box
    pos 0.6 0 1
    sides 0.4 0.4 0.4
@@ -1208,28 +1228,31 @@ T.test("a prop without a mass line flies with its object's mass in the game (as 
     T.near(s.props[1].pos[1], -6 + 200 / 0.1 * ATMOPLAY.Flight.DT ^ 2, 1e-9, "thrust 200 on 0.1: ten times the push of 1")
 end)
 
-T.test("props overlapping where they start never push each other apart; prop_collide's atmo 0 read", function()
+T.test("props overlapping where they start never push each other apart; collide's objects 0 read", function()
     stubEngine()
     local _, _, props = Colliders.build(T.lines([[
 env_obj a
+   collide 1 1
    shape box
    pos 0 0 1
    sides 0.5 0.5 0.5
    flag 0
 env_obj b
+   collide 1 1
    shape box
    pos 0.18 0 1
    rot 0 30 0
    sides 0.5 0.5 0.5
    flag 0
 env_obj c
+   collide 1 1
    shape box
    pos 3 0 1
    sides 0.5 0.5 0.5
    flag 0
-   prop_collide 1 1 0]]))
-    T.eq(props[3].noHits, true, "atmo off")
-    T.eq(props[1].noHits, nil, "hits by default")
+   collide 1 0]]))
+    T.eq(props[3].noObjects, true, "objects off (the later collide line)")
+    T.eq(props[1].noObjects, nil, "objects on")
     local s = Dynamics.new({ { id = 1, shape = "box" } }, props, { dradius = 2, fromFrame = 0 })
     T.ok(s.props[1].ignore and s.props[1].ignore[s.props[2]], "a and b overlap: they ignore each other")
     T.ok(not (s.props[1].ignore and s.props[1].ignore[s.props[3]]), "c is apart")
@@ -1251,6 +1274,7 @@ T.test("rewind on Full: a prop put back far from home is found by the flights fl
     local colliders, _, props = Colliders.build(T.lines(ROCKET_ATMO .. [[
 
 env_obj crate
+   collide 1 1
    shape box
    pos -20 0 0.7
    sides 0.4 0.4 0.4
@@ -1284,7 +1308,7 @@ env_obj crate
     T.near(worst, 0, 1e-9, "rewound to after the hit and on: the same")
 end)
 
-T.test("prop_collide 0 0 1: never taken, even next to a player; still listed (woken by flights); replays don't match it", function()
+T.test("a prop without a collide line: never taken, even next to a player; still listed (woken by flights); replays don't match it", function()
     stubEngine()
     local _, _, props = Colliders.build(T.lines([[
 env_obj ghost
@@ -1292,8 +1316,8 @@ env_obj ghost
    pos 1 0 1
    sides 0.4 0.4 0.4
    flag 0
-   prop_collide 0 0 1
 env_obj crate
+   collide 1 1
    shape box
    pos 1.5 0 1
    sides 0.4 0.4 0.4
@@ -1313,16 +1337,21 @@ env_obj crate
     T.ok(r.props[1].entry == nil, "the ghost never carried in a replay")
 end)
 
-T.test("Collision lines: prop_collide <player> <dynamic> <atmo>", function()
+T.test("Collision lines: collide <player> <objects>, no line: both off", function()
     local function c(lines) return { Colliders.collision(lines) } end
-    T.eq(table.concat({ tostring(c({})[1]), tostring(c({})[2]), tostring(c({})[3]) }, " "), "true true true", "no line: all on")
-    local t = c({ prop_collide = "1 0 1" })
-    T.ok(t[1] and not t[2] and t[3], "player on, dynamic off, atmo on")
+    local t = c({})
+    T.ok(not t[1] and not t[2], "no line: both off")
+    t = c({ collide = "1 0" })
+    T.ok(t[1] and not t[2], "player on, objects off")
+    t = c({ collide = "0 1" })
+    T.ok(not t[1] and t[2], "player off, objects on")
+    T.eq(Colliders.collideLine(true, false), "1 0", "written as read")
 end)
 
 T.test("props never real (no dynamic pool at all) still fly their thrust", function()
     stubEngine()
-    local colliders, _, props = Colliders.build(T.lines(ROCKET_ATMO:gsub("thrust 1 200 0 0", "thrust 1 200 0 0\n   prop_collide 0 0 1")))
+    -- a later collide line wins
+    local colliders, _, props = Colliders.build(T.lines(ROCKET_ATMO:gsub("thrust 1 200 0 0", "thrust 1 200 0 0\n   collide 0 0")))
     T.eq(props[1].noReal, true, "never real")
     local s = Dynamics.new({}, props, { dradius = 2, fromFrame = 0, statics = colliders, gravity = { 0, 0, -9.82 } })
     world.players = { { -6, 0, 1 }, { 50, 50, 1 } } -- right next to it
@@ -1332,46 +1361,48 @@ T.test("props never real (no dynamic pool at all) still fly their thrust", funct
     T.eq(s.props[1].entry, nil, "never carried")
 end)
 
-T.test("Collision Player / Dynamic: what a prop becomes real for", function()
+T.test("Collision Player / Objects: what a prop becomes real for", function()
     local function run(line)
         stubEngine()
         local _, _, props = Colliders.build(T.lines([[
 env_obj crate
+   collide 1 1
    shape box
    pos 1 0 1
    sides 0.4 0.4 0.4
    flag 0
-   prop_collide ]] .. line))
+   collide ]] .. line))
         local s = Dynamics.new({ { id = 1, shape = "box" } }, props, { dradius = 2, fromFrame = 0, follow = { 5 } })
         set_obj_pos(0, Dynamics.parkPos(1))
         return s
     end
     -- a player next to it (no dynamic object near)
-    local s = run("0 1 1")
+    local s = run("0 1")
     world.objects[5] = { pos = { 40, 40, 1 }, lin = { 0, 0, 0 }, ang = { 0, 0, 0 }, mass = 1 }
     Dynamics.matchBegin(s, { replay_mode = 0, match_frame = 0 })
     T.eq(carried(s), "-", "player off: not real near a player")
-    s = run("1 0 1")
+    s = run("1 0")
     world.objects[5] = { pos = { 40, 40, 1 }, lin = { 0, 0, 0 }, ang = { 0, 0, 0 }, mass = 1 }
     Dynamics.matchBegin(s, { replay_mode = 0, match_frame = 0 })
     T.eq(carried(s), "crate", "player on: real near a player")
     -- a dynamic object of the mod next to it, the players away
-    s = run("1 0 1")
+    s = run("1 0")
     world.players = { { 40, 0, 1 }, { 50, 50, 1 } }
     world.objects[5] = { pos = { 1.5, 0, 1 }, lin = { 0, 0, 0 }, ang = { 0, 0, 0 }, mass = 1 }
     Dynamics.matchBegin(s, { replay_mode = 0, match_frame = 0 })
-    T.eq(carried(s), "-", "dynamic off: not real near the mod's dynamic object")
-    s = run("0 1 1")
+    T.eq(carried(s), "-", "objects off: not real near the mod's dynamic object")
+    s = run("0 1")
     world.players = { { 40, 0, 1 }, { 50, 50, 1 } }
     world.objects[5] = { pos = { 1.5, 0, 1 }, lin = { 0, 0, 0 }, ang = { 0, 0, 0 }, mass = 1 }
     Dynamics.matchBegin(s, { replay_mode = 0, match_frame = 0 })
-    T.eq(carried(s), "crate", "dynamic on: real near it")
+    T.eq(carried(s), "crate", "objects on: real near it")
 end)
 
 T.test("Full, a fight drawn every third frame flies as its replay watched every frame (grid each step)", function()
     local atmo = ROCKET_ATMO .. [[
 
 env_obj crate
+   collide 1 1
    shape box
    pos -2 0 0.7
    sides 0.4 0.4 0.4
@@ -1417,6 +1448,7 @@ T.test("ghosts: the prediction is the flights to come (full: a hit and a wake), 
     local colliders, _, props = Colliders.build(T.lines(ROCKET_ATMO .. [[
 
 env_obj crate
+   collide 1 1
    shape box
    pos -2 0 0.7
    sides 0.4 0.4 0.4
@@ -1469,6 +1501,7 @@ T.test("ghosts: a prediction carried over turns goes on exactly, its old poses d
     local colliders, _, props = Colliders.build(T.lines(ROCKET_ATMO .. [[
 
 env_obj crate
+   collide 1 1
    shape box
    pos -2 0 0.7
    sides 0.4 0.4 0.4
@@ -1548,6 +1581,7 @@ T.test("ghosts: only on screen, the nearest the camera past MAX_GHOSTS, colors a
     stubEngine()
     local _, _, props = Colliders.build(T.lines([[
 env_obj left
+   collide 1 1
    shape box
    pos -20 0 1
    sides 0.4 0.4 0.4
@@ -1555,6 +1589,7 @@ env_obj left
    flag 0
    thrust 1 0 0 50
 env_obj right
+   collide 1 1
    shape box
    pos 20 0 1
    sides 0.4 0.4 0.4
@@ -1598,12 +1633,14 @@ T.test("ghosts: past MAX_GHOSTS only the props nearest the camera are predicted,
     stubEngine()
     local _, _, props = Colliders.build(T.lines([[
 env_obj left
+   collide 1 1
    shape box
    pos -20 0 1
    sides 0.4 0.4 0.4
    flag 0
    thrust 1 0 0 50
 env_obj right
+   collide 1 1
    shape box
    pos 20 0 1
    sides 0.4 0.4 0.4
@@ -1630,6 +1667,7 @@ T.test("color: a carried prop's color as the game reads it (0-256, col / colour)
     stubEngine()
     local _, _, props = Colliders.build(T.lines([[
 env_obj crate
+   collide 1 1
    shape box
    pos 1 0 1
    sides 0.4 0.4 0.4
@@ -1684,12 +1722,14 @@ T.test("ghosts: picked again after a camera move, the old ones stay shown until 
     stubEngine()
     local _, _, props = Colliders.build(T.lines([[
 env_obj left
+   collide 1 1
    shape box
    pos -20 0 1
    sides 0.4 0.4 0.4
    flag 0
    thrust 1 0 0 50
 env_obj right
+   collide 1 1
    shape box
    pos 20 0 1
    sides 0.4 0.4 0.4
@@ -1732,6 +1772,7 @@ T.test("motion: a plain prop set active falls and settles from frame 0 with no o
         stubEngine()
         local _, _, props = Colliders.build(T.lines([[
 env_obj crate
+   collide 1 1
    shape box
    pos 6 0 3
    sides 0.4 0.4 0.4
@@ -1754,6 +1795,7 @@ T.test("motion: a waiting thrust prop stays still and unpushed until a player re
     stubEngine()
     local _, _, props = Colliders.build(T.lines([[
 env_obj rocket
+   collide 1 1
    shape box
    pos 6 0 1
    sides 0.4 0.4 0.4
@@ -1786,12 +1828,14 @@ local function farSetup(active)
     stubEngine()
     local _, _, props = Colliders.build(T.lines([[
 env_obj near
+   collide 1 1
    shape box
    pos 0 0 5
    sides 0.4 0.4 0.4
    flag 0
    thrust 1 0 0 3
 env_obj far
+   collide 1 1
    shape box
    pos 200 0 5
    sides 0.4 0.4 0.4
@@ -1921,4 +1965,31 @@ T.test("rest: a dropped tower settles on itself and rests; a rewind through it r
         end
     end
     T.near(worst, 0, 1e-9, "rewound and played on: the same poses every frame")
+end)
+
+T.test("flights hit only static objects with Objects on", function()
+    stubEngine()
+    local colliders, _, props = Colliders.build(T.lines([[
+env_obj wall
+   pos 0 0 0
+   collide 1 1
+env_obj playerOnly
+   pos 5 0 0
+   collide 1 0
+env_obj crate
+   pos 10 0 1
+   flag 0
+   collide 1 1]]))
+    T.eq(#colliders, 2, "both solid for the pool")
+    local s = Dynamics.new({ { id = 1, shape = "box" } }, props, { dradius = 2, fromFrame = 0, statics = colliders })
+    local seen, count = {}, 0
+    local function add(c)
+        if not seen[c] then seen[c], count = true, count + 1 end
+    end
+    for _, c in ipairs(s.world.big) do add(c) end
+    for _, cell in pairs(s.world.cells) do
+        for _, c in ipairs(cell) do add(c) end
+    end
+    T.eq(count, 1, "one in the flights' world")
+    T.ok(seen[colliders[1]] and not seen[colliders[2]], "the wall, not the Player-only one")
 end)
