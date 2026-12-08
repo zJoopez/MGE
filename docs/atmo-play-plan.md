@@ -438,8 +438,11 @@ code from downloaded mods. An event = **When** + **Do**.
 
 ## Open
 
-- **In-game checks pending:** `tools/atmo_shoot_probe.lua` (prop shots, fight vs uncached replay); events demo
-  with box areas (`tools/events_demo_probe.lua`); an MGE test fight shooting atmo props.
+- **In game, 2026-12-08:** events demo with box areas (`tools/events_demo_probe.lua`): every label right (user).
+  Shots (`tools/atmo_shoot_probe.lua`, and 4 bullets in `tools/mge_events_probe.lua`'s MGE fight): every replay
+  point on the fight's path (halfway between two fight samples: the fight is sampled before Atmo Play's step and
+  draws can take two frames, so the probes' 0.05 frame-by-frame check reads ~0.07 at 12 m/s); a launch shows one
+  frame later now and then; 0 replay misses in MGE; an empty magazine counts as a missed shot.
 - **MGE test fight measured** (`tools/mge_events_probe.lua`, 2026-12-08: starts MGE on its mod, applies, one fight,
   uncached replay): working copy with pools and the log (#49); a solid door's pool object followed its move (z 1 ->
   2.5) and stood on the players' hands (user: solid at its new place); door and four prop events (Place, random Speed, Bob, Size + Spin) same as the fight within a frame; 0 replay
