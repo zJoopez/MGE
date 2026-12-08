@@ -34,6 +34,7 @@ local NS = ATMOPLAY_LOADING
 ---@field pool AtmoPlayPoolObject[] in file order
 ---@field dynamic AtmoPlayPoolObject[] the props' pool, in file order
 ---@field park integer? the parking platform's id
+---@field log integer? the fire log's id (atmo statics' events, events.lua)
 ---@field real AtmoPlayRealObject[] the mod's objects in the pool, in file order
 ---@field own AtmoPlayOwnObject[] the mod's other objects (the game draws them), in file order
 ---@field linked table<integer, boolean> 1-based ids of joint-linked objects
@@ -53,6 +54,7 @@ local Format = {
     DYNAMIC_MARKER = "#atmoplay dynamic",
     PARK_MARKER = "#atmoplay park",
     REAL_MARKER = "#atmoplay real",
+    LOG_MARKER = "#atmoplay log", -- atmo statics' events: their fire log (events.lua), a hidden static object
     EVENTS_LINE = "#atmoplay events", -- a mod object's events (events.lua): "#atmoplay events 120 move 0 0 5; ..."
     NOTE = "#atmoplay note: a playable atmo map: its atmo is solid with the Atmo Play script (without it only the mod's own objects are)",
     DRAW_NOTE = "#atmoplay note: this mod's atmo is in its #@ lines, drawn by the Atmo Play script (MGE exports it as an .atmo file)",
@@ -397,12 +399,13 @@ function Format.isDrawOnly(header)
 end
 
 ---@param line string a block's line, trimmed
----@return "pool"|"dynamic"|"park"|"real"|nil the marker it is
+---@return "pool"|"dynamic"|"park"|"real"|"log"|nil the marker it is
 local function markerOf(line)
     if line == Format.POOL_MARKER then return "pool" end
     if line == Format.DYNAMIC_MARKER then return "dynamic" end
     if line == Format.PARK_MARKER then return "park" end
     if line == Format.REAL_MARKER then return "real" end
+    if line == Format.LOG_MARKER then return "log" end
     return nil
 end
 
@@ -529,6 +532,8 @@ function Format.read(lines)
                 result.pool[#result.pool + 1] = object
             elseif block.marked == "dynamic" then
                 result.dynamic[#result.dynamic + 1] = object
+            elseif block.marked == "log" then
+                result.log = block.id
             else
                 result.park = block.id
             end

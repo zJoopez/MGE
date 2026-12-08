@@ -1,10 +1,13 @@
--- Events (docs/atmo-play-plan.md "Plan: events", "Next: When + Do"): the mod's own objects changed when something
+-- Events (docs/atmo-play-plan.md "Events"): the mod's own objects changed when something
 -- happens. When: at frames (repeating), a player entering an area (a box given by numbers, like the game's own event
 -- scripts' checkpoints: mod objects are solid, nothing gets inside them) or touching an object, an object in an area,
 -- points, dismembers, another of the object's events firing. Do: an instant change, or an ongoing action for a time
 -- (chase, face, orbit, bob) stepped on frames that are multiples of the mod's rate. Ranges roll each fire. Only
 -- setters replays record, set from draw2d between steps (exact, measured every frame too): replays need nothing.
 -- Fights only: frame 0 at match_begin, later frames once per new match frame.
+-- Atmo statics (a "logged" set, object.state): Atmo Play's own shapes, moved in its state (set.onMove keeps the
+-- collider, drawing and pool in step). Replays record none of it, so they run the set again from the fire log
+-- (see "the fire log"): the fight's seed and which triggered events fired when, on one hidden static object.
 --
 -- An events line: events split by ";", each `<when> [each] [wait W] <do>`:
 --   when: [at] F [every N [xK] [until E]] | enter WHO AREA [J] | touch WHO [#object] | inside #object AREA
@@ -19,7 +22,7 @@
 --         along it as it's turned now)
 
 local NS = ATMOPLAY_LOADING
-local Mat3, Colliders = NS.Mat3, NS.Colliders
+local Mat3, Colliders, Driver = NS.Mat3, NS.Colliders, NS.Driver
 
 ---@class AtmoPlayEventSpec one event as written: ranges not rolled
 ---@field index integer its place in the object's line (unreadable parts count)
@@ -46,13 +49,27 @@ local Mat3, Colliders = NS.Mat3, NS.Colliders
 ---@field source integer? shoot: the object it's shot out of
 ---@field duration number[]? ongoing: frames it runs, nil: to the end
 
+---@class AtmoPlayEventState an atmo static's place now (tables replaced on change, never changed in place: snapshots
+---and the drawer keep them)
+---@field pos number[]
+---@field frame number[][] Mat3, local to world
+---@field rot table MatrixTB of frame (the drawer's)
+---@field sides number[] as an atmo line writes them (sphere: radius first; cylinder: radius, length)
+---@field shape "box"|"sphere"|"cylinder"
+---@field static true marks it for the drawer (not a prop)
+---@field item table? its drawn shape (Drawer.new), nil when not drawn
+
 ---@class AtmoPlayEventObject
----@field id integer 1-based, as the file
+---@field id integer? 1-based, as the file; nil for atmo objects
 ---@field text string its events line
 ---@field dynamic boolean
 ---@field linked boolean joint-linked: velocities only (moving one part fights the joint)
 ---@field atmo AtmoPlayProp? an atmo prop's events (no id): Shoot only, its bullets are its kind (Dynamics.shoot)
----@field name string? an atmo prop's name
+---@field state AtmoPlayEventState? an atmo static's place now (Events.atmoStatics)
+---@field file AtmoPlayEventState? an atmo static's place as written
+---@field collider AtmoPlayCollider? an atmo static's collider, nil when only drawn (the runtime's)
+---@field index integer? an atmo object's place among the atmo's entities
+---@field name string? an atmo object's name
 ---@field pos number[]? the file's place (repairs, when nothing else is known)
 ---@field sides number[]? the file's size
 
@@ -66,9 +83,11 @@ local Mat3, Colliders = NS.Mat3, NS.Colliders
 ---@field next integer? at: the next fire's frame
 ---@field pending integer[] triggered fires' frames
 ---@field prev boolean the condition at the last check
+---@field rng integer? a logged set's: its own random stream (the same rolls in the fight and its replay)
+---@field slot integer? a logged set's triggered events: its bit in the fire log (0-based)
 
 ---@class AtmoPlayEventRun an ongoing action
----@field id integer 0-based
+---@field object AtmoPlayEventObject
 ---@field kind string
 ---@field values number[] rolled
 ---@field target string?
@@ -94,6 +113,13 @@ local Mat3, Colliders = NS.Mat3, NS.Colliders
 ---@field wasReplay boolean
 ---@field results table<integer, { pos: number[]?, rot: number[]?, rotTB: table?, sides: number[]? }> by 0-based id
 ---@field errors string[]
+---@field logged boolean? atmo statics: run again in replays from the fire log
+---@field log integer? logged: the fire log's object (0-based), nil without one (replays show the file's places)
+---@field seed integer? logged: this fight's (or the watched replay's)
+---@field records table<integer, { chunk: integer, mask: integer }>? logged: triggered fires by frame
+---@field snaps table<integer, table>? logged: states after frames (rewinds)
+---@field queue AtmoPlayEventEntry[]? logged: triggers waiting for the log (one chunk a frame)
+---@field onMove (fun(object: AtmoPlayEventObject))? logged: an atmo static's state changed
 
 local FRAME_TIME = 0.006 -- seconds a match frame (measured: a velocity moves an object 0.006 x it a frame)
 local TOUCH_MARGIN = 0.05 -- a body this close to an object's surface touches it
@@ -308,9 +334,6 @@ function Events.allowed(object, kind)
     return not object.linked
 end
 
----A read mod's objects with events (Format.read's own): dynamic by the live flag (the file's when unreadable)
----@param file AtmoPlayModFile
----@return AtmoPlayEventObject[]
 ---@param text string?
 ---@return number[]? "x y z" as numbers
 local function triple(text)
@@ -320,6 +343,9 @@ local function triple(text)
     return { x, y, z }
 end
 
+---A read mod's objects with events (Format.read's own): dynamic by the live flag (the file's when unreadable)
+---@param file AtmoPlayModFile
+---@return AtmoPlayEventObject[]
 function Events.objects(file)
     local out = {}
     for _, o in ipairs(file.own or {}) do
@@ -346,17 +372,93 @@ function Events.atmoObjects(props)
     return out
 end
 
+---The atmo's statics with an events line, as event objects in their file places. Plain placed shapes only: the
+---game draws the rest (models, random, animated, parented ones), which Atmo Play can't move
+---@param entities { name: string, props: table<string, string>, player: boolean }[] Colliders.parse's
+---@return AtmoPlayEventObject[] objects
+---@return string[] errors
+function Events.atmoStatics(entities)
+    local out, errors, parents = {}, {}, {}
+    for _, e in ipairs(entities or {}) do
+        if e.props.parent then parents[e.props.parent] = true end
+    end
+    local gameKeys = NS.Drawer and NS.Drawer.GAME_KEYS or {}
+    local numbers = Colliders.numbers
+    for index, e in ipairs(entities or {}) do
+        local p = e.props
+        if p.events and p.events:match("%S") and not Colliders.isDynamicFlag(p.flag) then
+            local reason = Colliders.classify(p)
+            local plain = (reason == nil or reason == "drawn") and not e.player and not parents[e.name]
+            for key in pairs(p) do
+                if gameKeys[key] then plain = false end
+            end
+            if plain then
+                local written, sides = numbers(p.sides), {}
+                for k = 1, 3 do sides[k] = math.max(math.abs(written[k] or 1), MIN_SIDE) end
+                local pos, frame = numbers(p.pos), Colliders.frameOf(numbers(p.rot))
+                local file = { pos = { pos[1] or 0, pos[2] or 0, pos[3] or 0 }, frame = frame, rot = Mat3.toTB(frame),
+                    sides = sides, shape = Colliders.shapeOf(p.shape) or "box", static = true }
+                local state = {}
+                for k, v in pairs(file) do state[k] = v end
+                out[#out + 1] = { index = index, name = e.name, text = p.events, dynamic = false, linked = false,
+                    file = file, state = state }
+            else
+                errors[#errors + 1] = "atmo " .. tostring(e.name) .. ": events need a plain shape (not a model, random, "
+                    .. "animated or parented one)"
+            end
+        end
+    end
+    return out, errors
+end
+
+---@param spec AtmoPlayEventSpec
+---@return boolean fired by a condition (a logged set writes these to its log)
+local function triggered(spec) return spec.when ~= "at" and spec.when ~= "after" end
+
+---------------------------------------------------------------------------------------------------- the fire log
+-- A logged set (atmo statics) plays again in replays, which record none of it. Rolls come from the fight's seed, each
+-- event its own stream, so a replay needs only the seed and which triggered events fired when: `at` and `after`
+-- follow from those. Both ride on one hidden static object's place, which replays record exactly (float32: whole
+-- numbers to 2^24): z = PARK_Z - seed; x = 0, or (frame + 1) x CHUNKS + chunk with y that chunk's bits (triggered
+-- events numbered across the set, BITS a chunk). One chunk a frame: the rest wait for the next, in the fight and its
+-- replay alike. Replays step the set a frame at a time from the nearest snapshot (RECENT frames, then every SPARSE-th)
+local LOG = { CHUNKS = 8, BITS = 23, SEED_MAX = 1048575, RECENT = 16, SPARSE = 25 }
+Events.LOG = LOG
+local PM = 2147483647 -- the Park-Miller generator's modulus (products stay exact in doubles)
+
+---An event's random stream from the fight's seed
+---@return integer
+local function rngStart(seed, order)
+    local s = (seed * 7919 + order * 104729) % (PM - 1) + 1
+    for _ = 1, 3 do s = s * 16807 % PM end
+    return s
+end
+
+---0 to 1: the entry's own stream (logged sets), else Events.random
+---@param entry AtmoPlayEventEntry?
+local function random01(entry)
+    if entry and entry.rng then
+        entry.rng = entry.rng * 16807 % PM
+        return (entry.rng - 1) / (PM - 1)
+    end
+    return Events.random()
+end
+
 ---@param objects AtmoPlayEventObject[] objects with an events line
----@param options { fromFrame: integer?, rate: integer? }?
+---@param options { fromFrame: integer?, rate: integer?, logged: boolean?, log: integer? }? logged: atmo statics
+---(run again in replays from the fire log, object `log`, 0-based)
 ---@return AtmoPlayEvents? nil when no object has a usable event
 function Events.new(objects, options)
     options = options or {}
     local set = { objects = objects, specs = {}, runs = {}, started = false, last = nil, wasReplay = true,
         results = {}, errors = {}, fromFrame = options.fromFrame or 0,
-        rate = math.max(1, math.floor(tonumber(options.rate) or 1)) }
+        rate = math.max(1, math.floor(tonumber(options.rate) or 1)),
+        logged = options.logged or nil, log = options.logged and options.log or nil,
+        records = {}, snaps = {}, queue = {} }
+    local slots = 0
     for _, object in ipairs(objects or {}) do
         local specs, errors = Events.parse(object.text)
-        local label = object.atmo and "atmo " .. tostring(object.name) or "object " .. tostring(object.id)
+        local label = (object.atmo or object.state) and "atmo " .. tostring(object.name) or "object " .. tostring(object.id)
         for _, e in ipairs(errors) do set.errors[#set.errors + 1] = label .. ": " .. e end
         local byIndex, mine = {}, {}
         for _, spec in ipairs(specs) do
@@ -367,10 +469,13 @@ function Events.new(objects, options)
                 why = "touch: which object? (a prop has no id)"
             elseif not Events.allowed(object, spec.kind) then
                 why = spec.kind .. " not for this object"
+            elseif set.logged and triggered(spec) and slots >= LOG.CHUNKS * LOG.BITS then
+                why = spec.when .. ": too many atmo events fired by conditions"
             end
             if not why then
                 local entry = { object = object, spec = spec, order = #set.specs + 1, followers = {}, fires = 0,
                     pending = {}, prev = false }
+                if set.logged and triggered(spec) then entry.slot, slots = slots, slots + 1 end
                 set.specs[#set.specs + 1] = entry
                 byIndex[spec.index], mine[#mine + 1] = entry, entry
             else
@@ -387,16 +492,18 @@ function Events.new(objects, options)
 end
 
 ---@param r number[]
+---@param entry AtmoPlayEventEntry? whose stream (logged sets)
 ---@return number
-local function roll(r)
+local function roll(r, entry)
     if r[1] == r[2] then return r[1] end
-    return r[1] + (r[2] - r[1]) * Events.random()
+    return r[1] + (r[2] - r[1]) * random01(entry)
 end
 
 ---@param r number[]
+---@param entry AtmoPlayEventEntry?
 ---@return integer
-local function rollWhole(r)
-    return math.floor(roll(r) + 0.5)
+local function rollWhole(r, entry)
+    return math.floor(roll(r, entry) + 0.5)
 end
 
 ---------------------------------------------------------------------------------------------------- the world
@@ -439,6 +546,15 @@ local function areaOf(id)
         sides = { math.abs(sx or 0), math.abs(sy or 0), math.abs(sz or 0) }, frame = frameOf(id) }
 end
 
+---An event object as a shape test takes it: a mod object from the world, an atmo static from its state
+---@param object AtmoPlayEventObject
+---@return AtmoPlayCollider?
+local function objectArea(object)
+    local st = object.state
+    if st then return { shape = st.shape, pos = st.pos, sides = st.sides, frame = st.frame } end
+    return areaOf(object.id - 1)
+end
+
 local point = { 0, 0, 0 } -- reused by the shape tests
 
 ---@param b number[] x y z and sizes
@@ -472,7 +588,7 @@ local function condition(entry, ws)
     end
     local area = nil
     if when == "touch" then
-        area = areaOf((s.area or entry.object.id) - 1)
+        if s.area then area = areaOf(s.area - 1) else area = objectArea(entry.object) end
         if not area then return false end
     end
     for _, p in ipairs(players(s.who, ws)) do
@@ -523,6 +639,7 @@ local function targetOf(run, ws, x, y, z)
 end
 
 ---------------------------------------------------------------------------------------------------- changes
+-- A mod object is the engine's (by id); an atmo static is its state, set.onMove told of each change
 
 ---@return table the object's latest results (repairs set them again), and `start`: where it was before the
 ---events' first change (repairs put back what they didn't set)
@@ -538,23 +655,80 @@ local function resultOf(set, id)
     return result
 end
 
----An instant change; keeps the object's latest place / turn / size for repairs
-local function apply(set, id, kind, x, y, z)
+---@param object AtmoPlayEventObject
+---@return number? x, number? y, number? z
+local function objectPos(object)
+    local st = object.state
+    if st then return st.pos[1], st.pos[2], st.pos[3] end
+    return get_obj_pos(object.id - 1)
+end
+
+---@param object AtmoPlayEventObject
+---@return number[][]
+local function objectAxes(object)
+    if object.state then return object.state.frame end
+    return frameOf(object.id - 1)
+end
+
+local function moved(set, object)
+    if set.onMove then set.onMove(object) end
+end
+
+local function setPos(set, object, x, y, z)
+    local st = object.state
+    if st then
+        st.pos = { x, y, z }
+        moved(set, object)
+        return
+    end
+    local id = object.id - 1
+    local result = resultOf(set, id) -- first: its start is read before the change
+    set_obj_pos(id, x, y, z)
+    result.pos = { x, y, z }
+end
+
+---@param m number[][] the new axes
+local function setAxes(set, object, m)
+    local tb = Mat3.toTB(m)
+    local st = object.state
+    if st then
+        st.frame, st.rot = m, tb
+        moved(set, object)
+        return
+    end
+    local id = object.id - 1
     local result = resultOf(set, id)
+    set_obj_rot_m(id, tb)
+    result.rotTB, result.rot = tb, nil
+end
+
+---An instant change; keeps a mod object's latest place / turn / size for repairs
+---@param object AtmoPlayEventObject
+local function apply(set, object, kind, x, y, z)
     if kind == "pos" or kind == "move" then
         if kind == "move" then
-            local px, py, pz = get_obj_pos(id)
+            local px, py, pz = objectPos(object)
             if not px then return end
             x, y, z = px + x, py + y, pz + z
         end
-        set_obj_pos(id, x, y, z)
-        result.pos = { x, y, z }
-    elseif kind == "rot" then
+        setPos(set, object, x, y, z)
+        return
+    end
+    local st, id = object.state, object.id and object.id - 1
+    if kind == "rot" then
+        if st then return setAxes(set, object, Colliders.frameOf({ x, y, z })) end -- an atmo rot line's turn
+        local result = resultOf(set, id)
         set_obj_rot(id, math.rad(x), math.rad(y), math.rad(z))
         result.rot, result.rotTB = { x, y, z }, nil
     elseif kind == "sides" then
         -- a range through 0 can roll it: zero sides crash physics
         x, y, z = math.max(math.abs(x), MIN_SIDE), math.max(math.abs(y), MIN_SIDE), math.max(math.abs(z), MIN_SIDE)
+        if st then
+            st.sides = { x, y, z }
+            moved(set, object)
+            return
+        end
+        local result = resultOf(set, id)
         set_obj_sides(id, x, y, z)
         result.sides = { x, y, z }
     elseif kind == "vel" then
@@ -567,10 +741,8 @@ end
 ---@param set AtmoPlayEvents
 ---@param run AtmoPlayEventRun
 local function placeRun(set, run, x, y, z, vx, vy, vz)
-    local result = resultOf(set, run.id) -- first: its start is read before the change
-    set_obj_pos(run.id, x, y, z)
-    result.pos = { x, y, z }
-    if run.dynamic then set_obj_linear_vel(run.id, vx or 0, vy or 0, vz or 0) end
+    setPos(set, run.object, x, y, z)
+    if run.dynamic then set_obj_linear_vel(run.object.id - 1, vx or 0, vy or 0, vz or 0) end
 end
 
 ---The smallest turn taking unit vector a onto unit vector b (Rodrigues)
@@ -607,8 +779,8 @@ end
 ---@param set AtmoPlayEvents
 ---@param run AtmoPlayEventRun
 local function stepRun(set, run, frame, frames, ws)
-    local id, v = run.id, run.values
-    local x, y, z = get_obj_pos(id)
+    local object, v = run.object, run.values
+    local x, y, z = objectPos(object)
     if not x then return end
     if run.kind == "chase" then
         local t = targetOf(run, ws, x, y, z)
@@ -617,7 +789,7 @@ local function stepRun(set, run, frame, frames, ws)
         local d = math.sqrt(dx * dx + dy * dy + dz * dz)
         if d < 1e-6 then return end
         if run.dynamic then
-            set_obj_linear_vel(id, dx / d * v[1], dy / d * v[1], dz / d * v[1])
+            set_obj_linear_vel(object.id - 1, dx / d * v[1], dy / d * v[1], dz / d * v[1])
         else
             local step = v[1] * FRAME_TIME * frames
             if step >= d then
@@ -633,21 +805,19 @@ local function stepRun(set, run, frame, frames, ws)
         local f0 = run.frame0
         local side = SIDES[run.side or "x"]
         local c, sign = side[1], side[2]
-        local tb
+        local m
         if run.tilt then -- the smallest turn from its start taking the side straight at them
             local dx, dy, dz = t[1] - x, t[2] - y, t[3] - z
             local d = math.sqrt(dx * dx + dy * dy + dz * dz)
             if d < 1e-6 then return end
-            local v = { sign * f0[1][c], sign * f0[2][c], sign * f0[3][c] }
-            tb = Mat3.toTB(Mat3.mul(turnOnto(v, { dx / d, dy / d, dz / d }), f0))
+            local axis = { sign * f0[1][c], sign * f0[2][c], sign * f0[3][c] }
+            m = Mat3.mul(turnOnto(axis, { dx / d, dy / d, dz / d }), f0)
         else
             local heading = math.atan2(sign * f0[2][c], sign * f0[1][c])
-            tb = Mat3.toTB(Mat3.mul(Mat3.rotZ(math.atan2(t[2] - y, t[1] - x) - heading), f0))
+            m = Mat3.mul(Mat3.rotZ(math.atan2(t[2] - y, t[1] - x) - heading), f0)
         end
-        local result = resultOf(set, id)
-        set_obj_rot_m(id, tb)
-        result.rotTB, result.rot = tb, nil
-        if run.dynamic then set_obj_angular_vel(id, 0, 0, 0) end
+        setAxes(set, object, m)
+        if run.dynamic then set_obj_angular_vel(object.id - 1, 0, 0, 0) end
     elseif run.kind == "orbit" then
         local rx, ry = x - v[1], y - v[2]
         local r = math.sqrt(rx * rx + ry * ry)
@@ -669,16 +839,16 @@ end
 ---@param frame integer its start
 ---@return AtmoPlayEventRun
 local function startRun(set, entry, values, frame)
-    local s, id = entry.spec, entry.object.id - 1
-    local x, y, z = get_obj_pos(id)
-    local run = { id = id, kind = s.kind, values = values, target = s.target, part = s.part or DEFAULT_PART,
-        dynamic = entry.object.dynamic, start = frame, last = frame,
-        stop = s.duration and frame + rollWhole(s.duration) or nil }
+    local s, object = entry.spec, entry.object
+    local x, y, z = objectPos(object)
+    local run = { object = object, kind = s.kind, values = values, target = s.target, part = s.part or DEFAULT_PART,
+        dynamic = object.dynamic, start = frame, last = frame,
+        stop = s.duration and frame + rollWhole(s.duration, entry) or nil }
     if s.kind == "bob" then run.origin = { x or 0, y or 0, z or 0 } end
     if s.kind == "orbit" then run.height = z or 0 end
-    if s.kind == "face" then run.frame0, run.side, run.tilt = frameOf(id), s.side, s.tilt end
+    if s.kind == "face" then run.frame0, run.side, run.tilt = objectAxes(object), s.side, s.tilt end
     for i, other in ipairs(set.runs) do
-        if other.id == id then
+        if other.object == object then
             set.runs[i] = run
             return run
         end
@@ -691,7 +861,7 @@ end
 ---@param frame integer the trigger's
 local function trigger(entry, frame)
     if not entry.spec.each and (entry.fires > 0 or entry.pending[1]) then return end -- once
-    entry.pending[#entry.pending + 1] = frame + (entry.spec.wait and rollWhole(entry.spec.wait) or 0)
+    entry.pending[#entry.pending + 1] = frame + (entry.spec.wait and rollWhole(entry.spec.wait, entry) or 0)
 end
 
 ---An `at` event's next fire after one at `at` (fires: before this one), nil when done
@@ -700,7 +870,7 @@ end
 local function nextRepeat(entry, at)
     local s = entry.spec
     if not s.every or (s.times and entry.fires + 1 >= s.times) then return nil end
-    local n = at + math.max(1, rollWhole(s.every))
+    local n = at + math.max(1, rollWhole(s.every, entry))
     if s.untilFrame and n > s.untilFrame then return nil end
     return n
 end
@@ -720,10 +890,6 @@ local function extent(shape, sides, c)
     return sides[c] / 2
 end
 
----Shoot: the object put just off its gun's side, then sent along it
----@param set AtmoPlayEvents
----@param entry AtmoPlayEventEntry
----@param speed number
 ---Where a shot comes out of its gun: own = the shot's reach from its center
 ---@return number[]? pos, number[] direction, number[][] the gun's axes
 local function muzzle(spec, own)
@@ -738,6 +904,10 @@ local function muzzle(spec, own)
     return { x + d[1] * gap, y + d[2] * gap, z + d[3] * gap }, d, f
 end
 
+---Shoot: the object put just off its gun's side, then sent along it
+---@param set AtmoPlayEvents
+---@param entry AtmoPlayEventEntry
+---@param speed number
 local function shoot(set, entry, speed)
     local s, id = entry.spec, entry.object.id - 1
     if s.source - 1 == id then return end
@@ -775,13 +945,13 @@ local function fire(set, entry, frame)
     entry.fires = entry.fires + 1
     local s = entry.spec
     local values = {}
-    for k, r in ipairs(s.values) do values[k] = roll(r) end
+    for k, r in ipairs(s.values) do values[k] = roll(r, entry) end
     if Events.ONGOING[s.kind] then
         startRun(set, entry, values, frame)
     elseif s.kind == "shoot" then
         if entry.object.atmo then shootProp(set, entry, values[1], frame) else shoot(set, entry, values[1]) end
     else
-        apply(set, entry.object.id - 1, s.kind, values[1], values[2], values[3])
+        apply(set, entry.object, s.kind, values[1], values[2], values[3])
     end
     for _, follower in ipairs(entry.followers) do trigger(follower, frame) end
 end
@@ -830,8 +1000,7 @@ end
 ---One new frame: conditions checked, due events fired, ongoing actions stepped
 local function step(set, frame, ws)
     for _, entry in ipairs(set.specs) do
-        local when = entry.spec.when
-        if when ~= "at" and when ~= "after" then
+        if triggered(entry.spec) then
             local now = condition(entry, ws)
             if now and not entry.prev then trigger(entry, frame) end
             entry.prev = now
@@ -842,16 +1011,21 @@ local function step(set, frame, ws)
     set.last = frame
 end
 
----This fight's starting state: `at` events' first frames rolled
-local function start(set)
+local function seedRandom()
     if not seeded and Events.random == math.random then
         seeded = true
         math.randomseed(os.time())
     end
+end
+
+---This fight's starting state: `at` events' first frames rolled (a logged set's from its seed)
+local function start(set)
+    seedRandom()
     set.started, set.runs = true, {}
     for _, entry in ipairs(set.specs) do
         entry.fires, entry.pending, entry.prev = 0, {}, false
-        entry.first = entry.spec.when == "at" and math.max(rollWhole(entry.spec.frame), set.fromFrame) or nil
+        entry.rng = set.logged and rngStart(set.seed, entry.order) or nil
+        entry.first = entry.spec.when == "at" and math.max(rollWhole(entry.spec.frame, entry), set.fromFrame) or nil
         entry.next = entry.first
     end
 end
@@ -890,13 +1064,11 @@ end
 ---their speed is lost
 function Events.repair(set)
     for _, object in ipairs(set.objects or {}) do
-        if object.id then -- atmo props have none: their pool objects are Dynamics'
+        if object.id then -- atmo objects have none: props' pool objects are Dynamics', statics are logged
             repairObject(set, object)
         end
     end
 end
-
-
 
 ---Back in the fight at `frame` (from a replay, or rewound): what's in the world counts as done. `at` events' fires
 ---up to it are skipped, replanned from their first frame (repeat gaps roll again); an ongoing one still in its time
@@ -912,19 +1084,18 @@ local function resume(set, frame, ws)
             local at = entry.next
             entry.next = nextRepeat(entry, at)
             entry.fires = entry.fires + 1
-            local g = going[entry.object.id]
+            local g = going[entry.object]
             if Events.ONGOING[entry.spec.kind] and not (g and g.at > at) then
-                going[entry.object.id] = { entry = entry, at = at }
+                going[entry.object] = { entry = entry, at = at }
             end
         end
-        local when = entry.spec.when
-        if when ~= "at" and when ~= "after" then entry.prev = condition(entry, ws) end
+        if triggered(entry.spec) then entry.prev = condition(entry, ws) end
     end
     for _, entry in ipairs(set.specs) do
-        local g = going[entry.object.id]
+        local g = going[entry.object]
         if g and g.entry == entry then
             local values = {}
-            for k, r in ipairs(entry.spec.values) do values[k] = roll(r) end
+            for k, r in ipairs(entry.spec.values) do values[k] = roll(r, entry) end
             local run = startRun(set, entry, values, g.at)
             run.last = frame
             if run.stop and run.stop <= frame then
@@ -938,9 +1109,272 @@ local function resume(set, frame, ws)
     set.last = frame
 end
 
+---------------------------------------------------------------------------------------------------- logged sets
+
+---@param object AtmoPlayEventObject
+---@param s table pos, frame, rot, sides
+local function setState(object, s)
+    local st = object.state
+    st.pos, st.frame, st.rot, st.sides = s.pos, s.frame, s.rot, s.sides
+end
+
+---The atmo statics back in their file places, nothing running or waiting
+local function toFile(set)
+    for _, object in ipairs(set.objects) do
+        setState(object, object.file)
+        moved(set, object)
+    end
+    set.runs, set.queue = {}, {}
+end
+
+---@return table the set's state after set.last (tables never changed in place are shared)
+local function snapshot(set)
+    local entries, runs, states, queue = {}, {}, {}, {}
+    for i, e in ipairs(set.specs) do
+        local pending = {}
+        for k, p in ipairs(e.pending) do pending[k] = p end
+        entries[i] = { fires = e.fires, first = e.first, next = e.next, pending = pending, prev = e.prev, rng = e.rng }
+    end
+    for i, r in ipairs(set.runs) do
+        local copy = {}
+        for k, v in pairs(r) do copy[k] = v end
+        runs[i] = copy
+    end
+    for i, o in ipairs(set.objects) do
+        local st = o.state
+        states[i] = { pos = st.pos, frame = st.frame, rot = st.rot, sides = st.sides }
+    end
+    for i, e in ipairs(set.queue) do queue[i] = e end
+    return { entries = entries, runs = runs, states = states, queue = queue, last = set.last }
+end
+
+local function restore(set, snap)
+    for i, e in ipairs(set.specs) do
+        local s = snap.entries[i]
+        local pending = {}
+        for k, p in ipairs(s.pending) do pending[k] = p end
+        e.fires, e.first, e.next, e.pending, e.prev, e.rng = s.fires, s.first, s.next, pending, s.prev, s.rng
+    end
+    set.runs = {}
+    for i, r in ipairs(snap.runs) do
+        local copy = {}
+        for k, v in pairs(r) do copy[k] = v end
+        set.runs[i] = copy
+    end
+    for i, o in ipairs(set.objects) do
+        local st, s = o.state, snap.states[i]
+        if st.pos ~= s.pos or st.frame ~= s.frame or st.sides ~= s.sides then
+            setState(o, s)
+            moved(set, o)
+        end
+    end
+    set.queue = {}
+    for i, e in ipairs(snap.queue) do set.queue[i] = e end
+    set.last = snap.last
+end
+
+---Keeps the state after `frame`: the last RECENT frames, older ones every SPARSE-th
+local function keep(set, frame)
+    set.snaps[frame] = snapshot(set)
+    local old = frame - LOG.RECENT
+    for f = old - LOG.SPARSE + 1, old do
+        if f >= 0 and f % LOG.SPARSE ~= 0 then set.snaps[f] = nil end
+    end
+end
+
+local function dropAfter(list, frame)
+    for f in pairs(list) do
+        if f > frame then list[f] = nil end
+    end
+end
+
+---The seed and the fight's start: every event back to frame 0, the statics in their file places
+local function fromStart(set)
+    toFile(set)
+    start(set)
+    set.snaps, set.last = {}, set.fromFrame - 1
+end
+
+local function writeLog(set, x, y)
+    if set.log then set_obj_pos(set.log, x, y, Driver.PARK_Z - set.seed) end
+end
+
+---The log as the world has it now: the seed (nil: none, e.g. the file's place), and its last record if any
+---@return integer? seed, integer? frame, integer? chunk, integer? mask
+local function readLog(set)
+    if not set.log then return nil end
+    local x, y, z = get_obj_pos(set.log)
+    if not x then return nil end
+    local seed = math.floor(Driver.PARK_Z - z + 0.5)
+    if seed < 1 or seed > LOG.SEED_MAX then return nil end
+    x = math.floor(x + 0.5)
+    if x < LOG.CHUNKS then return seed end
+    return seed, math.floor(x / LOG.CHUNKS) - 1, x % LOG.CHUNKS, math.floor(y + 0.5)
+end
+
+---The fight's conditions at `frame`: events turning true wait in the queue; the lowest chunk among them is logged
+---(its record) and fires now, the rest on later frames
+local function checkTriggers(set, frame, ws)
+    for _, entry in ipairs(set.specs) do
+        if entry.slot then
+            local now = condition(entry, ws)
+            if now and not entry.prev then
+                local queued = false
+                for _, q in ipairs(set.queue) do
+                    if q == entry then queued = true end
+                end
+                if not queued then set.queue[#set.queue + 1] = entry end
+            end
+            entry.prev = now
+        end
+    end
+    if not set.queue[1] then return end
+    local chunk = math.huge
+    for _, e in ipairs(set.queue) do chunk = math.min(chunk, math.floor(e.slot / LOG.BITS)) end
+    local mask, rest = 0, {}
+    for _, e in ipairs(set.queue) do
+        if math.floor(e.slot / LOG.BITS) == chunk then mask = mask + 2 ^ (e.slot % LOG.BITS) else rest[#rest + 1] = e end
+    end
+    set.queue = rest
+    set.records[frame] = { chunk = chunk, mask = mask }
+    writeLog(set, (frame + 1) * LOG.CHUNKS + chunk, mask)
+end
+
+---The events a record says fired at `frame`
+local function applyRecord(set, frame)
+    local rec = set.records[frame]
+    if not rec then return end
+    for _, entry in ipairs(set.specs) do
+        local slot = entry.slot
+        if slot and math.floor(slot / LOG.BITS) == rec.chunk and math.floor(rec.mask / 2 ^ (slot % LOG.BITS)) % 2 == 1 then
+            trigger(entry, frame)
+        end
+    end
+end
+
+---Steps a logged set a frame at a time to `frame`; live: the fight, whose last frame checks the conditions
+local function advance(set, frame, ws, live)
+    for f = set.last + 1, frame do
+        if live and f == frame then checkTriggers(set, f, ws) end
+        applyRecord(set, f)
+        fireDue(set, f)
+        stepRuns(set, f, ws)
+        set.last = f
+        keep(set, f)
+    end
+end
+
+---To `frame` from the nearest state kept before it (none: from the start)
+local function rewindTo(set, frame, ws)
+    local best = nil
+    for f in pairs(set.snaps) do
+        if f <= frame and (not best or f > best) then best = f end
+    end
+    if best then restore(set, set.snaps[best]) else fromStart(set) end
+    advance(set, frame, ws, false)
+end
+
+---Conditions true now count as seen (they fire once they turn true again)
+local function rearm(set, ws)
+    for _, entry in ipairs(set.specs) do
+        if entry.slot then entry.prev = condition(entry, ws) end
+    end
+end
+
+local function newSeed(set)
+    seedRandom()
+    set.seed = math.min(LOG.SEED_MAX, 1 + math.floor(Events.random() * LOG.SEED_MAX))
+end
+
+---match_begin: a fight takes a new seed, logs it and runs frame 0; a replay waits for its log (Events.watch)
+local function loggedMatchBegin(set, ws)
+    set.records, set.snaps, set.queue = {}, {}, {}
+    set.wasReplay = ws.replay_mode > 0
+    if set.wasReplay then
+        set.seed, set.last, set.started = nil, nil, false
+        toFile(set)
+        return
+    end
+    newSeed(set)
+    fromStart(set)
+    writeLog(set, 0, 0)
+    if set.fromFrame <= 0 then advance(set, 0, ws, true) else keep(set, set.last) end
+end
+
+---draw2d in fights: on from the last frame; back from a replay (or rewound), from the state at its frame. Records
+---past it are another future: dropped
+local function loggedDraw(set, ws)
+    if ws.replay_mode > 0 then
+        set.wasReplay = true
+        return
+    end
+    local frame = ws.match_frame
+    if frame < set.fromFrame then return end
+    if not set.seed then -- a fight on from a replay whose log was never read: a new seed, events to now plainly
+        newSeed(set)
+        fromStart(set)
+        writeLog(set, 0, 0)
+        set.wasReplay = false
+        advance(set, frame, ws, false)
+        rearm(set, ws)
+        return
+    end
+    if set.wasReplay or frame < set.last then
+        set.wasReplay = false
+        dropAfter(set.records, frame)
+        dropAfter(set.snaps, frame)
+        rewindTo(set, frame, ws)
+        rearm(set, ws)
+        return
+    end
+    if frame > set.last then advance(set, frame, ws, true) end
+end
+
+---pre_draw / enter_frame in replays: a logged set follows the replay's frame from its fire log. Without a readable
+---log the statics stay in their file places
+---@param set AtmoPlayEvents
+---@param ws table get_world_state()
+function Events.watch(set, ws)
+    if not set.logged or ws.replay_mode == 0 then return end
+    set.wasReplay = true
+    local seed, at, chunk, mask = readLog(set)
+    if not seed then
+        if set.seed then
+            set.seed, set.last, set.snaps, set.records = nil, nil, {}, {}
+            toFile(set)
+        end
+        return
+    end
+    if seed ~= set.seed then -- another fight's replay
+        set.seed, set.records = seed, {}
+        fromStart(set)
+    end
+    if at then
+        local known = set.records[at]
+        if not (known and known.chunk == chunk and known.mask == mask) then
+            set.records[at] = { chunk = chunk, mask = mask }
+            if at <= set.last then -- seen late: from before it again
+                for f in pairs(set.snaps) do
+                    if f >= at then set.snaps[f] = nil end
+                end
+                rewindTo(set, at - 1, ws)
+            end
+        end
+    end
+    local frame = ws.match_frame
+    if frame < set.last then
+        rewindTo(set, frame, ws)
+    elseif frame > set.last then
+        advance(set, frame, ws, false)
+    end
+end
+
+---------------------------------------------------------------------------------------------------- hooks
+
 ---match_begin (inside /lm and open_replay): a fight rolls and runs frame 0; a replay sets nothing
 ---@param ws table get_world_state()
 function Events.matchBegin(set, ws)
+    if set.logged then return loggedMatchBegin(set, ws) end
     set.results, set.runs, set.last, set.started = {}, {}, nil, false
     set.wasReplay = ws.replay_mode > 0
     if set.wasReplay then return end
@@ -957,9 +1391,10 @@ function Events.afterProps(set)
     for _, h in ipairs(held) do shootProp(set, h.entry, h.speed, h.frame) end
 end
 
----draw2d: once per new match frame in fights; back from a replay or rewound, see resume
+---draw2d: once per new match frame in fights; back from a replay or rewound, see resume (logged sets: loggedDraw)
 ---@param ws table get_world_state()
 function Events.draw(set, ws)
+    if set.logged then return loggedDraw(set, ws) end
     if ws.replay_mode > 0 then
         set.wasReplay = true
         return

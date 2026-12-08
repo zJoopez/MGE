@@ -8,7 +8,7 @@ local ModData = MGE.ModData
 local Widgets = MGE.Widgets
 local Events = MGE.Events
 local AP = MGE.AtmoPlay.Events
-local AP_COLLIDERS, AP_DYNAMICS = MGE.AtmoPlay.Colliders, MGE.AtmoPlay.Dynamics
+local AP_DYNAMICS = MGE.AtmoPlay.Dynamics
 local Mat3 = MGE.Mat3
 local numbers = MGE.FileHandler.numbers
 local getSelected = ModData.getEditSelection
@@ -141,19 +141,21 @@ end
 ---@field rot number[] degrees, as the rot line
 ---@field sides number[]
 
----The object as the file starts it (missing lines: the game's values)
+---The object as the file starts it (missing lines: the game's values; an atmo object's: Atmo Play's)
 ---@param obj FileParserEnvObj
 ---@return EventState
 local function startState(obj)
-    local p, id = obj.props, obj.id - 1
+    local p, id = obj.props, obj.id and obj.id - 1
     local at, size = numbers(p.pos), numbers(p.sides) ---@type number[], number[]
     if not at[3] then
-        local x, y, z = get_obj_pos(id)
+        local x, y, z = nil, nil, nil
+        if id then x, y, z = get_obj_pos(id) end
         at = { x or 0, y or 0, z or 0 }
     end
     if not size[3] then
-        local ok, sx, sy, sz = pcall(get_obj_sides, id)
-        size = ok and { sx or 1, sy or 1, sz or 1 } or { 1, 1, 1 }
+        local ok, sx, sy, sz = false, nil, nil, nil
+        if id then ok, sx, sy, sz = pcall(get_obj_sides, id) end
+        size = ok and { sx or 1, sy or 1, sz or 1 } or { size[1] or 1, size[2] or 1, size[3] or 1 }
     end
     return { pos = at, rot = copy3(numbers(p.rot)), sides = size }
 end
@@ -216,17 +218,20 @@ local function resultGhost(obj, items, index)
     return { shape = MGE.AtmoLayer.shapeOf(obj), pos = s.pos, frame = Mat3.fromRotLine(s.rot), sides = sides }
 end
 
----@return boolean the Objects list's Atmo Play tab shows the Events group
+---@return boolean the Objects or Atmo list's Atmo Play tab shows the Events group
 local function eventsShown()
     local Main = MGE.Main
-    return Main ~= nil and Main.window ~= nil and Main.window.displayed == true and Main.listTab == "objects"
-        and Main.activeTabs.objects == "atmoplay" and Main.openGroups.objAtmoplay == "events"
+    if not (Main ~= nil and Main.window ~= nil and Main.window.displayed == true) then return false end
+    local list = Main.listTab
+    if list ~= "objects" and list ~= "atmo" or Main.activeTabs[list] ~= "atmoplay" then return false end
+    return (list == "atmo" and Main.openGroups.atmoplay or Main.openGroups.objAtmoplay) == "events"
 end
 
----@return FileParserEnvObj? the one selected object, nil with none or several
+---@return FileParserEnvObj? the one selected object (the shown list's), nil with none or several
 local function single()
     local one = nil
-    for _, obj in ipairs(ModData.parsed and ModData.parsed.env_obj or {}) do
+    local parsed = ModData.parsed or {}
+    for _, obj in ipairs((atmoShown() and parsed.atmo or parsed.env_obj) or {}) do
         if obj.selected then
             if one then return nil end
             one = obj
@@ -382,7 +387,7 @@ end
 ---@param selected FileParserEnvObj[]
 local function add(items, kinds, selected)
     local f = nextFrame(items)
-    if selected[1].kind == "atmo" then -- a prop: shot out of the nearest mod object
+    if Events.isProp(selected[1]) then -- a prop: shot out of the nearest mod object
         local gun = gunFor(selected[1])
         if not gun or not kinds.shoot then return end
         items[#items + 1] = { index = #items + 1, when = "at", frame = { f, f }, kind = "shoot", source = gun,
@@ -494,7 +499,7 @@ local function setWhen(items, index, when, obj)
     else
         it.who = "any"
         if when == "points" then it.value = 1000 elseif when == "dismember" then it.value = 1 end
-        if when == "touch" and obj.kind == "atmo" then it.area = gunFor(obj) end -- a prop has no number
+        if when == "touch" and Events.isProp(obj) then it.area = gunFor(obj) end -- a prop has no number
     end
 end
 
@@ -614,10 +619,10 @@ local function summary(it)
 end
 
 ---@param kind string
----@param atmo boolean? the selection is props
+---@param prop boolean? the selection is props
 ---@return string why an object can't take it
-local function offReason(kind, atmo)
-    if atmo then return "Props shoot only, for now." end
+local function offReason(kind, prop)
+    if prop then return "Props shoot only, for now." end
     if AP.KINDS[kind] == "velocity" then return "Dynamic objects only." end
     if AP.KINDS[kind] == "shot" then return "Dynamic objects only, not joined ones." end
     return "Not on joined objects: they follow their joint."
@@ -704,15 +709,15 @@ end
 ---@param kinds table<string, boolean>
 ---@param selected FileParserEnvObj[]
 local function actionsRow(holder, items, first, kinds, selected)
-    local atmo = selected[1].kind == "atmo"
-    local row, contentX, contentW = Rows.createRow("Events", holder, atmo and ATMO_HELP or HELP)
+    local prop = Events.isProp(selected[1])
+    local row, contentX, contentW = Rows.createRow("Events", holder, prop and ATMO_HELP or HELP)
     local inset, gap = Widgets.INSET, Widgets.GAP
     local h = row.size.h - inset * 2
     local x, w = contentX + inset, contentW - inset * 2
     local addW = math.floor(w * 0.35)
     local style = Widgets.PANEL_STYLE
     local addRect = { x = x, y = inset, w = addW, h = h }
-    if atmo and not gunFor(selected[1]) then
+    if prop and not gunFor(selected[1]) then
         offButton(row, addRect, "Add", "Needs a mod object as the gun.")
     else
         Widgets.popupBelow(Widgets.button(row, addRect, "Add", function() add(items, kinds, selected) end, nil, style),
@@ -780,7 +785,7 @@ end
 ---@param atmo boolean the Atmo list's (props: no rate)
 local function buildNone(holder, atmo)
     picked, pickedFor = nil, nil
-    Rows.createNote(holder, atmo and "Select props to give them events." or "Select objects to give them events.")
+    Rows.createNote(holder, atmo and "Select atmo objects to give them events." or "Select objects to give them events.")
     local list = ModData.parsed and (atmo and ModData.parsed.atmo or ModData.parsed.env_obj) or {}
     local with = {}
     for _, obj in ipairs(list) do
@@ -823,8 +828,8 @@ local function buildEvents(holder, selected, atmo)
     if not next(kinds) and not items[1] then
         local reason = "Joined static objects take no events."
         if atmo then
-            reason = AP_COLLIDERS.isDynamicFlag(selected[1].props.flag) and "Needs Collision (Props group) to be shot."
-                or "Static atmo takes no events."
+            reason = Events.isProp(selected[1]) and "Needs Collision (Props group) to be shot."
+                or "Only plain shapes move: not models, random,\nanimated, parented or parent ones."
         end
         Rows.createNote(holder, reason)
         return

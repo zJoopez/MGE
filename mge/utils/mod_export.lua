@@ -408,12 +408,14 @@ function ModData.reloadObjects()
     local playable = ModData.parsed and ModData.parsed.playable
     init()
     ModData.loadedPlayable, ModData.loadedAtmo, ModData.loadedHeader = nil, nil, nil
+    local marked = {} -- Atmo Play's blocks (pools, a fire log): in the world, not the data
 
     if MGE.modPath then
         -- a playable or drawn mod: its pool / atmo lines aren't parsed as the mod
         local scan = MGE.Atmo and MGE.Atmo.scan(MGE.modPath) -- kept for the preview's Atmo.videos
         local lines = FileHandler.readModLines(MGE.modFolder .. MGE.modPath, scan) or {}
         local split = MGE.Playable and MGE.Playable.split(lines)
+        marked = split and split.pool or {}
         ModData.loadedHeader = split and split.header -- a drawn mod's too: its eventrate
         if split and split.header then
             if MGE.AtmoPlay.Format.isDrawOnly(split.header) then
@@ -441,11 +443,9 @@ function ModData.reloadObjects()
             table.insert(pool, i + 1)
         end
     end
-    -- a playable mod's pool objects are in the world but not the data: their ids are free
-    if ModData.loadedPlayable then
-        for _, id in ipairs(ModData.loadedPlayable.pool) do
-            if get_obj_pos(id - 1) ~= nil then ModData.releaseId(id) end
-        end
+    -- a playable mod's pool objects (any mod's fire log too) are in the world but not the data: their ids are free
+    for _, id in ipairs(marked) do
+        if get_obj_pos(id - 1) ~= nil then ModData.releaseId(id) end
     end
 end
 

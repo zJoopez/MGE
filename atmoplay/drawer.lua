@@ -138,15 +138,17 @@ end
 ---------------------------------------------------------------------------------------------------- the drawer
 
 ---@param split table Drawer.split's
----@param props table<integer, table>? the props by atmo index
+---@param props table<integer, table>? the props by atmo index; also atmo statics events move (their state, `static`:
+---drawn where it says, sized by its sides; Drawer.changed after each move)
 ---@return table drawer
 function Drawer.new(split, props)
-    local d = { cells = {}, cellList = {}, moving = {}, count = #split.items, drawn = 0 }
+    local d = { cells = {}, cellList = {}, moving = {}, props = 0, stamp = 0, count = #split.items, drawn = 0 }
     for _, item in ipairs(split.items) do
         local prop = props and props[item.index]
         if prop then
             item.prop = prop
             d.moving[#d.moving + 1] = item
+            if prop.static then prop.item = item else d.props = d.props + 1 end
         else
             local key = cellKey(math.floor(item.pos[1] / Drawer.CELL), math.floor(item.pos[2] / Drawer.CELL))
             local cell = d.cells[key]
@@ -623,12 +625,12 @@ function Drawer.draw(d, view, maxDraws, shade)
     if cap == 0 then
         n = 0
         kept.d = nil
-    elseif view and kept.d == d and kept.cap == cap and sameView(view) then
+    elseif view and kept.d == d and kept.cap == cap and kept.stamp == d.stamp and sameView(view) then
         n = kept.n
     else
         n = collect(d, view, cap)
-        if view and #d.moving == 0 then
-            kept.d, kept.cap, kept.n = d, cap, n
+        if view and d.props == 0 then
+            kept.d, kept.cap, kept.n, kept.stamp = d, cap, n, d.stamp
             keepView(view)
         else
             kept.d = nil
@@ -666,6 +668,17 @@ function Drawer.draw(d, view, maxDraws, shade)
         end
     end
     return n
+end
+
+---An atmo static moved (its state, Drawer.new): its size taken again, the last frame's list no longer kept
+---@param state AtmoPlayEventState
+function Drawer.changed(d, state)
+    local item = state.item
+    if item then
+        item.size = state.sides
+        item.radius = Colliders.radius(item.shape, state.sides)
+    end
+    d.stamp = d.stamp + 1
 end
 
 ---Drops the reused buffers' references to the last mod's shapes (a 5k atmo's, until the next draw filled them)

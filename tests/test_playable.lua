@@ -575,3 +575,111 @@ env_obj wall
     MGE.apply = savedApply
     if not ok then error(err) end
 end)
+
+T.test("atmo statics with events: the fire log on the first free static id, hidden, parked; read back, split off", function()
+    smallMod()
+    local first = MGE.MAX_NONSTATIC_OBJECTS + 1
+    T.eq(Playable.logId(ModData.parsed), nil, "no events: no log")
+    ModData.parsed.atmo[1].props.events = "10 move 0 0 1"
+    ModData.parsed.atmo[1].lines[#ModData.parsed.atmo[1].lines + 1] = { key = "events" }
+    T.eq(Playable.logId(ModData.parsed), first, "the first free static id")
+    local text, plan = Playable.text(ModData.parsed, Atmo.currentText())
+    T.eq(plan.log, first, "the plan takes it before the pool")
+    T.eq(plan.objects[1].id, first + 1, "the pool after it")
+    local lines = splitLines(text)
+    local file = MGE.AtmoPlay.Format.read(lines)
+    T.eq(file.log, first, "Atmo Play finds the log")
+    local split = Playable.split(lines)
+    T.eq(#split.pool, #plan.objects + 1, "the log leaves with the pool")
+    local ids = {}
+    for _, obj in ipairs(FileHandler.parseLines(split.lines).env_obj) do ids[#ids + 1] = obj.id end
+    T.eq(table.concat(ids, ","), "2,60,61,62", "the mod's own objects only")
+    local log = nil
+    for _, obj in ipairs(FileHandler.parseLines(lines).env_obj) do
+        if obj.id == first then log = obj end
+    end
+    T.ok(log ~= nil, "the log object is written")
+    T.eq(log and log.props.visible, "0", "hidden")
+    T.eq(log and log.props.flag, tostring(MGE.AtmoPlay.Colliders.STATIC_FLAG), "static")
+    T.eq(log and log.props.pos, "0 0 " .. MGE.AtmoPlay.Driver.PARK_Z, "parked")
+
+    ModData.parsed.atmo[1].props.events = nil
+    ModData.parsed.atmo[2].props.flag = "0"
+    ModData.parsed.atmo[2].props.events = "10 shoot 0 0 1"
+    T.eq(Playable.logId(ModData.parsed), nil, "a prop's events: no log (props replay from the pool)")
+end)
+
+T.test("a drawn mod with atmo static events: Save adds the log (withLog), the data keeps none", function()
+    setup({ object(60, { flag = "8" }) })
+    ModData.parsed.atmo = Atmo.parse(splitLines([[
+env_obj door
+   shape box
+   pos 10 0 1
+   events 5 move 0 0 1]])).objects
+    Atmo.state = { name = nil, header = {} }
+    T.ok(not Playable.isOn(), "drawn only")
+    local first = MGE.MAX_NONSTATIC_OBJECTS + 1
+    local withLog = Playable.withLog(ModData.parsed)
+    T.ok(withLog ~= ModData.parsed, "a copy")
+    T.eq(#ModData.parsed.env_obj, 1, "the data keeps its objects")
+    T.eq(#withLog.env_obj, 2, "the copy has the log")
+    local file = MGE.AtmoPlay.Format.read(splitLines(Atmo.bundledText(FileHandler.modText(withLog))))
+    T.eq(file.log, first, "Atmo Play finds it")
+    ModData.parsed.atmo[1].props.events = nil
+    T.eq(Playable.withLog(ModData.parsed), ModData.parsed, "no events: the data itself")
+end)
+
+T.test("test fights: an event-moved atmo static's ghost follows its state (flat sides floored); others stay", function()
+    local Mat3 = MGE.AtmoPlay.Mat3
+    T.ok(not Playable.moving(), "nothing moving")
+    local st = { pos = { 1, 2, 3 }, frame = Mat3.rotZ(0), rot = { 0, 0, 0 }, sides = { 2, 2, 2 } }
+    Playable.setMovers({ { index = 2, state = st } })
+    T.ok(Playable.moving(), "a mover: moving")
+    local g = { shape = "box", pos = { 0, 0, 0 }, sides = { 2, 2, 2 }, radius = 1 }
+    local other = { shape = "box", pos = { 5, 5, 5 }, sides = { 1, 1, 1 } }
+    T.eq(Playable.movedGhost(1, other), other, "not a mover: its own ghost")
+    local ghost = Playable.movedGhost(2, g)
+    T.ok(ghost ~= g, "a copy")
+    T.nearList(ghost.pos, { 1, 2, 3 }, 1e-9, "at the state")
+    T.nearList(g.pos, { 0, 0, 0 }, 1e-9, "the atmo's ghost unchanged")
+    st.pos, st.sides = { 4, 4, 4 }, { 0, 3, 3 }
+    ghost = Playable.movedGhost(2, g)
+    T.nearList(ghost.pos, { 4, 4, 4 }, 1e-9, "moved on")
+    T.nearList(ghost.sides, { 0.01, 3, 3 }, 1e-9, "flat side floored")
+    T.ok(ghost.radius > 2, "radius of the new sides")
+    Playable.setMovers(nil)
+    T.ok(not Playable.moving(), "fight over")
+    T.eq(Playable.movedGhost(2, g), g, "its own ghost again")
+end)
+
+T.test("opening a drawn mod with a fire log: the log left out of the data, its id free", function()
+    setup({ object(60, { flag = "8" }) })
+    ModData.parsed.atmo = Atmo.parse(splitLines([[
+env_obj door
+   shape box
+   pos 10 0 1
+   events 5 move 0 0 1]])).objects
+    Atmo.state = { name = nil, header = {} }
+    local log = Playable.logId(ModData.parsed)
+    local text = Atmo.bundledText(FileHandler.modText(Playable.withLog(ModData.parsed)))
+    local saved = { modPath = MGE.modPath, modName = MGE.modName, modFolder = MGE.modFolder,
+        get_obj_pos = get_obj_pos, get_game_rules = get_game_rules }
+    local ok, err = pcall(function()
+        MGE.modFolder, MGE.modPath, MGE.modName = "mods/", "modmaker/door.tbm", "modmaker/door.tbm"
+        T.files["mods/modmaker/door.tbm"] = text
+        local world = { [59] = true, [log - 1] = true }
+        get_obj_pos = function(i) if world[i] then return 0, 0, 0 end end
+        get_game_rules = function() return { numplayers = 2 } end
+        ModData.reloadObjects()
+        T.ok(ModData.loadedAtmo ~= nil, "seen as drawn")
+        T.eq(#ModData.parsed.env_obj, 1, "only the mod's object")
+        T.eq(ModData.parsed.env_obj[1].id, 60, "60")
+        local free = {}
+        for _, id in ipairs(ModData.freeIds.static) do free[id] = true end
+        T.ok(free[log], "the log's id is free")
+        T.ok(not free[60], "60 isn't")
+    end)
+    MGE.modPath, MGE.modName, MGE.modFolder = saved.modPath, saved.modName, saved.modFolder
+    get_obj_pos, get_game_rules = saved.get_obj_pos, saved.get_game_rules
+    if not ok then error(err) end
+end)

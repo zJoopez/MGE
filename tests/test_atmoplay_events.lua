@@ -483,3 +483,174 @@ T.test("events: the mod's update rate rides in the header (1 left out)", functio
     T.eq(Format.parseHeader(Format.headerLine({ eventrate = 3 })).eventrate, 3, "written and read")
     T.ok(not Format.headerLine({ eventrate = 1 }):find("eventrate"), "1: the default, not written")
 end)
+
+---------------------------------------------------------------------------------------------------- atmo statics
+
+local LOG_ID = 199 -- the fire log's object (0-based)
+
+---@return table[] objects, string[] errors
+local function statics(lines) return Events.atmoStatics(ATMOPLAY.Colliders.parse(lines).entities) end
+
+local function logged(objects) return Events.new(objects, { logged = true, log = LOG_ID }) end
+
+---Each object's place, turn and size, rounded
+local function places(objects)
+    local out = {}
+    for _, o in ipairs(objects) do
+        local s = o.state
+        out[#out + 1] = string.format("%.6f %.6f %.6f|%.6f %.6f|%.6f %.6f %.6f", s.pos[1], s.pos[2], s.pos[3],
+            s.frame[1][1], s.frame[2][1], s.sides[1], s.sides[2], s.sides[3])
+    end
+    return table.concat(out, " / ")
+end
+
+local function joinBox(w, at) -- every joint of player 1 at `at`
+    w.joints[0] = {}
+    for j = 0, 19 do w.joints[0][j] = at end
+end
+
+local DOOR = { "env_obj door", "    shape box", "    pos 0 0 1", "    sides 1 1 2", "    collide 1 1",
+    "    events 2~8 move 0 0 1~3; enter p1 box 5 0 1 2 2 2 wait 1~4 pos 9 9 9; after 2 bob 0 0 1 20 for 30",
+    "env_obj lamp", "    shape sphere", "    pos 3 0 2", "    sides 0.5 0.5 0.5",
+    "    events 0 every 3~7 x5 rot 0 0 10~80; 1~3 sides 0.2~0.9 1 1" }
+
+---A fight of frames 0..last, player 1 walking into the door's box at `enter`: each frame's places and log
+local function fight(w, obj, enter, last)
+    local objects = statics(DOOR)
+    local set = logged(objects)
+    Events.matchBegin(set, ws(0))
+    local states, logs = { [0] = places(objects) }, { [0] = { unpack(obj(LOG_ID).pos) } }
+    for f = 1, last do
+        if f == enter then joinBox(w, { 5, 0, 1 }) end
+        Events.draw(set, ws(f))
+        states[f], logs[f] = places(objects), { unpack(obj(LOG_ID).pos) }
+    end
+    return states, logs, set, objects
+end
+
+T.test("atmo statics: plain shapes with events taken (file places), the game's shapes reported", function()
+    local objects, errors = statics({ "env_obj a", "    pos 1 2 3", "    sides 2 2 2", "    rot 0 0 90",
+        "    events 5 move 0 0 1", "env_obj b", "    pos 0 0 0", "    flag 0", "    events 40 shoot #3 10",
+        "env_obj c", "    shape custom x", "    pos 0 0 0", "    events 5 move 0 0 1", "env_obj d", "    pos 0 0 0",
+        "    rotate 0 0 1", "    events 5 move 0 0 1", "env_obj e", "    pos 0 0 0", "env_obj f", "    pos 0 0 0",
+        "    events 5 move 0 0 1", "env_obj g", "    pos 0 0 0", "    parent f" })
+    T.eq(#objects, 1, "a only (b is a prop: shoots, not logged)")
+    T.eq(objects[1].index, 1, "its atmo index")
+    T.eq(table.concat(objects[1].state.pos, " "), "1 2 3", "the file's place")
+    T.near(objects[1].state.frame[2][1], -1, 1e-9, "the rot line's turn (as Colliders.frameOf)")
+    T.ok(objects[1].state.static and objects[1].state.pos == objects[1].file.pos, "state: a copy of the file's")
+    T.eq(#errors, 3, "model, animated, parent named")
+end)
+
+T.test("atmo statics: a replay plays the fight again from the fire log (seed, triggers, chained ongoing ones)", function()
+    world(function(w, obj)
+        local seq = { 0.37, 0.81, 0.12 }
+        local n = 0
+        Events.random = function() n = n + 1 return seq[(n - 1) % #seq + 1] end
+        local states, logs = fight(w, obj, 10, 60)
+        T.ok(states[60] ~= states[0], "things moved")
+        local nine = false
+        for f = 10, 60 do
+            if states[f]:match("^9%.000000 9%.000000") then nine = true end
+        end
+        T.ok(nine, "the entered box's event fired (pos 9 9 9, then the bob)")
+        T.ok(logs[0][3] < -100000 and logs[0][1] == 0, "frame 0: the seed alone")
+
+        -- an opened replay: a fresh load, the log as the replay shows it each frame
+        w.joints[0] = {}
+        local objects = statics(DOOR)
+        local set = logged(objects)
+        Events.matchBegin(set, ws(0, true))
+        T.eq(places(objects), places(statics(DOOR)), "match_begin of a replay: the file's places")
+        for f = 0, 60 do
+            obj(LOG_ID).pos = logs[f]
+            Events.watch(set, ws(f, true))
+            T.eq(places(objects), states[f], "replay frame " .. f)
+        end
+        -- rewound (R): from the kept states
+        for f = 0, 60, 7 do
+            obj(LOG_ID).pos = logs[f]
+            Events.watch(set, ws(f, true))
+            T.eq(places(objects), states[f], "rewound to " .. f)
+        end
+    end)
+end)
+
+T.test("atmo statics: a record seen a frame late is played from its own frame", function()
+    world(function(w, obj)
+        Events.random = function() return 0.5 end
+        local states, logs = fight(w, obj, 10, 40)
+        w.joints[0] = {}
+        local objects = statics(DOOR)
+        local set = logged(objects)
+        Events.matchBegin(set, ws(0, true))
+        for f = 0, 40 do
+            obj(LOG_ID).pos = logs[math.max(f - 1, 0)]
+            Events.watch(set, ws(f, true))
+            if f ~= 10 then T.eq(places(objects), states[f], "late log, frame " .. f) end
+        end
+    end)
+end)
+
+T.test("atmo statics: back in the fight from a replay it goes on from the replay's state; no log: file places", function()
+    world(function(w, obj)
+        Events.random = function() return 0.25 end
+        local states, logs = fight(w, obj, 10, 50)
+        local objects = statics(DOOR)
+        local set = logged(objects)
+        Events.matchBegin(set, ws(0, true))
+        for f = 0, 20 do
+            obj(LOG_ID).pos = logs[f]
+            Events.watch(set, ws(f, true))
+        end
+        joinBox(w, { 5, 0, 1 }) -- still inside: not a new entry
+        local before = #w.log
+        for f = 20, 50 do
+            Events.draw(set, ws(f))
+            T.eq(places(objects), states[f], "the fight on, frame " .. f)
+        end
+        T.eq(#since(w, before), 0, "no new trigger logged")
+
+        obj(LOG_ID).pos = { 0, 0, 0 } -- R before the first Space: nothing readable
+        Events.watch(set, ws(30, true))
+        T.eq(places(objects), places(statics(DOOR)), "no log: the file's places")
+    end)
+end)
+
+T.test("atmo statics: more triggers in a frame than a chunk holds fire over the next frames, replays alike", function()
+    world(function(w, obj)
+        local lines = {}
+        for i = 1, 30 do
+            for _, l in ipairs({ "env_obj s" .. i, "    pos " .. i .. " 0 0", "    events enter p1 box 0 0 1 4 4 4 move 0 0 1" }) do
+                lines[#lines + 1] = l
+            end
+        end
+        local objects = statics(lines)
+        local set = logged(objects)
+        Events.matchBegin(set, ws(0))
+        local states, logs = {}, {}
+        for f = 1, 6 do
+            if f == 3 then joinBox(w, { 0, 0, 1 }) end
+            Events.draw(set, ws(f))
+            states[f], logs[f] = places(objects), { unpack(obj(LOG_ID).pos) }
+        end
+        local function raised(s)
+            local k = 0
+            for _ in s:gmatch("%d+%.000000 0%.000000 1%.000000|") do k = k + 1 end
+            return k
+        end
+        T.eq(raised(states[3]), Events.LOG.BITS, "frame 3: the first chunk")
+        T.eq(raised(states[4]), 30, "frame 4: the rest")
+        w.joints[0] = {}
+        local again = statics(lines)
+        local replay = logged(again)
+        Events.matchBegin(replay, ws(0, true))
+        obj(LOG_ID).pos = { 0, 0, logs[1][3] }
+        Events.watch(replay, ws(0, true))
+        for f = 1, 6 do
+            obj(LOG_ID).pos = logs[f]
+            Events.watch(replay, ws(f, true))
+            T.eq(places(again), states[f], "replay frame " .. f)
+        end
+    end)
+end)

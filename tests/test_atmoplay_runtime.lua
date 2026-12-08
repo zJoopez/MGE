@@ -1225,3 +1225,33 @@ run("a video mod read by bytes: the text outside the blocks read once, the mod a
         assert(ok, err)
     end)
 end)
+
+run("atmo statics' events: collider, drawn shape and pool objects follow; a replay without its log: file places", function(game)
+    local atmo = { "env_obj floor", "    shape box", "    pos 0 0 -0.5", "    sides 20 20 1",
+        "env_obj door", "    shape box", "    pos 1 0 1", "    sides 1 1 2", "    events 3 move 0 0 2" }
+    local lines, stats = Builder.build({}, atmo, { maxId = 56 })
+    T.ok(lines ~= nil and stats.log ~= nil, "built with a fire log")
+    game.files["../data/mod/door.tbm"] = table.concat(lines, "\n")
+    for _, line in ipairs(lines) do
+        local id = line:match("^env_obj (%d+)$")
+        if id then game.objects[tonumber(id) - 1] = true end
+    end
+    local Runtime = startRuntime()
+    game.lm("door.tbm")
+    local loaded = Runtime.state.loaded
+    local set = loaded and loaded.atmoEvents
+    T.ok(set ~= nil and set.log == stats.log - 1, "a logged set on the log object")
+    local door = set and set.objects[1]
+    T.ok(door ~= nil and door.collider ~= nil and door.collider.moves == true, "its collider, marked as moving")
+    T.ok(door ~= nil and door.state.item ~= nil and door.state.item.prop == door.state, "drawn as a mover")
+    local calls = game.play(5, false, 1)
+    T.eq(door and door.collider.pos[3], 3, "moved by its event at frame 3")
+    local followed = false
+    for _, call in ipairs(calls) do
+        if call:match("^pos %d+ 1%.000 0%.000 3%.000$") then followed = true end
+    end
+    T.ok(followed, "its pool object followed: " .. table.concat(calls, ", "))
+    game.replay = 1
+    game.fire("pre_draw")
+    T.eq(door and door.collider.pos[3], 1, "a replay whose log reads nothing: the file's place")
+end)

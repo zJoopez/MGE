@@ -103,7 +103,7 @@ function Pool.new(objects, colliders, params, options)
         table.sort(list, function(a, b) return a.index < b.index end)
     end
     if not (options and options.grid == false) then
-        -- built once (colliders never move); x / y only
+        -- built once (colliders an event moves: Pool.unfile / refile); x / y only
         state.cellSize = math.max(state.radius * 2, 1)
         state.cells = {}
         for group, list in pairs(state.targets) do
@@ -113,6 +113,43 @@ function Pool.new(objects, colliders, params, options)
         end
     end
     return state
+end
+
+---A collider about to move (an atmo static's events): out of the grid, where it is now. Pool.refile puts it back
+function Pool.unfile(state, c)
+    local cells = state.cells and state.cells[c.group]
+    if not cells then return end
+    local size, r = state.cellSize, c.radius + state.radius
+    for x = math.floor((c.pos[1] - r) / size), math.floor((c.pos[1] + r) / size) do
+        for y = math.floor((c.pos[2] - r) / size), math.floor((c.pos[2] + r) / size) do
+            local list = cells[cellKey(x, y)]
+            for i = #(list or {}), 1, -1 do
+                if list[i] == c then table.remove(list, i) end
+            end
+        end
+    end
+end
+
+---A moved collider back in the grid; the pool objects serving it are placed again on the next step
+function Pool.refile(state, c)
+    local cells = state.cells and state.cells[c.group]
+    if cells then addToCells(cells, c, state.radius, state.cellSize) end
+    for _, entry in ipairs(state.groups[c.group] or {}) do
+        if entry.target == c then entry.dirty = true end
+    end
+end
+
+---An atmo static's collider to where its events put it (events.lua's state): re-filed, its pool objects placed
+---again on the next step. state: nil without a pool (a drawn mod)
+---@param c AtmoPlayCollider
+---@param st AtmoPlayEventState
+function Pool.moveTo(state, c, st)
+    if state then Pool.unfile(state, c) end
+    local min = Colliders.MIN_SIDE
+    c.pos, c.frame, c.matrixTB = st.pos, st.frame, st.rot
+    c.sides = { math.max(st.sides[1], min), math.max(st.sides[2], min), math.max(st.sides[3], min) }
+    c.radius = Colliders.radius(c.shape, c.sides)
+    if state then Pool.refile(state, c) end
 end
 
 ---Forget the assignment: the next step assigns from scratch and reports every pool object
@@ -201,6 +238,10 @@ function Pool.step(state, centers, players)
         for _, entry in ipairs(entries) do
             if entry.target and isWanted[entry.target] then
                 held[entry.target] = true
+                if entry.dirty then -- its collider moved (Pool.refile)
+                    changes[#changes + 1] = { entry = entry, collider = entry.target }
+                    entry.dirty = false
+                end
             else
                 free[#free + 1] = entry
             end

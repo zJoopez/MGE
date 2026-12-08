@@ -1,4 +1,4 @@
--- Events on the mod's objects (atmoplay/events.lua, docs/atmo-play-plan.md "Plan: events"): read and written as the
+-- Events on the mod's objects (atmoplay/events.lua, docs/atmo-play-plan.md "Events"): read and written as the
 -- object's "#atmoplay events" comment line (FileHandler keeps it as a raw line). Test fights run them like Atmo Play
 -- does, but from Driver.FIRST_FRAME: editing at frame 0 shows the file's layout
 local ModData = MGE.ModData
@@ -9,6 +9,7 @@ local HOOKS = "mge_events"
 ---@class MGEEvents
 local Events = {}
 local set = nil ---@type AtmoPlayEvents? this fight's
+local statics = nil ---@type AtmoPlayEvents? this fight's atmo statics' (a logged set: replays run it from its log)
 
 ---@param raw string?
 ---@return boolean
@@ -188,16 +189,54 @@ function Events.isOngoing(kind)
     return AP.ONGOING[kind or ""] ~= nil
 end
 
+---@param obj FileParserEnvObj
+---@return boolean an atmo prop (no static bit)
+function Events.isProp(obj)
+    return obj.kind == "atmo" and MGE.AtmoPlay.Colliders.isDynamicFlag(obj.props.flag)
+end
+
+---The atmo list as Atmo Play's parser gives it (index = list place)
+---@param atmo FileParserEnvObj[]
+---@return table[]
+local function entities(atmo)
+    local out = {}
+    for i, obj in ipairs(atmo or {}) do
+        out[i] = { name = obj.atmoName or tostring(i), props = obj.props, player = false }
+    end
+    return out
+end
+
+local parentCache = { text = nil, names = {} } -- names other atmo objects are parented to, by the atmo's text
+
+---@param obj FileParserEnvObj an atmo static
+---@return boolean Atmo Play can move it: a plain shape (AP.atmoStatics), not a parent
+local function plainAtmo(obj)
+    local list = ModData.parsed and ModData.parsed.atmo or {}
+    local text = MGE.Atmo.cachedText(list, MGE.Atmo.state.header)
+    if parentCache.text ~= text then
+        parentCache.text, parentCache.names = text, {}
+        for _, a in ipairs(list) do
+            if a.props.parent then parentCache.names[a.props.parent] = true end
+        end
+    end
+    if obj.atmoName and parentCache.names[obj.atmoName] then return false end
+    local props = {}
+    for k, v in pairs(obj.props) do props[k] = v end
+    props.events = "0 move 0 0 0" -- with events or not
+    return AP.atmoStatics({ { name = obj.atmoName, props = props, player = false } })[1] ~= nil
+end
+
 ---The kinds an object takes (AP.allowed), in the panel's order
 ---@param obj FileParserEnvObj
 ---@return string[]
 function Events.kindsFor(obj)
-    if obj.kind == "atmo" then -- props shoot, when they can be made real (Collision on)
-        local Colliders = MGE.AtmoPlay.Colliders
-        local player, objects = Colliders.collision(obj.props)
-        return (Colliders.isDynamicFlag(obj.props.flag) and (player or objects)) and { "shoot" } or {}
+    if Events.isProp(obj) then -- props shoot, when they can be made real (Collision on)
+        local player, objects = MGE.AtmoPlay.Colliders.collision(obj.props)
+        return (player or objects) and { "shoot" } or {}
     end
-    local info = { dynamic = not ModData.isStatic(obj, true), linked = ModData.jointIds and ModData.jointIds[obj.id] == true }
+    if obj.kind == "atmo" and not plainAtmo(obj) then return {} end -- the game draws it: Atmo Play can't move it
+    local info = obj.kind == "atmo" and { dynamic = false, linked = false }
+        or { dynamic = not ModData.isStatic(obj, true), linked = ModData.jointIds and ModData.jointIds[obj.id] == true }
     local kinds = {}
     for _, kind in ipairs(Events.KIND_ORDER) do
         if AP.allowed(info, kind) then kinds[#kinds + 1] = kind end
@@ -264,9 +303,29 @@ function Events.errors(text)
     return errors
 end
 
+---This fight's atmo statics with events: Playable draws and pools them, the working copy's log carries them into
+---replays
+local function startStatics(ws)
+    statics = nil
+    local objects = AP.atmoStatics(entities(ModData.parsed and ModData.parsed.atmo))
+    MGE.Playable.setMovers(objects)
+    if not objects[1] then return end
+    local id = MGE.Playable.logId(ModData.parsed)
+    local log = id and get_obj_pos(id - 1) ~= nil and id - 1 or nil
+    statics = AP.new(objects, { logged = true, log = log, fromFrame = MGE.AtmoPlay.Driver.FIRST_FRAME,
+        rate = Events.rate() })
+    if not statics then
+        MGE.Playable.setMovers(nil)
+        return
+    end
+    statics.onMove = MGE.Playable.moveStatic
+    AP.matchBegin(statics, ws)
+end
+
 ---After every reload: this fight's events from the mod's objects
 function Events.onMatchBegin()
     set = nil
+    startStatics(get_world_state())
     local objects = {}
     for _, obj in ipairs(ModData.parsed and ModData.parsed.env_obj or {}) do
         if Events.has(obj) then
@@ -289,21 +348,43 @@ function Events.onMatchBegin()
     AP.afterProps(set)
 end
 
----draw2d: once per new match frame in fights; replays set nothing
-function Events.draw()
-    if not set then return end
-    local ok, err = pcall(AP.draw, set, get_world_state())
+---Runs an Atmo Play events call on a set; an error stops that set
+---@return boolean ok
+local function run(fn, which, ws)
+    local ok, err = pcall(fn, which, ws)
     if not ok then
-        set = nil
         MGE.say("the events stopped working in this fight")
         print("[MGE] events: " .. tostring(err)) -- the details off the chat
+    end
+    return ok
+end
+
+---draw2d: once per new match frame in fights; replays set nothing (atmo statics: watched, Events.watch)
+function Events.draw()
+    local ws = get_world_state()
+    if statics and not run(AP.draw, statics, ws) then
+        statics = nil
+        MGE.Playable.setMovers(nil)
+    end
+    if set and not run(AP.draw, set, ws) then set = nil end
+end
+
+---pre_draw / enter_frame: replays move the atmo statics as their fight did (from the log)
+function Events.watch()
+    if not statics then return end
+    local ws = get_world_state()
+    if ws.replay_mode > 0 and not run(AP.watch, statics, ws) then
+        statics = nil
+        MGE.Playable.setMovers(nil)
     end
 end
 remove_hooks(HOOKS)
 add_hook("draw2d", HOOKS, function() Events.draw() end)
+add_hook("pre_draw", HOOKS, function() Events.watch() end)
+add_hook("enter_frame", HOOKS, function() Events.watch() end)
 table.insert(MGE.onQuit, function()
     remove_hooks(HOOKS)
-    set = nil
+    set, statics = nil, nil
 end)
 
 MGE.Events = Events

@@ -52,6 +52,31 @@ function Playable.params(parsed)
     return parsed.playable or { rule = Playable.DEFAULT_RULE, radius = Playable.DEFAULT_RADIUS }
 end
 
+---Whether the atmo has statics with events: they need a fire log (Atmo Play's events.lua) for replays
+---@param parsed FileParserResult
+---@return boolean
+function Playable.needsLog(parsed)
+    for _, obj in ipairs(parsed.atmo or {}) do
+        local events = obj.props.events
+        if events and events:match("%S") and not Colliders.isDynamicFlag(obj.props.flag) then return true end
+    end
+    return false
+end
+
+---The fire log's id: the first static id the mod doesn't use (a playable mod's pool plan takes the same), nil when
+---none is needed or free
+---@param parsed FileParserResult
+---@return integer?
+function Playable.logId(parsed)
+    if not Playable.needsLog(parsed) then return nil end
+    local used = {}
+    for _, obj in ipairs(parsed.env_obj or {}) do used[obj.id] = true end
+    for id = MGE.MAX_NONSTATIC_OBJECTS + 1, MGE.MAX_ENV_OBJECTS do
+        if not used[id] then return id end
+    end
+    return nil
+end
+
 ---Objects that can join the pool: static, not joint-linked, not a model
 ---@param obj FileParserEnvObj
 ---@return boolean
@@ -158,6 +183,7 @@ end
 ---@field props integer pushable atmo objects (dynamic flag)
 ---@field dynamic { id: integer, group: string }[] the props' pool (ids 1-48), by id
 ---@field park integer? the parking platform's id (with props and a dynamic pool)
+---@field log integer? the fire log's id (atmo statics with events)
 
 ---@type { colliders: table?, props: table?, key: string?, plan: PlayablePlan? } read-only plans are shared
 local planCache = {}
@@ -225,8 +251,9 @@ function Playable.poolPlan(parsed, colliders, props)
     local real = Playable.realObjects(parsed, colliders)
     -- the same colliders (an unchanged atmo), real objects and free ids: the same plan. Every edit of a playable
     -- mod reloads, and planning a 5k atmo took ~95 ms
+    local needsLog = Playable.needsLog(parsed)
     local parts = { table.concat(free, ","), table.concat(freeDynamic, ","), tostring(params.radius),
-        tostring(params.dradius) }
+        tostring(params.dradius), tostring(needsLog) }
     for _, obj in ipairs(real) do
         parts[#parts + 1] = obj.id
         for _, k in ipairs(REAL_KEYS) do parts[#parts + 1] = obj.props[k] or "" end
@@ -236,6 +263,7 @@ function Playable.poolPlan(parsed, colliders, props)
         return planCache.plan
     end
     local dynamic, park = {}, nil
+    local log = needsLog and table.remove(free, 1) or nil -- Playable.logId's
     if #props > 0 and #freeDynamic > 0 and #free > 0 then
         park = table.remove(free, 1)
         -- only props that can become real get pool objects
@@ -249,7 +277,7 @@ function Playable.poolPlan(parsed, colliders, props)
     local all, fixed = Playable.withCopies(colliders, real, #(parsed.atmo or {}))
     local plan = Pool.plan(all, free, tonumber(params.radius) or Playable.DEFAULT_RADIUS, fixed)
     local result = { objects = plan.objects, real = real, groups = plan.groups, freeIds = #free, solid = #colliders,
-        atmo = #(parsed.atmo or {}), props = #props, dynamic = dynamic, park = park }
+        atmo = #(parsed.atmo or {}), props = #props, dynamic = dynamic, park = park, log = log }
     planCache = { colliders = colliders, props = props, key = key, plan = result }
     return result
 end
@@ -372,6 +400,38 @@ local function parkObject(id, platform)
     return obj
 end
 
+---The fire log (atmo statics' events): hidden, static, far below the map, no seed yet
+---@param id integer
+---@return FileParserEnvObj
+local function logObject(id)
+    local obj = {
+        kind = "env_obj",
+        id = id,
+        props = { shape = "box", pos = "0 0 " .. Driver.PARK_Z, rot = "0 0 0", sides = "1 1 1", color = "1 1 1 1",
+            flag = tostring(Colliders.STATIC_FLAG), visible = "0" },
+        lines = { { raw = Format.LOG_MARKER } },
+    }
+    for _, key in ipairs({ "shape", "pos", "rot", "sides", "color", "flag", "visible" }) do
+        obj.lines[#obj.lines + 1] = { key = key }
+    end
+    return obj
+end
+
+---The mod with its fire log when the atmo needs one (a drawn or plain mod's file; playable ones get it from the
+---pool plan). The data is left as it is
+---@param parsed FileParserResult
+---@return FileParserResult
+function Playable.withLog(parsed)
+    local id = Playable.logId(parsed)
+    if not id then return parsed end
+    local copy = ModData.copy(parsed)
+    copy.env_obj = {}
+    for i, obj in ipairs(parsed.env_obj or {}) do copy.env_obj[i] = obj end
+    copy.env_obj[#copy.env_obj + 1] = logObject(id)
+    table.sort(copy.env_obj, function(a, b) return a.id < b.id end)
+    return copy
+end
+
 ---A real object as the file writes it: marked, its flag written (Atmo Play reads lines, not the game). The data's
 ---object is left as it is
 ---@param obj FileParserEnvObj
@@ -417,6 +477,7 @@ function Playable.text(parsed, atmoText, colliders, props)
         copy.env_obj[#copy.env_obj + 1] = dynamicObject(p.id, p.group, looks[p.group], spots[p.id])
     end
     if plan.park and #plan.dynamic > 0 then copy.env_obj[#copy.env_obj + 1] = parkObject(plan.park, platform) end
+    if plan.log then copy.env_obj[#copy.env_obj + 1] = logObject(plan.log) end
     table.sort(copy.env_obj, function(a, b) return a.id < b.id end)
     local out = { FileHandler.withNote(FileHandler.modText(copy), Format.NOTE), "",
         Format.headerLine(Playable.params(parsed)) }
@@ -520,6 +581,11 @@ local realSet = nil
 local hiddenReal = {}
 ---@type table<integer, boolean> their 0-based ids, while hidden
 local hiddenIds = {}
+---@type table<integer, AtmoPlayCollider> this fight's colliders of atmo statics with events, by atmo index (copies:
+---the cached ones stay where the file has them)
+local movingColliders = {}
+---@type table<integer, AtmoPlayEventState> atmo statics events move (utils/events.lua), by atmo index: drawn there
+local movers = {}
 
 ---The pooled objects hidden now (Highlight draws them with the atmo where the data has them), nil when none
 ---@return FileParserEnvObj[]?
@@ -539,7 +605,7 @@ end
 
 ---After every reload: a driver for the loaded file's pool (and props), placed for this fight
 function Playable.onMatchBegin()
-    driver, dynamics = nil, nil
+    driver, dynamics, movingColliders = nil, nil, {}
     showReal() -- editing is at frame 0: the objects where they are, as the game loaded them
     realSet, hiddenReal, hiddenIds = nil, {}, {}
     Dynamics.release() -- the last props' buffers
@@ -558,6 +624,19 @@ function Playable.onMatchBegin()
     local atmoColliders, props = Playable.colliders(ModData.parsed.atmo)
     local real = loaded.realObjects or {}
     local colliders = Playable.withCopies(atmoColliders, real, #(ModData.parsed.atmo or {}))
+    local still = {} -- what drawn flights hit: not the statics events move
+    for i, c in ipairs(colliders) do
+        local a = ModData.parsed.atmo and ModData.parsed.atmo[c.index]
+        local events = a and a.kind == "atmo" and a.props.events
+        if events and events:match("%S") then
+            local copy = {}
+            for k, v in pairs(c) do copy[k] = v end
+            copy.moves = true
+            colliders[i], movingColliders[c.index] = copy, copy
+        else
+            still[#still + 1] = colliders[i]
+        end
+    end
     local objects = {}
     for _, obj in ipairs(loaded.poolObjects) do objects[#objects + 1] = obj end
     for _, obj in ipairs(real) do objects[#objects + 1] = obj end
@@ -583,7 +662,7 @@ function Playable.onMatchBegin()
     if #props > 0 then
         -- the mod's dynamic objects push props too
         local params = { dradius = Playable.params(ModData.parsed).dradius, follow = driver.follow,
-            statics = colliders, level = Playable.flightLevel, pauseFar = Playable.pauseFar }
+            statics = still, level = Playable.flightLevel, pauseFar = Playable.pauseFar }
         dynamics = Dynamics.new(loaded.dynamicObjects or {}, props, params)
         local d = dynamics
         driver.moreCenters = function() return Dynamics.centers(d) end
@@ -602,15 +681,47 @@ local movedGhosts = {}
 ---@return AtmoPlayDynamics? this fight's props state (events shoot props through it)
 function Playable.dynamicsState() return dynamics end
 
----Whether props are moving (movedGhost can return other than g)
----@return boolean
-function Playable.moving() return dynamics ~= nil end
+---This fight's atmo statics with events (utils/events.lua): their colliders, and their states drawn
+---@param objects AtmoPlayEventObject[]
+function Playable.setMovers(objects)
+    movers = {}
+    for _, object in ipairs(objects or {}) do
+        movers[object.index] = object.state
+        object.collider = movingColliders[object.index]
+    end
+end
 
----A prop's ghost where the prop is now, else g. nil for a carried prop (its pool object shows it)
+---An atmo static's events moved it: its collider follows (the pool's objects on it are placed again)
+---@param object AtmoPlayEventObject
+function Playable.moveStatic(object)
+    if object.collider then Pool.moveTo(driver and driver.pool, object.collider, object.state) end
+end
+
+---Whether props or event-moved statics are moving (movedGhost can return other than g)
+---@return boolean
+function Playable.moving() return dynamics ~= nil or next(movers) ~= nil end
+
+---A prop's or event-moved static's ghost where it is now, else g. nil for a carried prop (its pool object shows it)
 ---@param index integer the atmo list index
 ---@param g AtmoGhost
 ---@return AtmoGhost?
 function Playable.movedGhost(index, g)
+    local st = movers[index]
+    if st then
+        local ghost = movedGhosts[index]
+        if not ghost or ghost.from ~= g then
+            ghost = ModData.copy(g)
+            ghost.from = g
+            movedGhosts[index] = ghost
+        end
+        if ghost.sidesOf ~= st.sides then
+            local s = st.sides
+            ghost.sides = { math.max(s[1], 0.01), math.max(s[2], 0.01), math.max(s[3], 0.01) }
+            ghost.radius, ghost.sidesOf = Colliders.radius(ghost.shape, ghost.sides), st.sides
+        end
+        ghost.pos, ghost.frame, ghost.rotTB = st.pos, st.frame, st.rot
+        return ghost
+    end
     if not dynamics then return g end
     if Dynamics.isCarried(dynamics, index) then return nil end
     local pos, rot = Dynamics.movedPose(dynamics, index)
@@ -673,7 +784,7 @@ end)
 table.insert(MGE.onQuit, function()
     remove_hooks(PLAY_HOOKS)
     showReal()
-    driver, dynamics, realSet = nil, nil, nil
+    driver, dynamics, realSet, movers, movingColliders = nil, nil, nil, {}, {}
     setReplayCache(false)
 end)
 

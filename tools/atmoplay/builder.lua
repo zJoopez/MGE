@@ -11,6 +11,7 @@
 --      at least one per group while ids last; the pooled real objects count as members already.
 --   4. The header and the atmo, every line behind "#@ ". Atmo objects without a collide line get "collide 1 1"
 --      (no line is drawn only; the atmos this tool gets are maps, meant solid).
+--   5. Atmo statics with events get a fire log (LOG_MARKER, events.lua) on the first free static id.
 -- Lines Atmo Play wrote before (note, header, pool objects, markers, "#@ " lines) are dropped first, so building
 -- from a playable mod replaces its pool and atmo.
 
@@ -36,6 +37,7 @@ local Pool = NS.Pool
 ---@field atmoObjects integer all atmo objects
 ---@field skipped table<string, integer> atmo objects drawn but not collidable, by reason
 ---@field groups { group: string, colliders: integer, peak: integer, pool: integer }[]
+---@field log integer? the fire log's id (atmo statics with events)
 
 ---@class AtmoPlayBuilder
 local Builder = {
@@ -72,7 +74,7 @@ local function readBase(lines)
             while i <= #lines and not Format.isSectionStart(stripCR(lines[i])) do
                 local bodyLine = stripCR(lines[i])
                 local trimmed = bodyLine:match("^%s*(.-)%s*$")
-                if trimmed == Format.POOL_MARKER then
+                if trimmed == Format.POOL_MARKER or trimmed == Format.LOG_MARKER then
                     item.pool = true
                 elseif trimmed == Format.REAL_MARKER then -- marked again if it still joins the pool
                     item.real = true
@@ -159,6 +161,16 @@ local function poolBlock(id, group)
     return lines
 end
 
+---The fire log's lines (atmo statics' events): hidden, static, far below the map, seed 0 (none yet)
+---@param id integer
+---@return string[]
+function Builder.logBlock(id)
+    return { "env_obj " .. id, Builder.INDENT .. Format.LOG_MARKER, Builder.INDENT .. "shape box",
+        Builder.INDENT .. "pos 0 0 " .. Builder.PARK_Z, Builder.INDENT .. "rot 0 0 0", Builder.INDENT .. "sides 1 1 1",
+        Builder.INDENT .. "color 1 1 1 1", Builder.INDENT .. "flag " .. Builder.STATIC_FLAG,
+        Builder.INDENT .. "visible 0" }
+end
+
 ---Makes the playable mod
 ---@param baseLines string[] the base mod's lines ({} for the built-in classic, which has no file)
 ---@param atmoLines string[] the atmo's lines
@@ -221,6 +233,8 @@ function Builder.build(baseLines, atmoLines, options)
             if not used[id] then free[#free + 1] = id end
         end
     end
+    local log = nil
+    if free[1] and NS.Events.atmoStatics(parsed.entities)[1] then log = table.remove(free, 1) end
     if #free == 0 and not real[1] then return nil, "no free object ids for the pool" end
     local plan = Pool.plan(colliders, free, radius, fixed)
 
@@ -238,6 +252,10 @@ function Builder.build(baseLines, atmoLines, options)
         out[#out + 1] = ""
         for _, line in ipairs(poolBlock(p.id, p.group)) do out[#out + 1] = line end
     end
+    if log then
+        out[#out + 1] = ""
+        for _, line in ipairs(Builder.logBlock(log)) do out[#out + 1] = line end
+    end
     out[#out + 1] = ""
     out[#out + 1] = Format.headerLine({ rule = rule, radius = radius })
     for _, line in ipairs(atmo) do
@@ -253,6 +271,7 @@ function Builder.build(baseLines, atmoLines, options)
         atmoObjects = colliderStats.total,
         skipped = colliderStats.skipped,
         groups = plan.groups,
+        log = log,
     }
 end
 

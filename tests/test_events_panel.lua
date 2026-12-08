@@ -146,8 +146,8 @@ local function setup()
     ModData.parsed = FileHandler.parseLines(lines)
     ModData.jointIds = {}
     MGE.GizmoMath, MGE.Transforms, MGE.Gizmo, MGE.Highlight = gizmoMath, transforms, Gizmo, Highlight
-    MGE.Main = { window = element(), listTab = "objects", activeTabs = { objects = "atmoplay" },
-        openGroups = { objAtmoplay = "events" }, updateWindow = function() end, selectionMade = function() end,
+    MGE.Main = { window = element(), listTab = "objects", activeTabs = { objects = "atmoplay", atmo = "atmoplay" },
+        openGroups = { objAtmoplay = "events", atmoplay = "events" }, updateWindow = function() end, selectionMade = function() end,
         applyTab = function() end }
     MGE.overlayOpen = function() return MGE.eventsOverlay ~= nil or MGE.eventsListOverlay ~= nil end
     pick = nil
@@ -665,11 +665,8 @@ T.test("events panel, Atmo list: props shoot only, out of a mod object; notes fo
         ModData.parsed.atmo = { bullet, spare, wall, loose }
         MGE.Main.listTab, ui.atmo = "atmo", true
         rebuild()
-        T.eq(ui.notes[1], "Select props to give them events.", "nothing selected")
-        wall.selected = true
-        rebuild()
-        T.eq(ui.notes[1], "Static atmo takes no events.", "static atmo")
-        wall.selected, loose.selected = nil, true
+        T.eq(ui.notes[1], "Select atmo objects to give them events.", "nothing selected")
+        loose.selected = true
         rebuild()
         T.eq(ui.notes[1], "Needs Collision (Props group) to be shot.", "a prop never made real")
         loose.selected, bullet.selected = nil, true
@@ -693,5 +690,36 @@ T.test("events panel, Atmo list: props shoot only, out of a mod object; notes fo
         bullet.selected = nil
         rebuild()
         T.eq(ui.rows[2], "Events", "Select the 1 with events")
+        ui.atmo = false
+    end))
+
+T.test("events panel, Atmo list: plain static shapes take place kinds (Add places it), the result's ghost; models none",
+    using(function()
+        setup()
+        local door = atmoObject("door", { shape = "box", pos = "1 2 3", sides = "1 1 2", flag = "8" })
+        local model = atmoObject("statue", { shape = "custom statue", pos = "0 0 0", flag = "8" })
+        local child = atmoObject("arm", { shape = "box", pos = "0 0 1", flag = "8", parent = "door" })
+        ModData.parsed.atmo = { door, model, child }
+        MGE.Main.listTab, ui.atmo = "atmo", true
+        model.selected = true
+        rebuild()
+        T.eq(ui.notes[1], "Only plain shapes move: not models, random,\nanimated, parented or parent ones.", "a model")
+        model.selected, door.selected = nil, true
+        rebuild()
+        T.eq(ui.notes[1], "Only plain shapes move: not models, random,\nanimated, parented or parent ones.",
+            "a parent: the game draws it with its child")
+        ModData.parsed.atmo = { door, model }
+        rebuild()
+        T.eq(ui.notes[1], "No events yet: Add one.", "a plain static")
+        click("Add")
+        T.eq(door.props.events, "0 pos 1 2 3", "placed where it is")
+        icon("edit", 1)
+        local speed = find("Speed")
+        T.ok(speed ~= nil and speed.onClick == nil and speed.popup == "Dynamic objects only.", "velocities off")
+        click("Close")
+        local boxes = preview()
+        T.ok(boxes ~= nil and boxes[1] ~= nil, "the picked Place's ghost")
+        T.nearList(boxes and boxes[1].pos or {}, { 1, 2, 3 }, 1e-9, "where the event puts it")
+        door.selected = nil
         ui.atmo = false
     end))

@@ -16,6 +16,8 @@ env_obj <id>                  the mod's objects; statics a copy stands in for:
     #atmoplay real            marker (section 8)
 env_obj <id>                  static pool: hidden, every free static id
     #atmoplay pool            marker
+env_obj <id>                  fire log (atmo statics with events): hidden, parked, first free static id
+    #atmoplay log             marker
 #atmoplay v2 rule=1 radius=4  header (version, pool rule; no rule: drawn only)
 #@ shader <name>              the atmo, every line commented out
 #@ env_obj 1 ...
@@ -233,19 +235,21 @@ leaving a pool of few free ids.
   the version: v2 mods play there with every static solid and props all on. Checked offline: ap-dust2, dust2, owo
   (170 props), play give the released build's colliders. Drawn headers keep `mode=draw` (what v1 code reads).
 
-## Plan: events (step 1 built: mod objects)
+## Events
 
-**Goal:** mod makers change objects at given frames, with random ranges, so each game plays differently.
+**Status:** mod objects and atmo statics (plain shapes): built (every When and Do below; statics: place kinds and
+ongoing ones, no `vel` / `spin`). Atmo props: Shoot only; other prop kinds not built (target 3).
+
+**Goal:** mod makers change objects when something happens, with random ranges, so each game plays differently.
 Atmo Play only (without it: nothing happens; replays still play the recorded ones).
 
-**Kinds** (only setters replays record, section 3, so random values need no seed for the mod's objects):
-`pos x y z` / `move dx dy dz` (absolute / from where it is), `rot x y z` (degrees), `sides x y z`, `vel x y z`,
-`spin x y z` (`vel` / `spin` dynamic only). Left out: mass, flag, bounce, vis, color (not recorded); `push`
-(`set_obj_force` acts one step: `vel` and the `thrust` line cover it).
+Only setters replays record (section 3), so the mod's objects need no seed: mass, flag, bounce, vis, color left
+out; no `push` (`set_obj_force` acts one step: `vel` and the `thrust` line cover it).
 
 **Format:** one line per object, events split by `;` (a repeated key would keep only the last: MGE's props and
-`Colliders.parse` hold one value per key): `events 120 move 0 0 5; 200~300 spin 0 0 8`. Any number may be a range
-`a~b` (uniform, rolled per fight at `match_begin`; frames whole). Same text on mod objects
+`Colliders.parse` hold one value per key): `events 120 move 0 0 5; enter p1 box 0 0 1 2 2 2 spin 0 0 8`. Grammar:
+`atmoplay/events.lua`'s header. Any number may be a range `a~b` (uniform; frames whole, rolled at the fight's start,
+values each fire). Same text on mod objects
 (`#atmoplay events ...`, a comment line the game skips; MGE keeps comment lines) and atmo objects (`events ...`
 in the `#@` block), so To atmo / To objects carry it over by swapping the prefix.
 - A mod with events gets a header (drawn-only `mode=draw` when it has no solid atmo): Atmo Play skips mods without
@@ -263,19 +267,33 @@ only). Events sorted by frame with a cursor: each fires once when `last < frame 
 - A draw that skips frames fires late; the replay keeps what happened (fights only).
 
 **Targets, in build order:**
-1. **Mod objects:** set on their id. An object with events isn't a pool member (`Playable.realObjects` /
+1. **Mod objects (built):** set on their id. An object with events isn't a pool member (`Playable.realObjects` /
    builder skip it): no copy to move, one member fewer. Joint-linked: `vel` / `spin` only (moving one part of a
    jointed set fights the joint; untested).
-2. **Atmo statics:** move the collider and its drawn entity; the pool grid re-files it; serving pool objects
-   follow (`Driver` sets pos, rot, sides per move). Replays must redraw every atmo event (fixed or random): rolls
-   travel in a seed written at frame 1 on a parked pool object's x (recorded exactly), read back while watching;
-   a PRNG of our own (same rolls on every computer).
-3. **Props:** carried ones as 1; drawn flights get it in `Flight`; replays redo it from the same seed.
+2. **Atmo statics (built):** plain shapes only (`Events.atmoStatics`: not models, random, animated, parented or
+   parent ones). A move sets the state; `onMove` moves the collider (`Pool.moveTo`: the grid re-files it, serving
+   pool objects are placed again) and the drawn item (`Drawer.changed`: the draw cache is kept only without props
+   and is rebuilt on a change). Props' flights don't hit event-moved statics (left out of the flight world: no past
+   places needed when replays re-fly).
+   - **Fire log:** replays record nothing of the atmo, so a hidden static (`#atmoplay log`, first free static id)
+     carries the fight: z = park - seed (1..1048575) at match_begin; each frame a triggered event fires (enter,
+     touch, inside, points, dismember), x = (frame+1)*8 + chunk, y = a 23-bit mask of the fired ones. Whole
+     numbers below 2^24: exact in EOBJ's float32. 8 chunks: 184 triggered events at most; one chunk written per
+     frame, others wait for the next frames (fight and replay alike). `at` / `after` events follow from the seed.
+   - Rolls: a Park-Miller stream per event from the seed and its place (same on every computer).
+   - Replays (`Events.watch`, pre_draw / enter_frame) step a frame at a time from the log; snapshots (last 16
+     frames, then every 25th) for rewinds; a record seen late rewinds to before it. Chase / Face follow the
+     replayed players. No readable log: file places. Back to the fight: later records dropped, conditions re-armed.
+   - Measured (`tools/atmo_statics_probe.lua`, 2026-12-08, drawn mod): seed and the frame-100 record read back
+     exactly, uncached and cached; random `every` moves and the triggered slab match the fight within a frame (the
+     probe samples fights before Atmo Play's draw2d step); Face within 0.007 (the replayed players).
+3. **Props:** Shoot built (below). Other kinds: carried ones as 1; drawn flights get it in `Flight`; replays redo
+   it from the same seed.
 
 Sizes are floored at 0.0001 when set (a range through 0 could roll 0: zero sides crash physics).
 
-**MGE** (`utils/events.lua`, `ui/editor_events.lua`, `ui/event_editor.lua`, `ui/event_view.lua`): Objects list,
-Atmo Play tab (`objAtmoplay` groups), Events group: a list; an editor overlay and a world view edit (layout: "When +
+**MGE** (`utils/events.lua`, `ui/editor_events.lua`, `ui/event_editor.lua`, `ui/event_view.lua`): Objects and Atmo
+lists, Atmo Play tab, Events group (Atmo list: props Shoot, plain statics place kinds; others a note): a list; an editor overlay and a world view edit (layout: "When +
 Do" below). One object selected: the picked place event's result is a ghost (file state through the events in fire
 order, physics not counted) the gizmo edits: Move for `pos` / `move`, Rotate `rot`, Scale `sides`, other tools none
 (`Gizmo.previewTarget`, chained after Generate's). Add: one object gets `pos` where its events leave it, several
@@ -283,8 +301,9 @@ order, physics not counted) the gizmo edits: Move for `pos` / `move`, Rotate `ro
 different: Clear all. Unreadable parts kept and shown. Test fights run them from frame 1 (editing at frame 0 shows
 the file's layout), any mod. Save writes a drawn-only header when only events need one (`Atmo.bundledText`).
 `Format.isOwnLine` excludes the events line (the builder kept dropping it).
-
-**Open:** "one of several" choices; joint-linked moves (probe).
+Atmo static events: Save writes the fire log (`Playable.withLog`; playable mods' pool plan takes the same id,
+`plan.log`); opening a mod frees its id. Test fights copy the moving colliders; their ghosts follow the state
+(`Playable.movedGhost`).
 
 ### When + Do (built)
 Events are unreleased: the format changes freely. Fixed actions only (user): no mod Lua, Atmo Play would run
@@ -339,7 +358,7 @@ code from downloaded mods. An event = **When** + **Do**.
 - **Tested in game** (`tools/events_demo_probe.lua`, results read from the fight's autosaved replay): every When
   and Do fired at the expected frames: repeats, random rolls per fire, After chains with waits, Touch (each), Points,
   Dismember (the mod's `dismemberthreshold` read), Object in on object shapes: sphere (first side = radius), pill
-  (sides = radius, length), turned box (since replaced by number boxes). Rate 2: ongoing actions write only on even frames. Static orbit kept radius and
+  (sides = radius, length). Rate 2: ongoing actions write only on even frames. Static orbit kept radius and
   height exactly, Bob stayed on its curve, Face pointed exactly at the head, static Chase moved 2.39 of 2.40 for its
   speed. A dynamic Chase keeps driving into the player it reached. Events run on through the 100 frames the game
   plays after the match (the saved replay stops at the match's end).
@@ -356,7 +375,7 @@ code from downloaded mods. An event = **When** + **Do**.
   (others dimmed "Props shoot only, for now."); Add: `shoot #<nearest mod object> 10` (none: Add off); Touches
   needs an object; an Ammo line counts the prop's kind within 4 (+ the gun's half size) of the gun. Notes: static
   atmo, a prop without Collision. Reindex renumbers its gun. MGE test fights: the events set takes the props
-  (`Playable.dynamicsState`) and shoots through them (not yet run in game).
+  (`Playable.dynamicsState`) and shoots through them.
 - **Atmo props shoot (runtime built):** a prop's `events` line (atmo key, read by `Colliders.build`) takes
   Shoot only for now (`touch` needs `#object`: a prop has no id). A shot: `Dynamics.shoot` takes its kind's free prop
   nearest the muzzle (the replay's own take rule, `nearestFree`, within MATCH_FAR 4: keep a magazine of bullets at
@@ -365,9 +384,8 @@ code from downloaded mods. An event = **When** + **Do**.
   as usual. No free pool object or no bullet near: no shot (`shotMisses`, `lastShotMiss`). Frame-0 shots wait for the
   props' match start (`Events.afterProps`). Replays: a shot's take counts as a far match (off its bullet's spot).
   Probe `tools/atmo_shoot_probe.lua` (turret + 6 bullets, fight vs uncached replay).
-- **Review fixes (2026-12-07):** every due event fires in its frame (was capped at 64); `wait` / `each` after a
-  frame aren't read; `x0` = no limit; repairs after a replay put back the latest results, else the object's state
-  before the events' first change, else the file's place and size (a saved replay's fight). MGE: trashing an event
+- **Rules:** every due event fires in its frame; `wait` / `each` after a frame aren't read; `x0` = no limit;
+  repairs after a replay put back the latest results, else the object's state before the events' first change, else the file's place and size (a saved replay's fight). MGE: trashing an event
   hands its When to the ones after it (waits added); Reindex / joint links renumber `#N` in events; undo reloads
   when events lines or the rate differ; a rate change counts as unsaved; the editor writes before a world pick and
   reads again after; it writes to its own objects (by selKey); undo waits while it shows. One test for an events
@@ -378,10 +396,14 @@ code from downloaded mods. An event = **When** + **Do**.
   events (props keep `Dynamics.CACHE_OFF`).
 - **Enters on a mod object never fired:** mod objects are solid, joints can't get inside (measured); Object in
   only worked between statics (they don't collide). So Enters / Object in take `box X Y Z SX SY SZ` (user: option
-  1); `#area` only stays for Touch. Demo redone with boxes (drawn by the probe); not yet run in game.
+  1); `#area` only stays for Touch. Demo redone with boxes (drawn by the probe).
 
 ## Open
 
+- **In-game checks pending:** `tools/atmo_shoot_probe.lua` (prop shots, fight vs uncached replay); events demo
+  with box areas (`tools/events_demo_probe.lua`); an MGE test fight shooting atmo props; an MGE test fight with a moving solid atmo static
+  (players collide with its new place).
+- Events: "one of several" choices; joint-linked moves (probe).
 - Stacks under gravity -30 sink (8 rounds don't hold; -9.82 holds).
 - Fast props pass thin walls (no sweep); drawn props never meet carried ones or players.
 - Per-prop flight range (whose option) undecided.

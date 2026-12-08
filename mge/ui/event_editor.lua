@@ -30,7 +30,8 @@ local WHOLE = { whole = true, step = 10, fineStep = 1 } -- frame fields
 ---@field kinds table<string, boolean>
 ---@field selected FileParserEnvObj[] as it opened (reloads and undo make new tables: sessionObjects)
 ---@field key string the selection it's for (selKeys: they survive reloads and undo)
----@field atmo boolean props (the Atmo list): Shoot only
+---@field atmo boolean the Atmo list's objects
+---@field prop boolean props: Shoot only
 
 ---@class EventEditor
 local Editor = {}
@@ -146,7 +147,7 @@ local function newSession(index)
     local items = Events.items(Events.textOf(selected[1]))
     if not items[index] or items[index].raw then return nil end
     return { items = items, index = index, kinds = UI.sharedKinds(selected), selected = selected,
-        key = UI.selectionKey(selected), atmo = selected[1].kind == "atmo" }
+        key = UI.selectionKey(selected), atmo = selected[1].kind == "atmo", prop = Events.isProp(selected[1]) }
 end
 
 ---Back after the world view, its edits in the copy (nothing if the selection changed meanwhile)
@@ -408,7 +409,7 @@ local function whenLines(s, it)
         whoLine(it, "who", "Player")
         cellLine("Object", {
             { button = "This one", lit = it.area == nil, popup = "The object with the event.",
-                off = s.atmo and "A prop has no number: pick an object." or nil,
+                off = s.prop and "A prop has no number: pick an object." or nil,
                 onClick = change(function() it.area = nil end) },
             { button = it.area and "#" .. it.area or "Another", lit = it.area ~= nil,
                 popup = "Click, then click an object in the world.", onClick = function() pickObject("area") end },
@@ -460,7 +461,7 @@ local function doLines(s, it)
         local cells = {}
         for i, k in ipairs(list) do
             cells[i] = { button = KINDS[k].button, lit = it.kind == k, popup = KINDS[k].help,
-                off = not s.kinds[k] and UI.offReason(k, s.atmo) or nil,
+                off = not s.kinds[k] and UI.offReason(k, s.prop) or nil,
                 onClick = change(function() UI.setKind(s.items, s.index, k, s.selected[1]) end) }
         end
         return cells
@@ -510,7 +511,7 @@ local function doLines(s, it)
         cellLine("From", cells)
         cellLine(label, { valueCell(get(1), set(1), 0, false, "speed", "Units a second."),
             spreadCell(get(1), set(1), 0, false, "+/-"), false })
-        if s.atmo then -- props: a shot takes one of this kind near the gun
+        if s.prop then -- props: a shot takes one of this kind near the gun
             local n = UI.ammo(s.selected[1], it.source)
             local text = n == nil and "Can't count: the gun isn't a mod object." or n == 0
                 and "None within 4 of the gun: it won't shoot." or n .. " of this kind within 4 of the gun"

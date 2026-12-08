@@ -214,3 +214,22 @@ T.test("plan: the mod's pooled objects are members already, free ids on top, cap
     T.eq(#none.objects, 0, "no free ids: members only")
     T.eq(none.groups[1].pool, 2, "two members")
 end)
+
+T.test("a moved collider (events): re-filed in the grid, its pool object reported again", function()
+    local colliders = boxesAt({ 1, 40 })
+    local state = assert(Pool.new(poolOf(1), colliders, { radius = 4 }))
+    T.eq(apply({}, Pool.step(state, { { 0, 0, 0 } }))[49], "b1", "the near one")
+    local b1 = colliders[1]
+    Pool.unfile(state, b1)
+    b1.pos = { 2, 0, 0 }
+    Pool.refile(state, b1)
+    local changes = Pool.step(state, { { 0, 0, 0 } })
+    T.eq(#changes, 1, "held, but moved: placed again")
+    T.ok(changes[1] and changes[1].collider == b1, "on the same collider")
+    T.eq(#Pool.step(state, { { 0, 0, 0 } }), 0, "once")
+    Pool.unfile(state, b1)
+    b1.pos = { 80, 0, 0 }
+    Pool.refile(state, b1)
+    T.eq(apply({}, Pool.step(state, { { 0, 0, 0 } }))[49], "parked", "moved away: out of the old cells")
+    T.eq(apply({}, Pool.step(state, { { 80, 0, 0 } }))[49], "b1", "found in its new cell")
+end)

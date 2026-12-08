@@ -288,7 +288,7 @@ function MGE.apply()
     if MGE.Playable.isOn() then
         written = writeText(MGE.workPath, MGE.Playable.workingText(parsed)) -- carries the pool, MGE moves it in fights
     else
-        written = FileHandler.WriteMod(parsed, MGE.modFolder .. MGE.workPath)
+        written = FileHandler.WriteMod(MGE.Playable.withLog(parsed), MGE.modFolder .. MGE.workPath) -- atmo events' log
         MGE.Playable.loadedKey = "" -- no pools: solid atmo added later reloads with them
     end
     -- reloading the old working copy would put it in the data: the edit would drop out, still in the history
@@ -427,7 +427,7 @@ local function modText()
     MGE.syncGamerules()
     local parsed = ModData.parsed
     if MGE.Playable.isOn() then return MGE.Playable.text(parsed, Atmo.currentText()) end -- mod, pool and atmo
-    return Atmo.bundledText(FileHandler.modText(parsed)), nil -- the mod with its atmo inside
+    return Atmo.bundledText(FileHandler.modText(MGE.Playable.withLog(parsed))), nil -- the mod with its atmo inside
 end
 
 ---Writes the mod to path, which becomes the source, then applies. No video goes in (versions stay small; World >

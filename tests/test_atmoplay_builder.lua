@@ -195,3 +195,22 @@ T.test("CRLF input and empty atmo lines", function()
     local file = Format.read(lines)
     T.eq(#file.atmo, 4, "read back: three atmo lines and the collide line")
 end)
+
+T.test("atmo statics with events: a fire log on the first free static id, read back, dropped when rebuilt", function()
+    local atmo = { "env_obj floor", "    pos 0 0 -0.5", "    sides 20 20 1",
+        "env_obj door", "    pos 1 0 1", "    events 5 move 0 0 1" }
+    local lines, stats = Builder.build({}, atmo, { maxId = 56 })
+    T.eq(stats.log, 49, "the first free static id")
+    local file = Format.read(lines)
+    T.eq(file.log, 49, "read as the log")
+    T.ok(not file.pool[1] or file.pool[1].id ~= 49, "not a pool object")
+    local again = Builder.build(lines, atmo, { maxId = 56 })
+    local logs = 0
+    for _, line in ipairs(again) do
+        if line:match(Format.LOG_MARKER) then logs = logs + 1 end
+    end
+    T.eq(logs, 1, "rebuilt: one log")
+    local _, plain = Builder.build({}, { atmo[1], atmo[2], atmo[3] }, { maxId = 56 })
+    T.eq(plain.log, nil, "no events: no log")
+    T.eq(#Format.split(lines).pool, #file.pool + 1, "split: the log goes with the pool blocks")
+end)
