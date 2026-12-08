@@ -52,15 +52,13 @@ function Playable.params(parsed)
     return parsed.playable or { rule = Playable.DEFAULT_RULE, radius = Playable.DEFAULT_RADIUS }
 end
 
----Whether the atmo has statics with events: they need a fire log (Atmo Play's events.lua) for replays
+---Whether the atmo has events (statics or props): they need a fire log (Atmo Play's events.lua) for replays
 ---@param parsed FileParserResult
 ---@return boolean
 function Playable.needsLog(parsed)
-    for _, obj in ipairs(parsed.atmo or {}) do
-        local events = obj.props.events
-        if events and events:match("%S") and not Colliders.isDynamicFlag(obj.props.flag) then return true end
-    end
-    return false
+    local entities = {}
+    for i, obj in ipairs(parsed.atmo or {}) do entities[i] = { props = obj.props } end
+    return MGE.AtmoPlay.Events.needsLog(entities)
 end
 
 ---The fire log's id: the first static id the mod doesn't use (a playable mod's pool plan takes the same), nil when
@@ -686,8 +684,10 @@ function Playable.dynamicsState() return dynamics end
 function Playable.setMovers(objects)
     movers = {}
     for _, object in ipairs(objects or {}) do
-        movers[object.index] = object.state
-        object.collider = movingColliders[object.index]
+        if object.state then
+            movers[object.index] = object.state
+            object.collider = movingColliders[object.index]
+        end
     end
 end
 
@@ -724,7 +724,7 @@ function Playable.movedGhost(index, g)
     end
     if not dynamics then return g end
     if Dynamics.isCarried(dynamics, index) then return nil end
-    local pos, rot = Dynamics.movedPose(dynamics, index)
+    local pos, rot, sides = Dynamics.movedPose(dynamics, index)
     if not pos then return g end
     local ghost = movedGhosts[index]
     if not ghost or ghost.from ~= g then
@@ -734,6 +734,10 @@ function Playable.movedGhost(index, g)
     end
     -- rotTB: drawn as is, no frame built
     ghost.pos, ghost.rotTB = pos, rot
+    if ghost.sidesOf ~= (sides or g.sides) then -- an event's size, else the atmo's
+        ghost.sides = sides or g.sides
+        ghost.radius, ghost.sidesOf = Colliders.radius(ghost.shape, ghost.sides), sides or g.sides
+    end
     return ghost
 end
 

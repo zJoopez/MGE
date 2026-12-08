@@ -230,13 +230,17 @@ end
 ---@param obj FileParserEnvObj
 ---@return string[]
 function Events.kindsFor(obj)
-    if Events.isProp(obj) then -- props shoot, when they can be made real (Collision on)
+    local info
+    if Events.isProp(obj) then -- events act on a prop's pool object: it must be able to become real (Collision on)
         local player, objects = MGE.AtmoPlay.Colliders.collision(obj.props)
-        return (player or objects) and { "shoot" } or {}
+        if not (player or objects) then return {} end
+        info = { dynamic = true, linked = false }
+    elseif obj.kind == "atmo" then
+        if not plainAtmo(obj) then return {} end -- the game draws it: Atmo Play can't move it
+        info = { dynamic = false, linked = false }
+    else
+        info = { dynamic = not ModData.isStatic(obj, true), linked = ModData.jointIds and ModData.jointIds[obj.id] == true }
     end
-    if obj.kind == "atmo" and not plainAtmo(obj) then return {} end -- the game draws it: Atmo Play can't move it
-    local info = obj.kind == "atmo" and { dynamic = false, linked = false }
-        or { dynamic = not ModData.isStatic(obj, true), linked = ModData.jointIds and ModData.jointIds[obj.id] == true }
     local kinds = {}
     for _, kind in ipairs(Events.KIND_ORDER) do
         if AP.allowed(info, kind) then kinds[#kinds + 1] = kind end
@@ -303,12 +307,16 @@ function Events.errors(text)
     return errors
 end
 
----This fight's atmo statics with events: Playable draws and pools them, the working copy's log carries them into
----replays
+---This fight's atmo events: statics (Playable draws and pools them) and props (through the test fight's props state,
+---which Playable started already); the working copy's log carries them into replays
 local function startStatics(ws)
     statics = nil
     local objects = AP.atmoStatics(entities(ModData.parsed and ModData.parsed.atmo))
     MGE.Playable.setMovers(objects)
+    local dynamics = MGE.Playable.dynamicsState and MGE.Playable.dynamicsState()
+    if dynamics then
+        for _, object in ipairs(AP.atmoObjects(dynamics.props)) do objects[#objects + 1] = object end
+    end
     if not objects[1] then return end
     local id = MGE.Playable.logId(ModData.parsed)
     local log = id and get_obj_pos(id - 1) ~= nil and id - 1 or nil
@@ -319,6 +327,7 @@ local function startStatics(ws)
         return
     end
     statics.onMove = MGE.Playable.moveStatic
+    if dynamics then AP.useProps(statics, dynamics) end
     AP.matchBegin(statics, ws)
 end
 
@@ -333,19 +342,9 @@ function Events.onMatchBegin()
                 linked = ModData.jointIds and ModData.jointIds[obj.id] == true }
         end
     end
-    -- props that shoot: the test fight's props state (Playable started it already)
-    local dynamics = MGE.Playable.dynamicsState and MGE.Playable.dynamicsState()
-    if dynamics then
-        for _, object in ipairs(AP.atmoObjects(dynamics.props)) do objects[#objects + 1] = object end
-    end
     set = AP.new(objects, { fromFrame = MGE.AtmoPlay.Driver.FIRST_FRAME, rate = Events.rate() })
     if not set then return end
-    if dynamics then
-        local Dynamics = MGE.AtmoPlay.Dynamics
-        set.shootProp = function(prop, pos, rot, vel, frame) return Dynamics.shoot(dynamics, prop, pos, rot, vel, frame) end
-    end
     AP.matchBegin(set, get_world_state())
-    AP.afterProps(set)
 end
 
 ---Runs an Atmo Play events call on a set; an error stops that set

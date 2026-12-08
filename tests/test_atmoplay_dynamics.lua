@@ -2032,3 +2032,179 @@ env_obj crate
     T.eq(count, 1, "one in the flights' world")
     T.ok(seen[colliders[1]] and not seen[colliders[2]], "the wall, not the Player-only one")
 end)
+
+---------------------------------------------------------------------------------------------------- atmo events
+
+local FIGHT = function(f) return { replay_mode = 0, match_frame = f } end
+local REPLAY = function(f) return { replay_mode = 1, match_frame = f } end
+
+T.test("carry: an atmo event takes a drawn prop's object, kept for its step, then let go; carried: its own object", function()
+    local s = setup(2)
+    world.players = { { 100, 100, 1 }, { 120, 120, 1 } } -- nobody near
+    Dynamics.matchBegin(s, FIGHT(0))
+    local far = s.props[3]
+    T.eq(Dynamics.carry(s, far, 5), 0, "the first free object")
+    T.eq(carried(s), "far -", "taken")
+    T.nearList(world.objects[0].pos, { 30, 30, 1 }, 1e-9, "at its place")
+    T.eq(Dynamics.carry(s, far, 5), 0, "already carried: the same object")
+    Dynamics.draw(s, FIGHT(5))
+    T.eq(carried(s), "far -", "at rest and unwanted, kept: its change runs this step")
+    Dynamics.draw(s, FIGHT(6))
+    T.eq(carried(s), "- -", "then let go")
+    T.eq(Dynamics.carry(s, { index = 99 }, 7), nil, "not a pooled prop")
+end)
+
+T.test("carry: a full pool lets the carried prop farthest from the players go; none while every one runs an action", function()
+    local s = setup(1)
+    Dynamics.matchBegin(s, FIGHT(0))
+    T.eq(carried(s), "crateA", "the player's crate")
+    local far = s.props[3]
+    T.eq(Dynamics.carry(s, far, 3), 0, "its object")
+    T.eq(carried(s), "far", "crateA let go for it")
+    T.ok(s.props[1].entry == nil, "crateA drawn again")
+    far.eventHeld = true
+    local id, why = Dynamics.carry(s, s.props[2], 3)
+    T.eq(tostring(id) .. " " .. tostring(why), "nil every pool object of its kind runs an event", "a miss")
+end)
+
+T.test("held: a prop running an action keeps its object (at rest, unwanted, a full pool) until it ends", function()
+    local s = setup(1)
+    world.players = { { 100, 100, 1 }, { 120, 120, 1 } }
+    Dynamics.matchBegin(s, FIGHT(0))
+    local far = s.props[3]
+    Dynamics.carry(s, far, 1)
+    far.eventHeld = true
+    for f = 1, 4 do Dynamics.draw(s, FIGHT(f)) end
+    T.eq(carried(s), "far", "held")
+    world.players[1] = { 1, 0, 1 } -- crateA wanted now, the pool full
+    Dynamics.draw(s, FIGHT(5))
+    T.eq(carried(s), "far", "not evicted for a player's prop")
+    far.eventHeld = nil
+    Dynamics.draw(s, FIGHT(6))
+    T.eq(carried(s), "-", "let go when it ends")
+    Dynamics.draw(s, FIGHT(7))
+    T.eq(carried(s), "crateA", "the player's crate next")
+end)
+
+T.test("replay: a take an atmo event made goes to its hinted prop, however far; with others in the same frame", function()
+    local s = setup(3)
+    world.players = { { 100, 100, 1 }, { 120, 120, 1 } }
+    Dynamics.matchBegin(s, REPLAY(0))
+    Dynamics.hint(s, s.props[3], 5, { 10, 0, 1 }) -- far put at 10 0 1 by a Place
+    world.objects[0].pos = { 10, 0, 1 }
+    Dynamics.draw(s, REPLAY(5))
+    T.eq(carried(s), "far - -", "the hinted prop, 20 away")
+    T.eq(s.replayMisses.far + s.replayMisses.none, 0, "no miss")
+    Dynamics.hint(s, s.props[2], 7, { 20, 0, 1 }) -- crateB put at 20 0 1
+    world.objects[1].pos = { 1, 0, 1 } -- and a plain take of crateA where it lies
+    world.objects[2].pos = { 20, 0, 1 }
+    Dynamics.draw(s, REPLAY(7))
+    T.eq(carried(s), "far crateA crateB", "each take its own")
+    Dynamics.hint(s, s.props[1], 8, nil)
+    Dynamics.draw(s, REPLAY(8 + Dynamics.HINT_KEEP + 1))
+    T.eq(next(s.hints), nil, "a hint no take came for is dropped")
+end)
+
+T.test("sizes: a Size event's prop keeps its object's size when let go (fights, replays); rebuilds before it don't", function()
+    local s = setup(1)
+    world.players = { { 100, 100, 1 }, { 120, 120, 1 } }
+    Dynamics.matchBegin(s, FIGHT(0))
+    local far = s.props[3]
+    far.resizes = true
+    local r = far.radius
+    Dynamics.carry(s, far, 1)
+    set_obj_sides(0, 1, 2, 3) -- the event
+    Dynamics.draw(s, FIGHT(1))
+    Dynamics.draw(s, FIGHT(2))
+    T.eq(carried(s), "-", "let go")
+    T.nearList(far.sides, { 1, 2, 3 }, 1e-9, "its new size")
+    T.ok(far.radius > r, "and reach")
+    local own = Dynamics.PARK_SIDE
+    T.nearList(world.objects[0].sides, { own, own, own }, 1e-9, "the object back to its own")
+    Dynamics.rebuild(s, 1)
+    T.nearList(far.sides, { 0.4, 0.4, 0.4 }, 1e-9, "before it: the atmo's size")
+
+    local w = setup(1)
+    world.players = { { 100, 100, 1 }, { 120, 120, 1 } }
+    Dynamics.matchBegin(w, REPLAY(0))
+    w.props[3].resizes = true
+    Dynamics.hint(w, w.props[3], 2, nil)
+    world.objects[0].pos, world.objects[0].sides = { 30, 30, 1 }, { 1, 2, 3 }
+    Dynamics.draw(w, REPLAY(2))
+    T.eq(carried(w), "far", "taken in the replay")
+    world.objects[0].pos, world.objects[0].sides = { Dynamics.parkPos(1) }, { 0.4, 0.4, 0.4 }
+    Dynamics.draw(w, REPLAY(3))
+    T.nearList(w.props[3].sides, { 1, 2, 3 }, 1e-9, "as last seen carried, not the parked object's")
+end)
+
+T.test("atmo events on props, end to end: the fight acts through pool objects; its replay, fed the recorded objects " ..
+    "and the log, puts every prop where the fight did", function()
+    local Events = ATMOPLAY.Events
+    local function copy3(v) return v and { v[1], v[2], v[3] } or nil end
+    local function recorded() -- what the replay keeps: each object's place, speeds and size
+        local r = {}
+        for id, o in pairs(world.objects) do
+            r[id] = { pos = copy3(o.pos), lin = copy3(o.lin), ang = copy3(o.ang), sides = copy3(o.sides), rot = o.rot }
+        end
+        return r
+    end
+    local function newSet(d)
+        d.props[3].events = "3 pos 10 0 1"
+        d.props[2].events = "5 move 0 0 2; 9 sides 0.8 0.8 0.8"
+        local set = Events.new(Events.atmoObjects(d.props), { logged = true, log = 199 })
+        Events.useProps(set, d)
+        return set
+    end
+    local s = setup(2)
+    world.players = { { 100, 100, 1 }, { 120, 120, 1 } }
+    local set = newSet(s)
+    Dynamics.matchBegin(s, FIGHT(0))
+    Events.matchBegin(set, FIGHT(0))
+    local rec = { [0] = recorded() }
+    for f = 1, 20 do
+        Events.draw(set, FIGHT(f)) -- as the runtime: events, then the props
+        Dynamics.draw(s, FIGHT(f))
+        rec[f] = recorded()
+    end
+    local fight = {}
+    for i, p in ipairs(s.props) do fight[i] = string.format("%.6f %.6f %.6f %.3f", p.pos[1], p.pos[2], p.pos[3], p.sides[1]) end
+    T.eq(carried(s), "- -", "every object let go")
+    T.eq(fight[3]:sub(1, 27), "10.000000 0.000000 1.000000", "far placed")
+    T.eq(fight[2], "1.500000 0.000000 3.000000 0.800", "crateB moved up, its size kept")
+
+    local r = setup(2)
+    world.players = { { 100, 100, 1 }, { 120, 120, 1 } }
+    local watched = newSet(r)
+    Dynamics.matchBegin(r, REPLAY(0))
+    Events.matchBegin(watched, REPLAY(0))
+    for f = 1, 21 do
+        world.objects = {}
+        for id, o in pairs(rec[f - 1]) do world.objects[id] = o end -- frame f shows what the draw at f - 1 set
+        Events.watch(watched, REPLAY(f))
+        Dynamics.draw(r, REPLAY(f))
+    end
+    local replay = {}
+    for i, p in ipairs(r.props) do replay[i] = string.format("%.6f %.6f %.6f %.3f", p.pos[1], p.pos[2], p.pos[3], p.sides[1]) end
+    T.eq(table.concat(replay, " | "), table.concat(fight, " | "), "the same places and sizes")
+    T.eq(r.replayMisses.far + r.replayMisses.none, 0, "every take matched")
+end)
+
+T.test("carry: an action's last step on a carried prop keeps it a step more: let go from what the game made of it", function()
+    local s = setup(1)
+    world.players = { { 100, 100, 1 }, { 120, 120, 1 } }
+    Dynamics.matchBegin(s, FIGHT(0))
+    local far = s.props[3]
+    Dynamics.carry(s, far, 1)
+    far.eventHeld = true
+    for f = 1, 9 do Dynamics.draw(s, FIGHT(f)) end
+    -- the action's last step at 10: placed up high, still (events run before the props' step)
+    far.eventHeld = nil
+    Dynamics.carry(s, far, 10)
+    world.objects[0].pos, world.objects[0].lin = { 30, 30, 2 }, { 0, 0, 0 }
+    Dynamics.draw(s, FIGHT(10))
+    T.eq(carried(s), "far", "kept: its step hasn't run")
+    world.objects[0].pos, world.objects[0].lin = { 30, 30, 1.999 }, { 0, 0, -0.06 } -- the game's step: falling
+    Dynamics.draw(s, FIGHT(11))
+    T.eq(carried(s), "-", "let go")
+    T.ok(far.flight ~= nil, "falling on drawn, as its replay sees it")
+end)

@@ -653,7 +653,7 @@ local function atmoObject(name, props)
     return { kind = "atmo", atmoName = name, props = props, lines = lines }
 end
 
-T.test("events panel, Atmo list: props shoot only, out of a mod object; notes for what can't; ammo near the gun",
+T.test("events panel, Atmo list: props take every Do (Add places it), Shoot counts ammo near the gun, Touch on itself",
     using(function()
         local objects = setup()
         local bullet = atmoObject("b1", { shape = "sphere", pos = "5 5 4.5", sides = "0.1 0.1 0.1", flag = "0",
@@ -668,24 +668,23 @@ T.test("events panel, Atmo list: props shoot only, out of a mod object; notes fo
         T.eq(ui.notes[1], "Select atmo objects to give them events.", "nothing selected")
         loose.selected = true
         rebuild()
-        T.eq(ui.notes[1], "Needs Collision (Props group) to be shot.", "a prop never made real")
+        T.eq(ui.notes[1], "Needs Collision (Props group) to take events.", "a prop never made real")
         loose.selected, bullet.selected = nil, true
         rebuild()
         click("Add")
-        T.eq(bullet.props.events, "0 shoot #2 10", "a shot out of the nearest mod object")
+        T.eq(bullet.props.events, "0 pos 5 5 4.5", "placed where it is")
         T.eq(commits, 1, "one undo step")
         icon("edit", 1)
+        local speed = find("Speed")
+        T.ok(speed ~= nil and speed.onClick ~= nil, "velocities on: a prop is dynamic")
+        click("Shoot")
         T.eq(editorRows(), "When,Frame,Repeat,Do,-,From,Speed,Ammo,-", "Shoot's rows and the ammo")
         T.ok(editorSays("2 of this kind within 4 of the gun"), "both bullets near the gun")
-        local move = find("Move")
-        T.ok(move ~= nil and move.onClick == nil and move.popup == "Props shoot only, for now.", "others off")
         click("Touches")
         local own = find("This one")
-        T.ok(own ~= nil and own.onClick == nil, "a prop has no number")
-        T.ok(find("#2") ~= nil, "the gun touched instead")
+        T.ok(own ~= nil and own.onClick ~= nil and own.lit, "touching the prop itself")
         click("Close")
-        T.eq(bullet.props.events, "touch any #2 shoot #2 10", "written to the prop")
-        T.ok(find("any touches #2  >  Shoot from #2 10") ~= nil, "the list line")
+        T.eq(bullet.props.events, "touch any shoot #2 10", "written to the prop")
         for _, obj in ipairs(objects) do obj.selected = nil end
         bullet.selected = nil
         rebuild()

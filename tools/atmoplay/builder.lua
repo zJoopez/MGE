@@ -234,7 +234,7 @@ function Builder.build(baseLines, atmoLines, options)
         end
     end
     local log = nil
-    if free[1] and NS.Events.atmoStatics(parsed.entities)[1] then log = table.remove(free, 1) end
+    if free[1] and NS.Events.needsLog(parsed.entities) then log = table.remove(free, 1) end
     if #free == 0 and not real[1] then return nil, "no free object ids for the pool" end
     local plan = Pool.plan(colliders, free, radius, fixed)
 

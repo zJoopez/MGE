@@ -4,7 +4,8 @@
 -- Fights, once per new match frame: props near players, the mod's dynamic objects or moving carried props are
 -- wanted (by tier, then the gap LOOKAHEAD seconds ahead) and take a free pool object of their group; carried props
 -- are released when unwanted, at rest and untouched (a full pool frees the least wanted). Uncarried props fly
--- drawn (flight.lua). Replays move nothing: takes and releases are kept as events (and snapshots) for rewinds
+-- drawn (flight.lua). Replays move nothing: takes and releases are kept as events (and snapshots) for rewinds.
+-- Atmo events act on props through their pool object (Dynamics.carry); replays match those takes by hints
 
 local NS = ATMOPLAY_LOADING
 
@@ -21,6 +22,10 @@ local Flight = NS.Flight
 ---@field home { pos: number[], rot: table } the atmo's pose
 ---@field rot table MatrixTB now
 ---@field entry AtmoPlayDynEntry? the pool object carrying it
+---@field eventHeld boolean? an atmo event's ongoing action runs on it: its pool object stays (events.lua sets it)
+---@field homeSides number[] the atmo's size
+---@field sizes { frame: integer, sides: number[] }[]? size changes this fight (events), for rebuilds
+---@field resizes boolean? an atmo event changes its size: let go, it keeps its object's (Events.atmoObjects sets it)
 
 ---@class AtmoPlayDynEntry
 ---@field id integer env_obj id as the file writes it
@@ -50,6 +55,7 @@ local Dynamics = {
     JUMP = 1,
     JUMP_SPEED = 50,
     MATCH_FAR = 4, -- replays: no prop near a take: the nearest of its group within this
+    HINT_KEEP = 10, -- replays: frames an atmo event's hint waits for its take
     PARK_Z = 50000,
     PARKED = 1000, -- this close to its parking height: parked
     PLATFORM_SIDES = { 120, 4, 1 },
@@ -276,7 +282,7 @@ function Dynamics.new(objects, props, params)
         simFrame = 0, -- the frame every flight is at
         snapshots = {},
         cells = {}, maxRadius = 0, big = {},
-        events = {}, lastFrame = nil,
+        events = {}, lastFrame = nil, hints = {},
         follow = params.follow, followSizes = {},
         fromFrame = params.fromFrame or Driver.FIRST_FRAME,
         world = Flight.newWorld(hit, params.gravity), fixedGravity = params.gravity ~= nil,
@@ -316,6 +322,7 @@ function Dynamics.new(objects, props, params)
         prop.home = { pos = { c.pos[1], c.pos[2], c.pos[3] }, rot = matrixTB(c.frame) }
         prop.pos = { c.pos[1], c.pos[2], c.pos[3] }
         prop.rot = prop.home.rot
+        prop.homeSides = prop.sides
         prop.thrust = Flight.parseThrust(c.thrust)
         -- Active: moves from frame 0 (prop_motion 1, or a thrust by default); else it waits until reached
         prop.active = prop.startMode == 1 or (prop.startMode == nil and prop.thrust ~= nil)
@@ -357,10 +364,31 @@ end
 
 ---------------------------------------------------------------------------------------------------- flights
 
+---A prop's size now: its shape for flights, the grid's reach and the drawn item follow
+local function setSides(s, prop, sides)
+    prop.sides = sides
+    prop.radius = Colliders.radius(prop.shape, sides)
+    prop.bodies, prop.body = nil, nil
+    if prop.item then prop.item.size, prop.item.radius = sides, prop.radius end
+    if not prop.big and prop.radius > s.maxRadius then s.maxRadius = prop.radius end
+end
+
+---An event changed a prop's size (its pool object's when let go), kept for rebuilds
+local function resize(s, prop, sides, frame)
+    setSides(s, prop, sides)
+    prop.sizes = prop.sizes or {}
+    prop.sizes[#prop.sizes + 1] = { frame = frame, sides = sides }
+end
+
 ---Everything back to the atmo's poses, every object free (the world's objects aren't touched)
 local function clear(s)
     s.flying, s.simFrame = {}, 0
     for _, prop in ipairs(s.props) do
+        if prop.sizes then
+            prop.sizes = nil
+            setSides(s, prop, prop.homeSides)
+        end
+        prop.eventHeld = nil
         prop.pos, prop.rot, prop.entry = prop.home.pos, prop.home.rot, nil
         prop.flight, prop.flying = nil, nil
         if prop.active then -- else it waits (not flying) until reached
@@ -656,7 +684,21 @@ end
 ---The props as they were at a frame: the events up to it from the nearest snapshot before (later ones dropped)
 ---@param frame integer
 function Dynamics.rebuild(s, frame)
+    local sizes = {}
+    for _, prop in ipairs(s.props) do
+        if prop.sizes then sizes[prop] = prop.sizes end
+    end
     clear(s)
+    for prop, list in pairs(sizes) do
+        local kept = {}
+        for _, z in ipairs(list) do
+            if z.frame <= frame then kept[#kept + 1] = z end
+        end
+        if kept[1] then
+            setSides(s, prop, kept[#kept].sides)
+            prop.sizes = kept
+        end
+    end
     local kept, events, k = {}, {}, 1
     for _, ev in ipairs(s.events) do
         if ev.frame <= frame then events[#events + 1] = ev end
@@ -841,9 +883,21 @@ local function park(e)
     placeAt(e, e.home.pos, IDENTITY)
 end
 
+---A carried prop let go keeps its object's size (an event may have changed it)
+local function keepSize(s, e, frame)
+    if not e.prop.resizes then return end
+    local ok, x, y, z = pcall(get_obj_sides, e.id - 1)
+    x, y, z = ok and tonumber(x), tonumber(y), tonumber(z)
+    if not (x and y and z) then return end
+    local sides = { x, y, z }
+    e.sides = sides
+    if not sameSides(e.prop.sides, sides) then resize(s, e.prop, sides, frame) end
+end
+
 ---A carried prop stays where it is or flies on drawn (from its pose and velocity at `poseFrame`); its object parks
 local function release(s, e, tag, poseFrame)
     local prop = e.prop
+    keepSize(s, e, tag)
     if fliesOn(prop, e.vel, e.angVel) then startFlight(s, prop, e.vel, poseFrame, e.angVel) end
     event(s, tag, "release", e, prop)
     park(e)
@@ -1008,7 +1062,9 @@ function Dynamics.step(s, frame, tag)
                 local fell = s.fallen and e.prop.pos[3] < s.fallen
                 local atRest = e.prop.thrust or (e.speed < Dynamics.REST_SPEED and e.spin < Dynamics.REST_SPIN)
                 local shotDone = e.shot ~= nil and frame >= e.shot -- launched (recorded): flies on drawn
-                if fell or (not isWanted[e.prop] and (atRest or shotDone) and not touched(e.prop, parts)) then
+                -- an event's action runs on it, or its change hasn't had its step yet (taken at rest)
+                local held = e.prop.eventHeld or (e.shot ~= nil and frame < e.shot)
+                if fell or (not isWanted[e.prop] and not held and (atRest or shotDone) and not touched(e.prop, parts)) then
                     release(s, e, tag, frame)
                 else
                     kept[#kept + 1] = e
@@ -1035,7 +1091,9 @@ function Dynamics.step(s, frame, tag)
             -- a tier only when farther by EVICT_MARGIN)
             local victims = {}
             for _, e in ipairs(kept) do
-                if not isWanted[e.prop] and not touched(e.prop, parts) then victims[#victims + 1] = e end
+                if not isWanted[e.prop] and not e.prop.eventHeld and not touched(e.prop, parts) then
+                    victims[#victims + 1] = e
+                end
             end
             table.sort(victims, function(a, b)
                 local ra, rb = rankOf[a.prop] or NONE, rankOf[b.prop] or NONE
@@ -1091,13 +1149,17 @@ end
 local function seeMoving(e, prop, id, frame)
     local vx, vy, vz = get_obj_linear_vel(id)
     local ax, ay, az = get_obj_angular_vel(id)
+    local ok, sx, sy, sz = false, nil, nil, nil
+    if prop.resizes then ok, sx, sy, sz = pcall(get_obj_sides, id) end
     e.seen = { pos = prop.pos, rot = prop.rot, vel = { vx or 0, vy or 0, vz or 0 }, ang = { ax or 0, ay or 0, az or 0 },
-        frame = frame }
+        frame = frame, sides = ok and tonumber(sx) and { sx, sy, sz } or nil }
 end
 
 ---A carrying object let its prop go: the prop as last seen, flying on from there
 local function seenRelease(s, e, frame)
     local prop, seen = e.prop, e.seen
+    -- its size as last seen carrying it (parked, the object has its own again)
+    if seen and seen.sides and not sameSides(prop.sides, seen.sides) then resize(s, prop, seen.sides, frame) end
     if seen then prop.pos, prop.rot = seen.pos, seen.rot end
     if seen and seen.frame and fliesOn(prop, seen.vel, seen.ang) then
         startFlight(s, prop, seen.vel, seen.frame, seen.ang)
@@ -1161,6 +1223,82 @@ function Dynamics.shoot(s, prop, pos, rot, vel, frame)
     return true
 end
 
+---Fights: the pool object an atmo event acts on for a prop (0-based id). A prop flying drawn is taken now by a free
+---object of its group (else the group's carried prop farthest from the players is let go: none held by events),
+---shown from frame + 1. Taken or carried, it's kept for that step (never let go with our own setters' values: a
+---replay sees the game's), then let go unless something wants it (as a shot) or an action holds it
+---@param prop AtmoPlayProp
+---@param frame integer this fight frame
+---@return integer? id, string? why not
+function Dynamics.carry(s, prop, frame)
+    prop = s.byIndex[prop.index] or prop
+    if prop.entry then -- the change runs this step: let go after it, from what the game made of it (as a replay sees)
+        prop.entry.shot = frame + 1
+        return prop.entry.id - 1
+    end
+    if not prop.grouped then return nil, "not a pooled prop" end
+    fly(s, frame)
+    local tag = frame + 1
+    local entries = s.groups[prop.group] or {}
+    local free = nil
+    for _, e in ipairs(entries) do
+        if not e.prop then
+            free = e
+            break
+        end
+    end
+    if not free then
+        local worst = nil
+        for _, e in ipairs(entries) do
+            if not e.prop.eventHeld then
+                local d = math.huge
+                for _, c in ipairs(s.playerCenters or {}) do d = math.min(d, dist(c, e.prop.pos)) end
+                if not worst or d > worst or (d == worst and e.prop.index > free.prop.index) then free, worst = e, d end
+            end
+        end
+        if not free then return nil, "every pool object of its kind runs an event" end
+        release(s, free, tag, frame)
+    end
+    take(s, free, prop, tag)
+    free.shot = tag
+    return free.id - 1
+end
+
+---Replays: an atmo event acted on a prop in the fight; a take of its group from `tag` on is that prop (at `pos`,
+---nil: where the prop is)
+function Dynamics.hint(s, prop, tag, pos)
+    prop = s.byIndex[prop.index] or prop
+    s.hints[prop] = { tag = tag, pos = pos }
+end
+
+---Replays: takes that atmo events made, each hinted prop to the nearest take of its group (any distance: a Place
+---may put it far away); used hints and ones too old dropped
+local function matchHints(s, free, frame)
+    local hinted = {}
+    for prop, h in pairs(s.hints) do
+        if frame - h.tag > Dynamics.HINT_KEEP then
+            s.hints[prop] = nil
+        elseif h.tag <= frame and not prop.entry then
+            hinted[#hinted + 1] = prop
+        end
+    end
+    table.sort(hinted, byIndex)
+    for _, prop in ipairs(hinted) do
+        local at = s.hints[prop].pos or prop.pos
+        local best, bestD = nil, nil
+        for _, f in ipairs(free) do
+            if not f.prop and f.e.group == prop.group then
+                local d = dist(f.pos, at)
+                if not bestD or d < bestD then best, bestD = f, d end
+            end
+        end
+        if best then
+            best.prop = prop
+            s.hints[prop] = nil
+        end
+    end
+end
+
 ---Replays: where the props are, from what the pool objects do
 function Dynamics.observe(s, frame)
     -- 1. carrying objects parked or put elsewhere (released), or moved (followed)
@@ -1188,14 +1326,17 @@ function Dynamics.observe(s, frame)
             end
         end
     end
-    -- 2. each take: the free prop of its group nearest to where the object appeared (flying ones where they'd be now)
+    -- 2. each take: an atmo event's hinted prop, else the free prop of its group nearest to where the object appeared
+    -- (flying ones where they'd be now)
+    if next(s.hints) then matchHints(s, free, frame) end
     local ahead = (frame - s.simFrame) * Flight.DT
     for _, f in ipairs(free) do
         local e, pos = f.e, f.pos
         local id = e.id - 1
         local vx, vy, vz = get_obj_linear_vel(id)
         local slack = Dynamics.MATCH + length(vx, vy, vz) * Flight.DT * steps
-        local best, bestD = nearestFree(s, e.group, pos, ahead, math.max(slack, Dynamics.MATCH_FAR))
+        local best, bestD = f.prop, 0
+        if not best then best, bestD = nearestFree(s, e.group, pos, ahead, math.max(slack, Dynamics.MATCH_FAR)) end
         local misses = s.replayMisses
         if best and bestD > slack and bestD <= Dynamics.MATCH_FAR then misses.far = misses.far + 1 end
         local first = not e.unmatched -- a miss counts once until the object parks
@@ -1277,7 +1418,7 @@ function Dynamics.matchBegin(s, ws)
     end
     if s.nextPauseFar ~= nil then s.pauseFar, s.nextPauseFar = s.nextPauseFar, nil end
     clear(s)
-    s.events, s.snapshots, s.samples = {}, {}, {}
+    s.events, s.snapshots, s.samples, s.hints = {}, {}, {}, {}
     s.replayMisses = { far = 0, none = 0 }
     s.wasReplay = ws.replay_mode > 0
     s.lastFrame = not s.wasReplay and ws.match_frame or nil
@@ -1331,8 +1472,8 @@ end
 ---@return number[]? pos, table? rot
 function Dynamics.movedPose(s, index)
     local prop = s.byIndex[index]
-    if not prop or (prop.pos == prop.home.pos and prop.rot == prop.home.rot) then return nil end
-    return prop.pos, prop.rot
+    if not prop or (prop.pos == prop.home.pos and prop.rot == prop.home.rot and not prop.sizes) then return nil end
+    return prop.pos, prop.rot, prop.sizes and prop.sides or nil
 end
 
 ---@return boolean carried (its object shows it)

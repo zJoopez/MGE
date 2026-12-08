@@ -5,9 +5,11 @@
 -- (chase, face, orbit, bob) stepped on frames that are multiples of the mod's rate. Ranges roll each fire. Only
 -- setters replays record, set from draw2d between steps (exact, measured every frame too): replays need nothing.
 -- Fights only: frame 0 at match_begin, later frames once per new match frame.
--- Atmo statics (a "logged" set, object.state): Atmo Play's own shapes, moved in its state (set.onMove keeps the
--- collider, drawing and pool in step). Replays record none of it, so they run the set again from the fire log
--- (see "the fire log"): the fight's seed and which triggered events fired when, on one hidden static object.
+-- Atmo objects (a "logged" set): statics are Atmo Play's own shapes, moved in their state (set.onMove keeps the
+-- collider, drawing and pool in step); props act through a pool object (set.carry takes one when the prop flies
+-- drawn). Replays record neither, so they run the set again from the fire log (see "the fire log"): the fight's
+-- seed and which triggered events fired when, on one hidden static object. Statics move again; props leave hints
+-- (set.hint) that tell the props' replay which prop a pool object took.
 --
 -- An events line: events split by ";", each `<when> [each] [wait W] <do>`:
 --   when: [at] F [every N [xK] [until E]] | enter WHO AREA [J] | touch WHO [#object] | inside #object AREA
@@ -64,7 +66,9 @@ local Mat3, Colliders, Driver = NS.Mat3, NS.Colliders, NS.Driver
 ---@field text string its events line
 ---@field dynamic boolean
 ---@field linked boolean joint-linked: velocities only (moving one part fights the joint)
----@field atmo AtmoPlayProp? an atmo prop's events (no id): Shoot only, its bullets are its kind (Dynamics.shoot)
+---@field atmo AtmoPlayProp? an atmo prop's events (no id): they act on the pool object carrying it (Shoot: on one
+---of its kind, Dynamics.shoot)
+---@field carrier integer? a prop's pool object (0-based) while an event acts on it
 ---@field state AtmoPlayEventState? an atmo static's place now (Events.atmoStatics)
 ---@field file AtmoPlayEventState? an atmo static's place as written
 ---@field collider AtmoPlayCollider? an atmo static's collider, nil when only drawn (the runtime's)
@@ -120,6 +124,11 @@ local Mat3, Colliders, Driver = NS.Mat3, NS.Colliders, NS.Driver
 ---@field snaps table<integer, table>? logged: states after frames (rewinds)
 ---@field queue AtmoPlayEventEntry[]? logged: triggers waiting for the log (one chunk a frame)
 ---@field onMove (fun(object: AtmoPlayEventObject))? logged: an atmo static's state changed
+---@field carry (fun(prop: AtmoPlayProp, frame: integer): integer?, string?)? fights: the prop's pool object (0-based)
+---@field hint (fun(prop: AtmoPlayProp, tag: integer, pos: number[]?))? replays: a prop event fired (a take is due)
+---@field shootProp (fun(prop: AtmoPlayProp, pos: number[], rot: table, vel: number[], frame: integer): boolean, string?)?
+---@field acting boolean? logged: advancing new fight frames (props are acted on), else stepping only
+---@field now integer? logged: the fight frame being drawn (props' takes show from the next)
 
 local FRAME_TIME = 0.006 -- seconds a match frame (measured: a velocity moves an object 0.006 x it a frame)
 local TOUCH_MARGIN = 0.05 -- a body this close to an object's surface touches it
@@ -366,7 +375,11 @@ function Events.atmoObjects(props)
     local out = {}
     for _, prop in ipairs(props or {}) do
         if prop.events and prop.events:match("%S") then
-            out[#out + 1] = { atmo = prop, name = prop.name, text = prop.events, dynamic = true, linked = false }
+            for _, spec in ipairs((Events.parse(prop.events))) do
+                if spec.kind == "sides" then prop.resizes = true end -- Dynamics reads its size back when let go
+            end
+            out[#out + 1] = { atmo = prop, index = prop.index, name = prop.name, text = prop.events, dynamic = true,
+                linked = false }
         end
     end
     return out
@@ -409,6 +422,17 @@ function Events.atmoStatics(entities)
         end
     end
     return out, errors
+end
+
+---Whether an atmo needs a fire log: an object with an events line (statics and props alike)
+---@param entities { props: table<string, string> }[]
+---@return boolean
+function Events.needsLog(entities)
+    for _, e in ipairs(entities or {}) do
+        local events = e.props.events
+        if events and events:match("%S") then return true end
+    end
+    return false
 end
 
 ---@param spec AtmoPlayEventSpec
@@ -463,10 +487,8 @@ function Events.new(objects, options)
         local byIndex, mine = {}, {}
         for _, spec in ipairs(specs) do
             local why = nil
-            if object.atmo and spec.kind ~= "shoot" then
-                why = spec.kind .. ": atmo props shoot only (for now)"
-            elseif object.atmo and spec.when == "touch" and not spec.area then
-                why = "touch: which object? (a prop has no id)"
+            if object.atmo and not set.logged then
+                why = "atmo props' events need the atmo's set (the fire log)"
             elseif not Events.allowed(object, spec.kind) then
                 why = spec.kind .. " not for this object"
             elseif set.logged and triggered(spec) and slots >= LOG.CHUNKS * LOG.BITS then
@@ -546,12 +568,15 @@ local function areaOf(id)
         sides = { math.abs(sx or 0), math.abs(sy or 0), math.abs(sz or 0) }, frame = frameOf(id) }
 end
 
----An event object as a shape test takes it: a mod object from the world, an atmo static from its state
+---An event object as a shape test takes it: a mod object from the world, an atmo static from its state, a prop
+---where it is now
 ---@param object AtmoPlayEventObject
 ---@return AtmoPlayCollider?
 local function objectArea(object)
     local st = object.state
     if st then return { shape = st.shape, pos = st.pos, sides = st.sides, frame = st.frame } end
+    local prop = object.atmo
+    if prop then return { shape = prop.shape, pos = prop.pos, sides = prop.sides, frame = Mat3.fromTB(prop.rot) } end
     return areaOf(object.id - 1)
 end
 
@@ -639,7 +664,15 @@ local function targetOf(run, ws, x, y, z)
 end
 
 ---------------------------------------------------------------------------------------------------- changes
--- A mod object is the engine's (by id); an atmo static is its state, set.onMove told of each change
+-- A mod object is the engine's (by id); an atmo static is its state, set.onMove told of each change; a prop is its
+-- carrier's while an event acts on it (object.carrier)
+
+---@param object AtmoPlayEventObject
+---@return integer? the engine object (0-based): a mod object's, a prop's carrier
+local function idOf(object)
+    if object.id then return object.id - 1 end
+    return object.carrier
+end
 
 ---@return table the object's latest results (repairs set them again), and `start`: where it was before the
 ---events' first change (repairs put back what they didn't set)
@@ -660,14 +693,19 @@ end
 local function objectPos(object)
     local st = object.state
     if st then return st.pos[1], st.pos[2], st.pos[3] end
-    return get_obj_pos(object.id - 1)
+    if object.atmo and not object.carrier then
+        local p = object.atmo.pos
+        return p[1], p[2], p[3]
+    end
+    return get_obj_pos(idOf(object))
 end
 
 ---@param object AtmoPlayEventObject
 ---@return number[][]
 local function objectAxes(object)
     if object.state then return object.state.frame end
-    return frameOf(object.id - 1)
+    if object.atmo and not object.carrier then return Mat3.fromTB(object.atmo.rot) end
+    return frameOf(idOf(object))
 end
 
 local function moved(set, object)
@@ -681,10 +719,11 @@ local function setPos(set, object, x, y, z)
         moved(set, object)
         return
     end
-    local id = object.id - 1
-    local result = resultOf(set, id) -- first: its start is read before the change
+    local id = idOf(object)
+    if not id then return end
+    local result = object.id and resultOf(set, id) -- first: its start is read before the change
     set_obj_pos(id, x, y, z)
-    result.pos = { x, y, z }
+    if result then result.pos = { x, y, z } end
 end
 
 ---@param m number[][] the new axes
@@ -696,10 +735,11 @@ local function setAxes(set, object, m)
         moved(set, object)
         return
     end
-    local id = object.id - 1
-    local result = resultOf(set, id)
+    local id = idOf(object)
+    if not id then return end
+    local result = object.id and resultOf(set, id)
     set_obj_rot_m(id, tb)
-    result.rotTB, result.rot = tb, nil
+    if result then result.rotTB, result.rot = tb, nil end
 end
 
 ---An instant change; keeps a mod object's latest place / turn / size for repairs
@@ -714,9 +754,10 @@ local function apply(set, object, kind, x, y, z)
         setPos(set, object, x, y, z)
         return
     end
-    local st, id = object.state, object.id and object.id - 1
+    local st, id = object.state, idOf(object)
+    if not (st or id) then return end
     if kind == "rot" then
-        if st then return setAxes(set, object, Colliders.frameOf({ x, y, z })) end -- an atmo rot line's turn
+        if st or object.atmo then return setAxes(set, object, Colliders.frameOf({ x, y, z })) end -- an atmo rot line's
         local result = resultOf(set, id)
         set_obj_rot(id, math.rad(x), math.rad(y), math.rad(z))
         result.rot, result.rotTB = { x, y, z }, nil
@@ -728,9 +769,8 @@ local function apply(set, object, kind, x, y, z)
             moved(set, object)
             return
         end
-        local result = resultOf(set, id)
         set_obj_sides(id, x, y, z)
-        result.sides = { x, y, z }
+        if object.id then resultOf(set, id).sides = { x, y, z } end
     elseif kind == "vel" then
         set_obj_linear_vel(id, x, y, z)
     elseif kind == "spin" then
@@ -742,7 +782,7 @@ end
 ---@param run AtmoPlayEventRun
 local function placeRun(set, run, x, y, z, vx, vy, vz)
     setPos(set, run.object, x, y, z)
-    if run.dynamic then set_obj_linear_vel(run.object.id - 1, vx or 0, vy or 0, vz or 0) end
+    if run.dynamic then set_obj_linear_vel(idOf(run.object), vx or 0, vy or 0, vz or 0) end
 end
 
 ---The smallest turn taking unit vector a onto unit vector b (Rodrigues)
@@ -778,7 +818,7 @@ end
 ---One step of an ongoing action to `frame`, `frames` after its last
 ---@param set AtmoPlayEvents
 ---@param run AtmoPlayEventRun
-local function stepRun(set, run, frame, frames, ws)
+local function stepRunOn(set, run, frame, frames, ws)
     local object, v = run.object, run.values
     local x, y, z = objectPos(object)
     if not x then return end
@@ -789,7 +829,7 @@ local function stepRun(set, run, frame, frames, ws)
         local d = math.sqrt(dx * dx + dy * dy + dz * dz)
         if d < 1e-6 then return end
         if run.dynamic then
-            set_obj_linear_vel(object.id - 1, dx / d * v[1], dy / d * v[1], dz / d * v[1])
+            set_obj_linear_vel(idOf(object), dx / d * v[1], dy / d * v[1], dz / d * v[1])
         else
             local step = v[1] * FRAME_TIME * frames
             if step >= d then
@@ -817,7 +857,7 @@ local function stepRun(set, run, frame, frames, ws)
             m = Mat3.mul(Mat3.rotZ(math.atan2(t[2] - y, t[1] - x) - heading), f0)
         end
         setAxes(set, object, m)
-        if run.dynamic then set_obj_angular_vel(object.id - 1, 0, 0, 0) end
+        if run.dynamic then set_obj_angular_vel(idOf(object), 0, 0, 0) end
     elseif run.kind == "orbit" then
         local rx, ry = x - v[1], y - v[2]
         local r = math.sqrt(rx * rx + ry * ry)
@@ -830,6 +870,35 @@ local function stepRun(set, run, frame, frames, ws)
         local speed = math.pi / v[4] * math.sin(2 * math.pi * (frame - run.start) / v[4]) / FRAME_TIME
         placeRun(set, run, o[1] + v[1] * k, o[2] + v[2] * k, o[3] + v[3] * k, v[1] * speed, v[2] * speed, v[3] * speed)
     end
+end
+
+---A prop's pool object for an event: fights take one when it flies drawn (a miss counted: none free); replays and
+---catch-ups act on nothing, a replay leaves a hint (a take of it is due from frame + 1, `expect` where)
+---@param object AtmoPlayEventObject a prop's
+---@param expect number[]? where its pool object will be, nil: where the prop is
+---@return integer? 0-based, set as object.carrier
+local function reachProp(set, object, frame, expect)
+    local prop = object.atmo
+    if not set.acting then
+        if set.hint then set.hint(prop, frame + 1, expect) end
+        return nil
+    end
+    if not set.carry then return nil end
+    local id, why = set.carry(prop, set.now or frame)
+    if not id then
+        set.propMisses = (set.propMisses or 0) + 1
+        set.lastPropMiss = why
+    end
+    object.carrier = id
+    return id
+end
+
+---One step of an ongoing action; a prop's on its pool object
+local function stepRun(set, run, frame, frames, ws)
+    local object = run.object
+    if not object.atmo then return stepRunOn(set, run, frame, frames, ws) end
+    if reachProp(set, object, frame) then stepRunOn(set, run, frame, frames, ws) end
+    object.carrier = nil
 end
 
 ---Starts an ongoing action; it replaces the object's running one
@@ -923,14 +992,10 @@ local function shoot(set, entry, speed)
     set_obj_angular_vel(id, 0, 0, 0)
 end
 
----An atmo prop's Shoot: a prop of its kind out of the gun (Dynamics.shoot, through set.shootProp). Fired while the
----props start their match (frame 0), it waits for them (Events.afterProps)
+---An atmo prop's Shoot: a prop of its kind out of the gun (Dynamics.shoot, through set.shootProp). Fights only:
+---replays see the take by the gun
 local function shootProp(set, entry, speed, frame)
-    if not set.shootProp then return end
-    if set.holdShots then
-        set.heldShots[#set.heldShots + 1] = { entry = entry, speed = speed, frame = frame }
-        return
-    end
+    if not (set.shootProp and set.acting) then return end
     local prop = entry.object.atmo
     local p, d, f = muzzle(entry.spec, prop.radius)
     if not p then return end
@@ -946,10 +1011,27 @@ local function fire(set, entry, frame)
     local s = entry.spec
     local values = {}
     for k, r in ipairs(s.values) do values[k] = roll(r, entry) end
-    if Events.ONGOING[s.kind] then
+    local object = entry.object
+    if object.atmo and s.kind == "shoot" then
+        shootProp(set, entry, values[1], set.now or frame)
+    elseif object.atmo then -- on its pool object (rolls and runs the same in fights and replays)
+        local expect, p = nil, object.atmo.pos
+        if s.kind == "pos" then
+            expect = { values[1], values[2], values[3] }
+        elseif s.kind == "move" then
+            expect = { p[1] + values[1], p[2] + values[2], p[3] + values[3] }
+        end
+        local id = reachProp(set, object, frame, expect)
+        if Events.ONGOING[s.kind] then
+            startRun(set, entry, values, frame)
+        elseif id then
+            apply(set, object, s.kind, values[1], values[2], values[3])
+        end
+        object.carrier = nil
+    elseif Events.ONGOING[s.kind] then
         startRun(set, entry, values, frame)
     elseif s.kind == "shoot" then
-        if entry.object.atmo then shootProp(set, entry, values[1], frame) else shoot(set, entry, values[1]) end
+        shoot(set, entry, values[1])
     else
         apply(set, entry.object, s.kind, values[1], values[2], values[3])
     end
@@ -1118,13 +1200,26 @@ local function setState(object, s)
     st.pos, st.frame, st.rot, st.sides = s.pos, s.frame, s.rot, s.sides
 end
 
+---Props with a running action keep their pool object (Dynamics: prop.eventHeld)
+local function syncHolds(set)
+    for _, object in ipairs(set.objects) do
+        if object.atmo then object.atmo.eventHeld = nil end
+    end
+    for _, run in ipairs(set.runs) do
+        if run.object.atmo then run.object.atmo.eventHeld = true end
+    end
+end
+
 ---The atmo statics back in their file places, nothing running or waiting
 local function toFile(set)
     for _, object in ipairs(set.objects) do
-        setState(object, object.file)
-        moved(set, object)
+        if object.state then
+            setState(object, object.file)
+            moved(set, object)
+        end
     end
     set.runs, set.queue = {}, {}
+    syncHolds(set)
 end
 
 ---@return table the set's state after set.last (tables never changed in place are shared)
@@ -1142,7 +1237,7 @@ local function snapshot(set)
     end
     for i, o in ipairs(set.objects) do
         local st = o.state
-        states[i] = { pos = st.pos, frame = st.frame, rot = st.rot, sides = st.sides }
+        states[i] = st and { pos = st.pos, frame = st.frame, rot = st.rot, sides = st.sides } or false
     end
     for i, e in ipairs(set.queue) do queue[i] = e end
     return { entries = entries, runs = runs, states = states, queue = queue, last = set.last }
@@ -1163,7 +1258,7 @@ local function restore(set, snap)
     end
     for i, o in ipairs(set.objects) do
         local st, s = o.state, snap.states[i]
-        if st.pos ~= s.pos or st.frame ~= s.frame or st.sides ~= s.sides then
+        if st and s and (st.pos ~= s.pos or st.frame ~= s.frame or st.sides ~= s.sides) then
             setState(o, s)
             moved(set, o)
         end
@@ -1171,6 +1266,7 @@ local function restore(set, snap)
     set.queue = {}
     for i, e in ipairs(snap.queue) do set.queue[i] = e end
     set.last = snap.last
+    syncHolds(set)
 end
 
 ---Keeps the state after `frame`: the last RECENT frames, older ones every SPARSE-th
@@ -1252,8 +1348,10 @@ local function applyRecord(set, frame)
     end
 end
 
----Steps a logged set a frame at a time to `frame`; live: the fight, whose last frame checks the conditions
+---Steps a logged set a frame at a time to `frame`; live: the fight's new frames (props acted on), whose last
+---checks the conditions
 local function advance(set, frame, ws, live)
+    set.acting, set.now = live, frame
     for f = set.last + 1, frame do
         if live and f == frame then checkTriggers(set, f, ws) end
         applyRecord(set, f)
@@ -1262,6 +1360,8 @@ local function advance(set, frame, ws, live)
         set.last = f
         keep(set, f)
     end
+    set.acting = false
+    syncHolds(set)
 end
 
 ---To `frame` from the nearest state kept before it (none: from the start)
@@ -1379,16 +1479,18 @@ function Events.matchBegin(set, ws)
     set.wasReplay = ws.replay_mode > 0
     if set.wasReplay then return end
     start(set)
-    set.holdShots, set.heldShots = true, {} -- the props start after: atmo shots wait (Events.afterProps)
     if set.fromFrame <= 0 then step(set, 0, ws) else set.last = 0 end
 end
 
----match_begin, after the props started: frame 0's atmo shots
-function Events.afterProps(set)
-    set.holdShots = false
-    local held = set.heldShots or {}
-    set.heldShots = {}
-    for _, h in ipairs(held) do shootProp(set, h.entry, h.speed, h.frame) end
+---A logged set's props act through a props state: takes, hints and shots (Dynamics.carry / hint / shoot). Its
+---match_begin runs after the props' (they start their match first)
+---@param set AtmoPlayEvents
+---@param dynamics table Dynamics.new's
+function Events.useProps(set, dynamics)
+    local Dynamics = NS.Dynamics
+    set.carry = function(prop, frame) return Dynamics.carry(dynamics, prop, frame) end
+    set.hint = function(prop, tag, pos) Dynamics.hint(dynamics, prop, tag, pos) end
+    set.shootProp = function(prop, pos, rot, vel, frame) return Dynamics.shoot(dynamics, prop, pos, rot, vel, frame) end
 end
 
 ---draw2d: once per new match frame in fights; back from a replay or rewound, see resume (logged sets: loggedDraw)

@@ -576,7 +576,7 @@ env_obj wall
     if not ok then error(err) end
 end)
 
-T.test("atmo statics with events: the fire log on the first free static id, hidden, parked; read back, split off", function()
+T.test("atmo events: the fire log on the first free static id, hidden, parked; read back, split off", function()
     smallMod()
     local first = MGE.MAX_NONSTATIC_OBJECTS + 1
     T.eq(Playable.logId(ModData.parsed), nil, "no events: no log")
@@ -606,7 +606,7 @@ T.test("atmo statics with events: the fire log on the first free static id, hidd
     ModData.parsed.atmo[1].props.events = nil
     ModData.parsed.atmo[2].props.flag = "0"
     ModData.parsed.atmo[2].props.events = "10 shoot 0 0 1"
-    T.eq(Playable.logId(ModData.parsed), nil, "a prop's events: no log (props replay from the pool)")
+    T.eq(Playable.logId(ModData.parsed), first, "a prop's events: a log too (replays match its takes by it)")
 end)
 
 T.test("a drawn mod with atmo static events: Save adds the log (withLog), the data keeps none", function()

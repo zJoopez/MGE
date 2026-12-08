@@ -31,7 +31,7 @@ local WHOLE = { whole = true, step = 10, fineStep = 1 } -- frame fields
 ---@field selected FileParserEnvObj[] as it opened (reloads and undo make new tables: sessionObjects)
 ---@field key string the selection it's for (selKeys: they survive reloads and undo)
 ---@field atmo boolean the Atmo list's objects
----@field prop boolean props: Shoot only
+---@field prop boolean props: Shoot counts their ammo
 
 ---@class EventEditor
 local Editor = {}
@@ -409,7 +409,6 @@ local function whenLines(s, it)
         whoLine(it, "who", "Player")
         cellLine("Object", {
             { button = "This one", lit = it.area == nil, popup = "The object with the event.",
-                off = s.prop and "A prop has no number: pick an object." or nil,
                 onClick = change(function() it.area = nil end) },
             { button = it.area and "#" .. it.area or "Another", lit = it.area ~= nil,
                 popup = "Click, then click an object in the world.", onClick = function() pickObject("area") end },

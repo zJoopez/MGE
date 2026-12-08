@@ -66,11 +66,11 @@ local HELP = "Changes in fights, with Atmo Play: When\n" ..
     "Chase, Face, Orbit and Bob update at the mod's\n" ..
     "rate: set it with nothing selected."
 
-local ATMO_HELP = "Props shoot out of a mod object when\n" ..
-    "something happens, with Atmo Play. A shot takes\n" ..
-    "the nearest free prop of this kind within 4 of\n" ..
-    "the gun: keep some there. Pick an event, the\n" ..
-    "pencil edits it."
+local ATMO_HELP = "Changes props when something happens, with\n" ..
+    "Atmo Play: a pool object carries the prop while\n" ..
+    "it acts. Shoot takes the nearest free prop of\n" ..
+    "its kind within 4 of the gun. Pick an event,\n" ..
+    "the pencil edits it."
 
 local RATE_HELP = "How often Chase, Face, Orbit and Bob move\n" ..
     "their objects. Higher: smaller replays, jumpier\n" ..
@@ -387,17 +387,10 @@ end
 ---@param selected FileParserEnvObj[]
 local function add(items, kinds, selected)
     local f = nextFrame(items)
-    if Events.isProp(selected[1]) then -- a prop: shot out of the nearest mod object
-        local gun = gunFor(selected[1])
-        if not gun or not kinds.shoot then return end
-        items[#items + 1] = { index = #items + 1, when = "at", frame = { f, f }, kind = "shoot", source = gun,
-            values = fixed({ 10 }) }
-    else
-        local kind = (#selected == 1 and kinds.pos and "pos") or (kinds.move and "move") or (kinds.vel and "vel") or nil
-        if not kind then return end
-        local v = kind == "pos" and stateAt(selected[1], items).pos or { 0, 0, 0 }
-        items[#items + 1] = { index = #items + 1, when = "at", frame = { f, f }, kind = kind, values = fixed(v) }
-    end
+    local kind = (#selected == 1 and kinds.pos and "pos") or (kinds.move and "move") or (kinds.vel and "vel") or nil
+    if not kind then return end
+    local v = kind == "pos" and stateAt(selected[1], items).pos or { 0, 0, 0 }
+    items[#items + 1] = { index = #items + 1, when = "at", frame = { f, f }, kind = kind, values = fixed(v) }
     picked = #items
     write(items)
 end
@@ -499,7 +492,6 @@ local function setWhen(items, index, when, obj)
     else
         it.who = "any"
         if when == "points" then it.value = 1000 elseif when == "dismember" then it.value = 1 end
-        if when == "touch" and Events.isProp(obj) then it.area = gunFor(obj) end -- a prop has no number
     end
 end
 
@@ -622,7 +614,6 @@ end
 ---@param prop boolean? the selection is props
 ---@return string why an object can't take it
 local function offReason(kind, prop)
-    if prop then return "Props shoot only, for now." end
     if AP.KINDS[kind] == "velocity" then return "Dynamic objects only." end
     if AP.KINDS[kind] == "shot" then return "Dynamic objects only, not joined ones." end
     return "Not on joined objects: they follow their joint."
@@ -717,12 +708,8 @@ local function actionsRow(holder, items, first, kinds, selected)
     local addW = math.floor(w * 0.35)
     local style = Widgets.PANEL_STYLE
     local addRect = { x = x, y = inset, w = addW, h = h }
-    if prop and not gunFor(selected[1]) then
-        offButton(row, addRect, "Add", "Needs a mod object as the gun.")
-    else
-        Widgets.popupBelow(Widgets.button(row, addRect, "Add", function() add(items, kinds, selected) end, nil, style),
-            "A new event after the last one.")
-    end
+    Widgets.popupBelow(Widgets.button(row, addRect, "Add", function() add(items, kinds, selected) end, nil, style),
+        "A new event after the last one.")
     x = x + addW + gap
     local last = math.min(first + PAGE - 1, #items)
     local function pageButton(bx, label, target)
@@ -828,7 +815,7 @@ local function buildEvents(holder, selected, atmo)
     if not next(kinds) and not items[1] then
         local reason = "Joined static objects take no events."
         if atmo then
-            reason = Events.isProp(selected[1]) and "Needs Collision (Props group) to be shot."
+            reason = Events.isProp(selected[1]) and "Needs Collision (Props group) to take events."
                 or "Only plain shapes move: not models, random,\nanimated, parented or parent ones."
         end
         Rows.createNote(holder, reason)

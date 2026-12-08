@@ -237,8 +237,8 @@ leaving a pool of few free ids.
 
 ## Events
 
-**Status:** mod objects and atmo statics (plain shapes): built (every When and Do below; statics: place kinds and
-ongoing ones, no `vel` / `spin`). Atmo props: Shoot only; other prop kinds not built (target 3).
+**Status:** built for mod objects, atmo statics (plain shapes; place kinds and ongoing ones, no `vel` / `spin`) and
+atmo props (every Do, Touch on themselves; probe-checked fight vs uncached replay).
 
 **Goal:** mod makers change objects when something happens, with random ranges, so each game plays differently.
 Atmo Play only (without it: nothing happens; replays still play the recorded ones).
@@ -287,13 +287,13 @@ only). Events sorted by frame with a cursor: each fires once when `last < frame 
    - Measured (`tools/atmo_statics_probe.lua`, 2026-12-08, drawn mod): seed and the frame-100 record read back
      exactly, uncached and cached; random `every` moves and the triggered slab match the fight within a frame (the
      probe samples fights before Atmo Play's draw2d step); Face within 0.007 (the replayed players).
-3. **Props:** Shoot built (below). Other kinds: carried ones as 1; drawn flights get it in `Flight`; replays redo
-   it from the same seed.
+3. **Props (built):** "Prop events" below.
 
 Sizes are floored at 0.0001 when set (a range through 0 could roll 0: zero sides crash physics).
 
 **MGE** (`utils/events.lua`, `ui/editor_events.lua`, `ui/event_editor.lua`, `ui/event_view.lua`): Objects and Atmo
-lists, Atmo Play tab, Events group (Atmo list: props Shoot, plain statics place kinds; others a note): a list; an editor overlay and a world view edit (layout: "When +
+lists, Atmo Play tab, Events group (Atmo list: props every Do with Collision on, plain statics place kinds; others a
+note): a list; an editor overlay and a world view edit (layout: "When +
 Do" below). One object selected: the picked place event's result is a ghost (file state through the events in fire
 order, physics not counted) the gizmo edits: Move for `pos` / `move`, Rotate `rot`, Scale `sides`, other tools none
 (`Gizmo.previewTarget`, chained after Generate's). Add: one object gets `pos` where its events leave it, several
@@ -304,6 +304,48 @@ the file's layout), any mod. Save writes a drawn-only header when only events ne
 Atmo static events: Save writes the fire log (`Playable.withLog`; playable mods' pool plan takes the same id,
 `plan.log`); opening a mod frees its id. Test fights copy the moving colliders; their ghosts follow the state
 (`Playable.movedGhost`).
+
+### Prop events (built)
+
+An event on a prop acts on a real object: the prop's pool object, taken for it when it flies drawn. Replays get the
+result from the recorded pool object (section 3); the fire log tells them which prop each take is. Physics stay the
+game's: real hits, Chase / Face on the real players.
+
+- **Set:** prop events (Shoot too) are in the atmo's logged set with the statics (`Events.atmoObjects`, one fire log,
+  184 triggered events shared; `Events.useProps` wires `carry` / `hint` / `shootProp`). Its match_begin runs after
+  the props' (`Dynamics.matchBegin`), so frame-0 events act on started props. The mod objects' set has no props.
+- **Fights** (`set.acting`: new fight frames only; catch-ups and rewinds act on nothing):
+  - Carried: the event acts on its object (`object.carrier`), as on a mod dynamic object (Chase / Orbit / Bob by
+    velocity, rot as an atmo rot line).
+  - Drawn: `Dynamics.carry` takes a free pool object of its group at its pose and flight velocity, tag frame + 1.
+  - Taken or carried, kept until the event's step ran (`e.shot` = frame + 1), then let go unless wanted: letting go
+    reads the game's state, as the replay does (letting go in the same step read our own setters: a Bob's prop hung
+    where its replay fell, probe 2026-12-08).
+  - Ongoing actions hold the object while they run (`prop.eventHeld`, set by the set's runs); not released, not
+    evicted; then the shot rule.
+  - Pool full: the group's carried prop farthest from the players is let go (any tier). All held by actions: a miss
+    (`propMisses`, `lastPropMiss`); it still counts as fired (`after` chains, replays agree).
+- **Replays** act on nothing. The set steps from the seed and records; each prop fire or action step leaves a hint
+  (prop, tag, where: a Place's spot, a Move from the prop, else the prop). `Dynamics.observe` gives each hinted prop
+  the nearest take of its group first, at any distance; a teleported carrier is seen `jumped`, released and taken
+  again by its hint. Hints wait `HINT_KEEP` 10 frames. Rewinds rebuild from take / release events; hints only steer
+  new takes. Shoot keeps its own take rule (nearest free at the gun).
+- **Sizes:** props with a Size event (`prop.resizes`) keep their object's size when let go (fights: read before
+  parking; replays: as last seen carried); size changes are kept by frame for rebuilds; drawn item, grid reach and
+  flight body follow.
+- **Rule:** events need a prop that joins the pool (Collision on); without it, the panel's note. Carried props are
+  real: they hit players (as every carried prop).
+- **Costs:** a carried prop writes ~310 B a frame to the replay (section 3); one held pool object per running action.
+- **MGE:** props take every Do and Touch on themselves; Add places it where it is; Shoot keeps its Ammo line. Test
+  fights put props in the statics' logged set (`Playable.dynamicsState`); a resized drawn prop's ghost has its size.
+  Save writes the log for any atmo events (`Events.needsLog`: MGE and the builder).
+- **Rejected:** acting on drawn flights and redoing it in the replay's sim: replayed players are up to ~0.007 off
+  (probe), colliding props amplify it, and `move` / `vel` would apply twice after a rebuild.
+- **Tested offline:** carry, eviction, miss, holds, hints (a far Place, two takes in a frame, expiry), sizes, and a
+  fight vs its replay fed only the recorded objects and the log (same places and sizes, no misses).
+- **In game** (`tools/atmo_props_probe.lua`, 2026-12-08, uncached): seed and record read back, 0 replay misses, 0
+  event misses. First run: Bob's end off 0.34 (fixed: kept for the event's step). Rerun: Place, random Speed, Bob
+  250 frames all within 0.035 at the same frame; Size + Spin within a frame (0.029; its size switch one frame apart).
 
 ### When + Do (built)
 Events are unreleased: the format changes freely. Fixed actions only (user): no mod Lua, Atmo Play would run
@@ -370,19 +412,15 @@ code from downloaded mods. An event = **When** + **Do**.
   gun `0 face near head y`, ball `40 every 40 shoot #22 y 8` (events demo 22 / 23). Editor: Do's second row has
   Shoot; From (the gun: a world pick, not itself) + side buttons; Speed +/-. Face: Tilt on the Toward row, side
   buttons on the Part row (z / -z dimmed without Tilt).
-- **Atmo props shoot in MGE:** Atmo list > Atmo Play > Events, the same list / editor / world view: `events` key on
-  the atmo object (props copied per undo step: set in place; undo reloads when props' events differ); Shoot only
-  (others dimmed "Props shoot only, for now."); Add: `shoot #<nearest mod object> 10` (none: Add off); Touches
-  needs an object; an Ammo line counts the prop's kind within 4 (+ the gun's half size) of the gun. Notes: static
-  atmo, a prop without Collision. Reindex renumbers its gun. MGE test fights: the events set takes the props
-  (`Playable.dynamicsState`) and shoots through them.
-- **Atmo props shoot (runtime built):** a prop's `events` line (atmo key, read by `Colliders.build`) takes
-  Shoot only for now (`touch` needs `#object`: a prop has no id). A shot: `Dynamics.shoot` takes its kind's free prop
+- **Atmo props in MGE:** Atmo list > Atmo Play > Events, the same list / editor / world view: `events` key on
+  the atmo object (props copied per undo step: set in place; undo reloads when props' events differ); Shoot's Ammo
+  line counts the prop's kind within 4 (+ the gun's half size) of the gun. Note: a prop without Collision. Reindex
+  renumbers its gun.
+- **Atmo props shoot:** a prop's `events` line (atmo key, read by `Colliders.build`). A shot: `Dynamics.shoot` takes its kind's free prop
   nearest the muzzle (the replay's own take rule, `nearestFree`, within MATCH_FAR 4: keep a magazine of bullets at
   the gun), a free pool object of the group carries it from the muzzle with the shot's speed for one step (the replay
   records the launch, random speed included), then lets go (`e.shot`) and it flies drawn; near players it's taken
-  as usual. No free pool object or no bullet near: no shot (`shotMisses`, `lastShotMiss`). Frame-0 shots wait for the
-  props' match start (`Events.afterProps`). Replays: a shot's take counts as a far match (off its bullet's spot).
+  as usual. No free pool object or no bullet near: no shot (`shotMisses`, `lastShotMiss`). Replays: a shot's take counts as a far match (off its bullet's spot).
   Probe `tools/atmo_shoot_probe.lua` (turret + 6 bullets, fight vs uncached replay).
 - **Rules:** every due event fires in its frame; `wait` / `each` after a frame aren't read; `x0` = no limit;
   repairs after a replay put back the latest results, else the object's state before the events' first change, else the file's place and size (a saved replay's fight). MGE: trashing an event

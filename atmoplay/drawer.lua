@@ -148,7 +148,8 @@ function Drawer.new(split, props)
         if prop then
             item.prop = prop
             d.moving[#d.moving + 1] = item
-            if prop.static then prop.item = item else d.props = d.props + 1 end
+            prop.item = item -- events change its size through it (Drawer.changed, Dynamics' setSides)
+            if not prop.static then d.props = d.props + 1 end
         else
             local key = cellKey(math.floor(item.pos[1] / Drawer.CELL), math.floor(item.pos[2] / Drawer.CELL))
             local cell = d.cells[key]

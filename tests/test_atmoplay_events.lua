@@ -423,34 +423,87 @@ T.test("events: face turns a chosen side; shoot puts it just off its gun's side 
     end)
 end)
 
-T.test("events: an atmo prop shoots its kind out of a gun (set.shootProp); frame 0 waits for the props; shoot only", function()
-    local prop = { name = "bullet", radius = 0.2, events = "0 shoot #2 y 10; 5 shoot #2 3; 5 move 0 0 1; touch any shoot #2 1" }
+---An atmo prop as Dynamics holds it (Colliders.build's, with its turn as a MatrixTB)
+local function propOf(events, pos)
+    local _, _, props = ATMOPLAY.Colliders.build({ "env_obj crate", "   collide 1 1", "   shape box", "   pos " .. pos,
+        "   sides 0.4 0.4 0.4", "   flag 0", "   events " .. events })
+    local p = props[1]
+    p.rot = ATMOPLAY.Mat3.toTB(p.frame)
+    return p
+end
+
+T.test("events: an atmo prop's events act on its pool object (set.carry); shots by set.shootProp; misses counted", function()
     local _, _, read = ATMOPLAY.Colliders.build({ "env_obj b", "   collide 1 1", "   shape box", "   pos 0 0 1",
         "   flag 0", "   events 5 shoot #2 10", "env_obj s", "   shape box", "   pos 0 0 0", "   events 1 move 0 0 1" })
     T.eq(#read .. " " .. tostring(read[1].events), "1 5 shoot #2 10", "a prop's events line read (statics: none)")
+    local prop = propOf("0 shoot #2 y 10; 5 move 0 0 1; 8 sides 1 2 3; 10 chase p1 head 4 for 20; touch any spin 0 0 3",
+        "1 0 1")
     local objects = Events.atmoObjects({ { name = "still" }, prop })
-    T.eq(#objects .. objects[1].name, "1bullet", "props with an events line")
+    T.eq(#objects .. objects[1].name, "1crate", "props with an events line")
+    T.ok(prop.resizes == true, "a Size event: its size is read back when let go")
+    T.ok(Events.new(objects) == nil, "props need the atmo's logged set")
     world(function(w, obj)
         obj(1).pos = { 0, 0, 1 } -- the gun, #2: a box 1 1 1
-        local set = Events.new(objects)
-        T.eq(table.concat(set.errors, "|"), "atmo bullet: move: atmo props shoot only (for now)|" ..
-            "atmo bullet: touch: which object? (a prop has no id)", "what a prop can't do yet")
-        local shots = {}
+        local set = Events.new(objects, { logged = true, log = 199 })
+        T.eq(#set.errors, 0, "every Do and Touch on itself")
+        local carries, shots, full = {}, {}, false
+        set.carry = function(p, frame)
+            carries[#carries + 1] = frame
+            if full then return nil, "full" end
+            if not p.entry then -- taken at its place (Dynamics.take)
+                p.entry = true
+                obj(30).pos = { p.pos[1], p.pos[2], p.pos[3] }
+            end
+            return 30
+        end
         set.shootProp = function(p, pos, _, vel, frame)
             shots[#shots + 1] = { p = p, pos = pos, vel = vel, frame = frame }
-            return #shots ~= 2, "no free pool object"
+            return true
         end
         Events.matchBegin(set, ws(0))
-        T.eq(#shots, 0, "frame 0 waits for the props")
-        Events.afterProps(set)
-        T.eq(#shots, 1, "then shoots")
+        T.eq(#shots, 1, "frame 0 shoots (the props started first)")
         T.ok(shots[1].p == prop and shots[1].frame == 0, "its kind, at frame 0")
-        T.nearList(shots[1].pos, { 0, 0.75, 1 }, 1e-9, "off the gun's y side: 0.5 + its radius 0.2 + 0.05")
+        T.nearList(shots[1].pos, { 0, 0.55 + prop.radius, 1 }, 1e-9, "off the gun's y side")
         T.nearList(shots[1].vel, { 0, 10, 0 }, 1e-9, "along it")
-        play(set, w, 1, 5)
-        T.eq(#shots .. " " .. tostring(set.shotMisses) .. " " .. tostring(set.lastShotMiss), "2 1 no free pool object",
-            "a shot that couldn't happen: counted, why kept")
+        T.eq(table.concat(play(set, w, 1, 9), "|"), "5: pos 30 1 0 2|8: sides 30 1 2 3", "on its pool object")
+        T.eq(table.concat(carries, ","), "5,8", "reached when they fire")
+        w.bodies[0] = { [0] = { pos = { 1, 5, 2 }, sides = { 0.2, 0.2, 0.2 } } }
+        T.eq(table.concat(play(set, w, 10, 11), "|"), "11: vel 30 0 4 0", "Chase by velocity from the next frame")
+        T.ok(prop.eventHeld == true, "its object held while it runs")
+        play(set, w, 12, 30)
+        T.eq(prop.eventHeld, nil, "let go when it ends")
+        full = true
+        w.bodies[1] = { [0] = { pos = { 1, 0, 1 }, sides = { 0.2, 0.2, 0.2 } } } -- P2 on the prop's drawn place
+        T.eq(#play(set, w, 31, 31), 1, "touched: only the log written (no pool object)")
+        T.ok(set.records[31] ~= nil, "logged: its replay knows")
+        T.eq(tostring(set.propMisses) .. " " .. tostring(set.lastPropMiss), "1 full", "a miss counted, why kept")
         Events.repair(set) -- no id: left to the props
+    end)
+end)
+
+T.test("events: in replays an atmo prop's events act on nothing and leave hints (a Place's spot); rewinds again", function()
+    world(function(w, obj)
+        local fightProp = propOf("3 pos 5 5 5; 6 move 0 0 1; 9 chase p1 head 2 for 3", "1 0 1")
+        local set = Events.new(Events.atmoObjects({ fightProp }), { logged = true, log = 199 })
+        set.carry = function() return 30 end
+        Events.matchBegin(set, ws(0)) -- the fight's seed in the log
+        local prop = propOf("3 pos 5 5 5; 6 move 0 0 1; 9 chase p1 head 2 for 3", "1 0 1")
+        local replay = Events.new(Events.atmoObjects({ prop }), { logged = true, log = 199 })
+        local hints = {}
+        replay.carry = function() error("a replay takes nothing") end
+        replay.hint = function(p, tag, pos)
+            T.ok(p == prop, "its own prop")
+            hints[#hints + 1] = tag .. (pos and string.format("@%g,%g,%g", pos[1], pos[2], pos[3]) or "")
+        end
+        Events.matchBegin(replay, ws(0, true))
+        local n = #w.log
+        for f = 0, 12 do Events.watch(replay, ws(f, true)) end
+        T.eq(#w.log, n, "nothing set")
+        T.eq(table.concat(hints, " "), "4@5,5,5 7@1,0,2 10 11 12 13", "Place, Move (from the prop), Chase each step")
+        hints = {}
+        Events.watch(replay, ws(5, true))
+        Events.watch(replay, ws(7, true))
+        T.eq(table.concat(hints, " "), "7@1,0,2", "rewound and on: hints again")
     end)
 end)
 

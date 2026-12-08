@@ -519,7 +519,7 @@ run("own objects: the game draws them (never hidden), the drawer leaves them the
     T.eq(table.concat(Runtime.state.drawer.gameObjects, " "), "0", "the visible one counted, 0-based")
 end)
 
-run("a prop's events: shots are given the props' own state (the one Dynamics.shoot carries)", function(game)
+run("a prop's events: in the atmo's set, acting through the props' own state (carry, hints, shots)", function(game)
     game.files["../data/mod/shoot.tbm"] = table.concat({
         "env_obj 1", "    #atmoplay dynamic", "    shape box", "    pos -48 0 50000.76", "    sides 0.4 0.4 0.4",
         "    flag 0", "", "env_obj 60", "    shape box", "    pos 3 0 1", "    flag 8", "",
@@ -531,8 +531,10 @@ run("a prop's events: shots are given the props' own state (the one Dynamics.sho
     local Runtime = startRuntime()
     game.lm("shoot.tbm")
     local loaded = Runtime.state.loaded
-    local events, d = loaded and loaded.events, loaded and loaded.dynamics
-    T.ok(events ~= nil and d ~= nil and events.shootProp ~= nil, "events with a way to shoot")
+    local events, d = loaded and loaded.atmoEvents, loaded and loaded.dynamics
+    T.ok(events ~= nil and d ~= nil and events.logged and events.shootProp ~= nil and events.carry ~= nil
+        and events.hint ~= nil, "the atmo's logged set, with a way to carry, hint and shoot")
+    T.eq(loaded.events, nil, "the mod objects' set has none")
     local atmoObject = nil
     for _, object in ipairs(events and events.objects or {}) do
         if object.atmo then atmoObject = object end
