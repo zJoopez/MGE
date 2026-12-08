@@ -439,8 +439,11 @@ code from downloaded mods. An event = **When** + **Do**.
 ## Open
 
 - **In-game checks pending:** `tools/atmo_shoot_probe.lua` (prop shots, fight vs uncached replay); events demo
-  with box areas (`tools/events_demo_probe.lua`); an MGE test fight shooting atmo props; an MGE test fight with a moving solid atmo static
-  (players collide with its new place).
+  with box areas (`tools/events_demo_probe.lua`); an MGE test fight shooting atmo props.
+- **MGE test fight measured** (`tools/mge_events_probe.lua`, 2026-12-08: starts MGE on its mod, applies, one fight,
+  uncached replay): working copy with pools and the log (#49); a solid door's pool object followed its move (z 1 ->
+  2.5) and stood on the players' hands (user: solid at its new place); door and four prop events (Place, random Speed, Bob, Size + Spin) same as the fight within a frame; 0 replay
+  misses, 0 event misses.
 - Events: "one of several" choices; joint-linked moves (probe).
 - Stacks under gravity -30 sink (8 rounds don't hold; -9.82 holds).
 - Fast props pass thin walls (no sweep); drawn props never meet carried ones or players.

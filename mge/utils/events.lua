@@ -347,6 +347,9 @@ function Events.onMatchBegin()
     AP.matchBegin(set, get_world_state())
 end
 
+---@return AtmoPlayEvents? this fight's atmo events (statics and props; probes read it)
+function Events.atmoSet() return statics end
+
 ---Runs an Atmo Play events call on a set; an error stops that set
 ---@return boolean ok
 local function run(fn, which, ws)
