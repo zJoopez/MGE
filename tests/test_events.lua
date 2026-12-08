@@ -126,14 +126,19 @@ env_obj 60
     if not ok then error(err, 0) end
 end)
 
-T.test("events (MGE): test fights run them from frame 1 (editing at frame 0 shows the file)", function()
+T.test("events (MGE): test fights run them from frame 1 (editing at frame 0 shows the file); the fire log gets the seed",
+    function()
     ModData.parsed = FileHandler.parseLines(splitLines(MOD))
     ModData.jointIds = {}
     local names = { "get_world_state", "set_obj_pos", "get_obj_pos", "get_obj_flag", "get_obj_sides", "get_obj_rot" }
     local saved, calls, frame = {}, {}, 0
     for _, name in ipairs(names) do saved[name] = rawget(_G, name) end
     get_world_state = function() return { match_frame = frame, replay_mode = 0 } end
-    set_obj_pos = function(id, x, y, z) calls[#calls + 1] = string.format("pos %d %g %g %g", id, x, y, z) end
+    local logs = {}
+    set_obj_pos = function(id, x, y, z)
+        local list = id == 48 and logs or calls -- #49: the working copy's fire log (Playable.logId)
+        list[#list + 1] = string.format("pos %d %g %g %g", id, x, y, z)
+    end
     get_obj_pos = function() return 4, 6, 0.25 end
     get_obj_flag = function() return 8 end
     get_obj_sides = function() return 1, 1, 1 end
@@ -143,6 +148,7 @@ T.test("events (MGE): test fights run them from frame 1 (editing at frame 0 show
         Events.onMatchBegin()
         Events.draw()
         T.eq(#calls, 0, "frame 0: nothing")
+        T.ok(logs[1] ~= nil and logs[1]:match("^pos 48 0 0 %-%d+$") ~= nil, "the seed on the log: " .. tostring(logs[1]))
         frame = 1
         Events.draw()
         T.eq(table.concat(calls, "|"), "pos 0 5 6 0.25", "frame 0's move at frame 1")
@@ -173,7 +179,7 @@ end)
 
 T.test("events (MGE): every When and Do written back as read", function()
     local parts = {
-        "50 every 20~30 x5 until 400 move 0 0 1",
+        "50 every 20~30 x5 move 0 0 1",
         "enter p1 box 1 -2.5 0.5 2 2 1.25 3 each wait 5~10 chase near head 4~6 for 200",
         "enter any box 0 0 1 2 2 2 rot 0 0 90",
         "touch p2 #3 face p1 l_hand for 100~150",

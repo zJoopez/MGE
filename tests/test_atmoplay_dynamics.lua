@@ -2151,7 +2151,7 @@ T.test("atmo events on props, end to end: the fight acts through pool objects; i
     local function newSet(d)
         d.props[3].events = "3 pos 10 0 1"
         d.props[2].events = "5 move 0 0 2; 9 sides 0.8 0.8 0.8"
-        local set = Events.new(Events.atmoObjects(d.props), { logged = true, log = 199 })
+        local set = Events.new(Events.atmoObjects(d.props), { log = 199 })
         Events.useProps(set, d)
         return set
     end

@@ -387,7 +387,7 @@ local function whenLines(s, it)
                 get = function() return mid(every()) end,
                 set = function(v)
                     if v < 1 then
-                        it.every, it.times, it.untilFrame = nil, nil, nil
+                        it.every, it.times = nil, nil
                     else
                         it.every = range(v, spread(every()), 1, true)
                     end

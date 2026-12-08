@@ -52,13 +52,16 @@ function Playable.params(parsed)
     return parsed.playable or { rule = Playable.DEFAULT_RULE, radius = Playable.DEFAULT_RADIUS }
 end
 
----Whether the atmo has events (statics or props): they need a fire log (Atmo Play's events.lua) for replays
+---Whether the mod has events (its objects, atmo statics or props): they need a fire log (Atmo Play's events.lua)
 ---@param parsed FileParserResult
 ---@return boolean
 function Playable.needsLog(parsed)
-    local entities = {}
+    local entities, own = {}, {}
     for i, obj in ipairs(parsed.atmo or {}) do entities[i] = { props = obj.props } end
-    return MGE.AtmoPlay.Events.needsLog(entities)
+    for _, obj in ipairs(parsed.env_obj or {}) do
+        if MGE.Events and MGE.Events.has(obj) then own[#own + 1] = { events = MGE.Events.textOf(obj) } end
+    end
+    return MGE.AtmoPlay.Events.needsLog(entities, own)
 end
 
 ---The fire log's id: the first static id the mod doesn't use (a playable mod's pool plan takes the same), nil when

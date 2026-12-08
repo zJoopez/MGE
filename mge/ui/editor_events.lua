@@ -462,7 +462,7 @@ local function otherObject(obj)
     return any or obj.id
 end
 
-local WHEN_FIELDS = { "frame", "every", "times", "untilFrame", "who", "area", "box", "joints", "object", "value",
+local WHEN_FIELDS = { "frame", "every", "times", "who", "area", "box", "joints", "object", "value",
     "after" }
 local BOXED = { enter = true, inside = true }
 
@@ -570,7 +570,6 @@ local function whenText(it)
         if it.every then
             t = t .. " every " .. Events.rangeText(it.every) .. (it.times and " x" .. it.times or "")
         end
-        if it.untilFrame then t = t .. " until " .. it.untilFrame end
     elseif w == "enter" then
         t = whoText(it.who) .. " enters area"
     elseif w == "touch" then

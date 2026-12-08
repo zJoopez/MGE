@@ -8,8 +8,7 @@ local HOOKS = "mge_events"
 
 ---@class MGEEvents
 local Events = {}
-local set = nil ---@type AtmoPlayEvents? this fight's
-local statics = nil ---@type AtmoPlayEvents? this fight's atmo statics' (a logged set: replays run it from its log)
+local set = nil ---@type AtmoPlayEvents? this fight's: mod objects', atmo statics', props' (replays follow its log)
 
 ---@param raw string?
 ---@return boolean
@@ -142,7 +141,6 @@ function Events.formatSpec(s)
             add("every")
             add(rangeText(s.every))
             if s.times then add("x" .. s.times) end
-            if s.untilFrame then add("until " .. s.untilFrame) end
         end
     elseif when == "touch" then
         add("touch " .. s.who)
@@ -307,34 +305,11 @@ function Events.errors(text)
     return errors
 end
 
----This fight's atmo events: statics (Playable draws and pools them) and props (through the test fight's props state,
----which Playable started already); the working copy's log carries them into replays
-local function startStatics(ws)
-    statics = nil
-    local objects = AP.atmoStatics(entities(ModData.parsed and ModData.parsed.atmo))
-    MGE.Playable.setMovers(objects)
-    local dynamics = MGE.Playable.dynamicsState and MGE.Playable.dynamicsState()
-    if dynamics then
-        for _, object in ipairs(AP.atmoObjects(dynamics.props)) do objects[#objects + 1] = object end
-    end
-    if not objects[1] then return end
-    local id = MGE.Playable.logId(ModData.parsed)
-    local log = id and get_obj_pos(id - 1) ~= nil and id - 1 or nil
-    statics = AP.new(objects, { logged = true, log = log, fromFrame = MGE.AtmoPlay.Driver.FIRST_FRAME,
-        rate = Events.rate() })
-    if not statics then
-        MGE.Playable.setMovers(nil)
-        return
-    end
-    statics.onMove = MGE.Playable.moveStatic
-    if dynamics then AP.useProps(statics, dynamics) end
-    AP.matchBegin(statics, ws)
-end
-
----After every reload: this fight's events from the mod's objects
+---After every reload: this fight's events, one set as Atmo Play makes it (mod objects, atmo statics, props: slots
+---must agree). Statics: Playable draws and pools them; props: through the test fight's props state (Playable started
+---it already); the working copy's log carries them into replays
 function Events.onMatchBegin()
     set = nil
-    startStatics(get_world_state())
     local objects = {}
     for _, obj in ipairs(ModData.parsed and ModData.parsed.env_obj or {}) do
         if Events.has(obj) then
@@ -342,13 +317,28 @@ function Events.onMatchBegin()
                 linked = ModData.jointIds and ModData.jointIds[obj.id] == true }
         end
     end
-    set = AP.new(objects, { fromFrame = MGE.AtmoPlay.Driver.FIRST_FRAME, rate = Events.rate() })
-    if not set then return end
+    local statics = AP.atmoStatics(entities(ModData.parsed and ModData.parsed.atmo))
+    MGE.Playable.setMovers(statics)
+    for _, object in ipairs(statics) do objects[#objects + 1] = object end
+    local dynamics = MGE.Playable.dynamicsState and MGE.Playable.dynamicsState()
+    if dynamics then
+        for _, object in ipairs(AP.atmoObjects(dynamics.props)) do objects[#objects + 1] = object end
+    end
+    if not objects[1] then return end
+    local id = MGE.Playable.logId(ModData.parsed)
+    local log = id and get_obj_pos(id - 1) ~= nil and id - 1 or nil
+    set = AP.new(objects, { log = log, fromFrame = MGE.AtmoPlay.Driver.FIRST_FRAME, rate = Events.rate() })
+    if not set then
+        MGE.Playable.setMovers(nil)
+        return
+    end
+    set.onMove = MGE.Playable.moveStatic
+    if dynamics then AP.useProps(set, dynamics) end
     AP.matchBegin(set, get_world_state())
 end
 
----@return AtmoPlayEvents? this fight's atmo events (statics and props; probes read it)
-function Events.atmoSet() return statics end
+---@return AtmoPlayEvents? this fight's events (probes read it)
+function Events.current() return set end
 
 ---Runs an Atmo Play events call on a set; an error stops that set
 ---@return boolean ok
@@ -361,24 +351,22 @@ local function run(fn, which, ws)
     return ok
 end
 
----draw2d: once per new match frame in fights; replays set nothing (atmo statics: watched, Events.watch)
-function Events.draw()
-    local ws = get_world_state()
-    if statics and not run(AP.draw, statics, ws) then
-        statics = nil
-        MGE.Playable.setMovers(nil)
-    end
-    if set and not run(AP.draw, set, ws) then set = nil end
+---Stops this fight's events after an error
+local function stop()
+    set = nil
+    MGE.Playable.setMovers(nil)
 end
 
----pre_draw / enter_frame: replays move the atmo statics as their fight did (from the log)
+---draw2d: once per new match frame in fights; replays are watched (Events.watch)
+function Events.draw()
+    if set and not run(AP.draw, set, get_world_state()) then stop() end
+end
+
+---pre_draw / enter_frame: replays follow their fight (statics moved, props' takes hinted) from its log
 function Events.watch()
-    if not statics then return end
+    if not set then return end
     local ws = get_world_state()
-    if ws.replay_mode > 0 and not run(AP.watch, statics, ws) then
-        statics = nil
-        MGE.Playable.setMovers(nil)
-    end
+    if ws.replay_mode > 0 and not run(AP.watch, set, ws) then stop() end
 end
 remove_hooks(HOOKS)
 add_hook("draw2d", HOOKS, function() Events.draw() end)
@@ -386,7 +374,7 @@ add_hook("pre_draw", HOOKS, function() Events.watch() end)
 add_hook("enter_frame", HOOKS, function() Events.watch() end)
 table.insert(MGE.onQuit, function()
     remove_hooks(HOOKS)
-    set, statics = nil, nil
+    set = nil
 end)
 
 MGE.Events = Events

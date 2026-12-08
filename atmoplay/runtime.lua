@@ -34,8 +34,7 @@ local Runtime = {
 ---@field dynamics table? nil without props
 ---@field screens table[]? the atmo's video screens (Drawer.split's)
 ---@field video AtmoPlayVideoSet?
----@field events AtmoPlayEvents? the mod objects' events (events.lua); nil without any
----@field atmoEvents AtmoPlayEvents? the atmo statics' events (a logged set); nil without any
+---@field events AtmoPlayEvents? the mod's events (events.lua): its objects', atmo statics', props'; nil without any
 
 local state = {
     modName = nil, ---@type string? the mod gamerule last seen
@@ -308,23 +307,24 @@ local function splitLines(raw)
     return lines
 end
 
----The atmo's events: statics and props, a logged set (replays run it again from its fire log). Statics' colliders
----are marked `moves` (flights don't hit them: a replay's props couldn't know where they were); props act through
----the props state. nil without any
+---The mod's events, one set (replays follow it from its fire log): its objects', the atmo statics' and the props', in
+---that order (MGE's too: slots must agree). Statics' colliders are marked `moves` (flights don't hit them: a
+---replay's props couldn't know where they were); props act through the props state. nil without any
 ---@param atmo AtmoPlayParsedAtmo
 ---@param file AtmoPlayModFile
 ---@param colliders AtmoPlayCollider[]?
 ---@param dynamics table? the props state
 ---@return AtmoPlayEvents?
-local function atmoEvents(atmo, file, colliders, dynamics)
-    local objects = Events.atmoStatics(atmo.entities)
+local function modEvents(atmo, file, colliders, dynamics)
+    local objects = Events.objects(file)
+    for _, object in ipairs(Events.atmoStatics(atmo.entities)) do objects[#objects + 1] = object end
     if dynamics then -- its own copies: they carry the state
         for _, object in ipairs(Events.atmoObjects(dynamics.props)) do objects[#objects + 1] = object end
     end
     if not objects[1] then return nil end
     local log = file.log and file.log - 1
     if log and get_obj_pos(log) == nil then log = nil end -- the file changed since /lm: replays keep file places
-    local set = Events.new(objects, { logged = true, log = log, rate = file.header.eventrate })
+    local set = Events.new(objects, { log = log, rate = file.header.eventrate })
     if not set then return nil end
     local byIndex = {}
     for _, c in ipairs(colliders or {}) do byIndex[c.index] = c end
@@ -357,15 +357,13 @@ local function loadPlayable(path, raw, videos)
     if not file.header then return nil end
     local name = path:match("([^/]+)%.tbm$") or path
     if Runtime.mgeRunning() then return nil end -- MGE plays it itself (two drivers would move the same objects)
-    -- the mod's objects changed when something happens (the atmo's events: atmoEvents)
-    local events = Events.new(Events.objects(file), { rate = file.header.eventrate })
     local atmo = Colliders.parse(file.atmo) -- once: the colliders and the drawer read the same entities
     if Format.isDrawOnly(file.header) then
-        local statics = atmoEvents(atmo, file, nil, nil)
-        if statics then statics.onMove = function(object) moveStatic(nil, object) end end
-        local drawn, screens = drawModAtmo(atmo, nil, file.own, statics)
+        local events = modEvents(atmo, file, nil, nil)
+        if events then events.onMove = function(object) moveStatic(nil, object) end end
+        local drawn, screens = drawModAtmo(atmo, nil, file.own, events)
         return { path = path, name = name, file = file, drawn = drawn, drawOnly = true, screens = screens,
-            video = openVideo(screens, videos), videos = videos, events = events, atmoEvents = statics }
+            video = openVideo(screens, videos), videos = videos, events = events }
     end
     -- pool objects the world lacks (the file changed since /lm) are left out
     local missing = 0
@@ -378,7 +376,7 @@ local function loadPlayable(path, raw, videos)
     end
     local poolObjects, dynamicObjects, realObjects = present(file.pool), present(file.dynamic), present(file.real)
     local colliders, stats, props = Colliders.build(atmo)
-    local statics = atmoEvents(atmo, file, colliders, nil) -- marks the moving colliders (props join below)
+    local events = modEvents(atmo, file, colliders, nil) -- marks the moving colliders (props join below)
     if realObjects[1] then
         -- the pooled objects' copies, after the atmo's entities: drawn and solid in their place
         local copies = Format.copyEntities(realObjects)
@@ -411,15 +409,15 @@ local function loadPlayable(path, raw, videos)
         driver.moreCenters = function() return Dynamics.centers(dynamics) end
         driver.centersAt = function(frame) return Dynamics.playerCentersAt(dynamics, frame) end
     end
-    if dynamics then statics = atmoEvents(atmo, file, colliders, dynamics) end -- the props' events too
-    if statics then statics.onMove = function(object) moveStatic(pool, object) end end
-    local drawn, screens = drawModAtmo(atmo, dynamics, file.own, statics)
+    if dynamics then events = modEvents(atmo, file, colliders, dynamics) end -- the props' events too
+    if events then events.onMove = function(object) moveStatic(pool, object) end end
+    local drawn, screens = drawModAtmo(atmo, dynamics, file.own, events)
     if missing > 0 then
         say(missing .. " pool objects missing: load the mod again (/lm)")
     end
     return { path = path, name = name, file = file, colliders = colliders, stats = stats, pool = pool,
         driver = driver, missing = missing, drawn = drawn, dynamics = dynamics, screens = screens,
-        video = openVideo(screens, videos), videos = videos, events = events, atmoEvents = statics }
+        video = openVideo(screens, videos), videos = videos, events = events }
 end
 
 ---Cached replays misplace teleported dynamic objects: a mod with props has the replay cache off while it's loaded
@@ -577,21 +575,15 @@ local function runDynamics(fn, ws)
     end
 end
 
----Runs an events.lua call on the mod objects' set and the atmo statics' (logged); an error stops that set, not the
----rest
----@param only string? "events" or "atmoEvents": that set alone
-local function runEvents(fn, ws, only)
+---Runs an events.lua call on the mod's events; an error stops them, not the rest
+local function runEvents(fn, ws)
     local loaded = state.loaded
-    if not loaded then return end
-    for _, key in ipairs({ "events", "atmoEvents" }) do
-        if loaded[key] and (not only or only == key) then
-            local ok, err = pcall(fn, loaded[key], ws)
-            if not ok then
-                say("this mod's events stopped working")
-                print("[Atmo Play] events: " .. tostring(err)) -- the details off the chat
-                loaded[key] = nil
-            end
-        end
+    if not (loaded and loaded.events) then return end
+    local ok, err = pcall(fn, loaded.events, ws)
+    if not ok then
+        say("this mod's events stopped working")
+        print("[Atmo Play] events: " .. tostring(err)) -- the details off the chat
+        loaded.events = nil
     end
 end
 
@@ -612,9 +604,8 @@ local function onMatchBegin()
     end
     if state.loaded then
         local ws = get_world_state()
-        runEvents(Events.matchBegin, ws, "events") -- frame 0 layouts first
-        runDynamics(Dynamics.matchBegin, ws) -- props first: the static pool covers the carried ones
-        runEvents(Events.matchBegin, ws, "atmoEvents") -- after the props started: frame 0 acts on them
+        runDynamics(Dynamics.matchBegin, ws) -- the props start first: frame 0's events act on them
+        runEvents(Events.matchBegin, ws)
         local driver = state.loaded.driver
         if driver then
             Driver.matchBegin(driver, ws)
@@ -628,10 +619,10 @@ end
 
 local function drawProps(ws) runDynamics(Dynamics.draw, ws) end
 
----Replays: the atmo statics' events follow the replay's frame (their fire log), then the props
+---Replays: the mod's events follow the replay's frame (their fire log), then the props
 local function watchReplay(ws)
     if ws.replay_mode <= 0 then return end
-    runEvents(Events.watch, ws, "atmoEvents")
+    runEvents(Events.watch, ws)
     if state.loaded and state.loaded.dynamics then drawProps(ws) end
 end
 
@@ -640,7 +631,7 @@ end
 local function onPreDraw()
     local driver = state.loaded and state.loaded.driver
     if driver and driver.real and playing() then Driver.keepReal(driver.real, true) end
-    if state.loaded and (state.loaded.dynamics or state.loaded.atmoEvents) and playing() then
+    if state.loaded and (state.loaded.dynamics or state.loaded.events) and playing() then
         watchReplay(get_world_state())
     end
 end
@@ -648,7 +639,7 @@ end
 ---enter_frame, every physics frame drawn or not: replays watched here too (every take and release at its own frame),
 ---and far props' samples in fights and replays alike
 local function onEnterFrame()
-    if state.loaded and (state.loaded.dynamics or state.loaded.atmoEvents) and playing() then
+    if state.loaded and (state.loaded.dynamics or state.loaded.events) and playing() then
         local ws = get_world_state()
         watchReplay(ws)
         local dynamics = state.loaded and state.loaded.dynamics
@@ -659,7 +650,7 @@ end
 ---draw2d, between physics steps: fights move the pools here
 local function onDraw2d()
     local loaded = state.loaded
-    if loaded and (loaded.driver or loaded.dynamics or loaded.events or loaded.atmoEvents) and playing() then
+    if loaded and (loaded.driver or loaded.dynamics or loaded.events) and playing() then
         local ws = get_world_state()
         runEvents(Events.draw, ws) -- before the pools: they follow moved objects
         drawProps(ws)

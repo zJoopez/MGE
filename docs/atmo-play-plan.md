@@ -257,13 +257,20 @@ in the `#@` block), so To atmo / To objects carry it over by swapping the prefix
 
 **Applying:** `atmoplay/events.lua`, run from `Driver.draw`'s place (`draw2d`, once per new match frame, fights
 only). Events sorted by frame with a cursor: each fires once when `last < frame <= now`.
+- **One set** (2026-12-08; was two): mod objects, atmo statics and props, in that order (Atmo Play and MGE alike:
+  fire log slots must agree), one fire log (184 triggered events in all). Fights act (`set.acting`); replays and
+  rewinds step the set and act on nothing for mod objects and props (the game replays them), statics move in their
+  state. Its match_begin runs after the props' (frame-0 mod-object layouts now follow the props' frame-0 takes).
+  Rolls: each event's stream from the seed (`Events.roll` in tests). Every mod with events gets the log object
+  (`Events.needsLog`: own objects too). Rechecked in game after the merge (props probe, MGE probe): same results.
 - **Frame 0** (start layouts) at `match_begin`: shown while turn 1 is planned, exact in saved replays (section 3).
   Only R before the first Space shows them at 0,0,0 (sides 0); with many dynamic objects that may crash as props did
   (`Driver.FIRST_FRAME`); mod makers choose (frame-0 dynamics allowed). Later frames from `draw2d`.
-- **Back from a replay** (E, `Driver.draw`'s `wasReplay`): `last` = the current frame; earlier events are in the
-  replay's state, except past the recorded frames: script-changed objects there are at 0,0,0 / sides 0 and stay so
-  (measured). Each object keeps its latest event result (absolute pos, rot, sides); on the return those reading
-  0,0,0 or sides 0 get it set again (dynamics: place only, speed lost). A fresh fight (`match_begin`) rolls again.
+- **Back from a replay** (E, `Driver.draw`'s `wasReplay`): the set rewinds to its state at that frame (snapshots):
+  waiting fires, repeats and running actions go on as in the fight; conditions true then count as seen. Past the
+  recorded frames script-changed objects are at 0,0,0 / sides 0 (measured): those get their latest event result set
+  again (`Events.repair`; dynamics: place only, speed lost). No readable log (an older mod): a new seed, events run
+  to the frame without acting. A fresh fight (`match_begin`) rolls again.
 - A draw that skips frames fires late; the replay keeps what happened (fights only).
 
 **Targets, in build order:**
@@ -311,9 +318,9 @@ An event on a prop acts on a real object: the prop's pool object, taken for it w
 result from the recorded pool object (section 3); the fire log tells them which prop each take is. Physics stay the
 game's: real hits, Chase / Face on the real players.
 
-- **Set:** prop events (Shoot too) are in the atmo's logged set with the statics (`Events.atmoObjects`, one fire log,
-  184 triggered events shared; `Events.useProps` wires `carry` / `hint` / `shootProp`). Its match_begin runs after
-  the props' (`Dynamics.matchBegin`), so frame-0 events act on started props. The mod objects' set has no props.
+- **Set:** prop events (Shoot too) are in the one set (`Events.atmoObjects`; `Events.useProps` wires `carry` /
+  `hint` / `shootProp`). Its match_begin runs after the props' (`Dynamics.matchBegin`), so frame-0 events act on
+  started props.
 - **Fights** (`set.acting`: new fight frames only; catch-ups and rewinds act on nothing):
   - Carried: the event acts on its object (`object.carrier`), as on a mod dynamic object (Chase / Orbit / Bob by
     velocity, rot as an atmo rot line).
@@ -337,7 +344,7 @@ game's: real hits, Chase / Face on the real players.
   real: they hit players (as every carried prop).
 - **Costs:** a carried prop writes ~310 B a frame to the replay (section 3); one held pool object per running action.
 - **MGE:** props take every Do and Touch on themselves; Add places it where it is; Shoot keeps its Ammo line. Test
-  fights put props in the statics' logged set (`Playable.dynamicsState`); a resized drawn prop's ghost has its size.
+  fights put props in the one set (`Playable.dynamicsState`); a resized drawn prop's ghost has its size.
   Save writes the log for any atmo events (`Events.needsLog`: MGE and the builder).
 - **Rejected:** acting on drawn flights and redoing it in the replay's sim: replayed players are up to ~0.007 off
   (probe), colliding props amplify it, and `move` / `vel` would apply twice after a rebuild.
@@ -351,7 +358,7 @@ game's: real hits, Chase / Face on the real players.
 Events are unreleased: the format changes freely. Fixed actions only (user): no mod Lua, Atmo Play would run
 code from downloaded mods. An event = **When** + **Do**.
 - **When** (the checks of `events/template.lua`'s checkpoints):
-  - `at` F; `every` N from F, K times or until E (each repeat rolled).
+  - `at` F; `every` N from F, K times or without end (each repeat rolled).
   - Player in area (`PLAYER_POS`): a player's (any / 1 / 2) joints inside an area, at least J (template:
     `MIN_CHECKPOINT_JOINTS`). Area: a box given by numbers (world, not turned), as the template's checkpoints:
     mod objects are solid, nothing gets inside them.
@@ -377,9 +384,8 @@ code from downloaded mods. An event = **When** + **Do**.
   `eventrate=N` (1 not written). Frames roll at the fight's start, values each fire. One ongoing action an object
   (a new one replaces it); steps on multiples of the rate, by the frames passed. Statics chase by place, dynamics by
   velocity; orbit keeps radius and height; bob is a cosine swing; face turns about z (x axis at the target). Touch:
-  a body's center within its mean half side + 0.05 of the shape. Back from a replay / rewound: `at` schedules
-  replanned from their first frame (gaps roll again), an ongoing `at` action in its time goes on (bob from where it
-  is), conditions need to turn true again, triggered ones are lost. Errors stop the events, not the mod.
+  a body's center within its mean half side + 0.05 of the shape. Back from a replay / rewound: see Applying (the set's
+  state at that frame). `until` dropped 2026-12-08 (`xK` or no end). Errors stop the events, not the mod.
 - **MGE UI** (user: the panel lists, an overlay edits; fitting the editor into the 10 rows was a bad idea):
   - Panel: header; actions (Add, < page >); 8 event lines (`P2 enters area each > Chase P1 Head 4`): click picks
     (ghost + gizmo), pencil opens the editor, trash removes (later `after K` renumbered).
@@ -389,7 +395,7 @@ code from downloaded mods. An event = **When** + **Do**.
     Toward + Part (a list on top, `eventsListOverlay`) + speed; Around; Swing); For +/-; In the world, < Prev,
     Next >, Close. Edits a copy written when it closes (Close / Esc: one undo step, typed fields included); Enter
     rebuilds it next frame. Items are `AP.parse` specs, written back by `Events.formatSpec` (fields it doesn't
-    show, e.g. `until`, kept). When changes start its settings fresh (once / each, wait and the area stay among
+    show kept). When changes start its settings fresh (once / each, wait and the area stay among
     triggers); a new area: 2 a side around where the object is then. Do changes start from the object's state then.
   - World view (In the world; the Align view's pattern: window hidden, clicks off, `Gizmo.targetOverride`,
     `Highlight.placement`): bar with Area (cyan; Move / Scale) | Result (orange; Place / Move / Turn / Size's

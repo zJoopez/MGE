@@ -519,7 +519,7 @@ run("own objects: the game draws them (never hidden), the drawer leaves them the
     T.eq(table.concat(Runtime.state.drawer.gameObjects, " "), "0", "the visible one counted, 0-based")
 end)
 
-run("a prop's events: in the atmo's set, acting through the props' own state (carry, hints, shots)", function(game)
+run("a prop's events: in the mod's one set with its objects', acting through the props' own state", function(game)
     game.files["../data/mod/shoot.tbm"] = table.concat({
         "env_obj 1", "    #atmoplay dynamic", "    shape box", "    pos -48 0 50000.76", "    sides 0.4 0.4 0.4",
         "    flag 0", "", "env_obj 60", "    shape box", "    pos 3 0 1", "    flag 8", "",
@@ -531,10 +531,9 @@ run("a prop's events: in the atmo's set, acting through the props' own state (ca
     local Runtime = startRuntime()
     game.lm("shoot.tbm")
     local loaded = Runtime.state.loaded
-    local events, d = loaded and loaded.atmoEvents, loaded and loaded.dynamics
-    T.ok(events ~= nil and d ~= nil and events.logged and events.shootProp ~= nil and events.carry ~= nil
-        and events.hint ~= nil, "the atmo's logged set, with a way to carry, hint and shoot")
-    T.eq(loaded.events, nil, "the mod objects' set has none")
+    local events, d = loaded and loaded.events, loaded and loaded.dynamics
+    T.ok(events ~= nil and d ~= nil and events.shootProp ~= nil and events.carry ~= nil and events.hint ~= nil,
+        "one set, with a way to carry, hint and shoot")
     local atmoObject = nil
     for _, object in ipairs(events and events.objects or {}) do
         if object.atmo then atmoObject = object end
@@ -1241,8 +1240,8 @@ run("atmo statics' events: collider, drawn shape and pool objects follow; a repl
     local Runtime = startRuntime()
     game.lm("door.tbm")
     local loaded = Runtime.state.loaded
-    local set = loaded and loaded.atmoEvents
-    T.ok(set ~= nil and set.log == stats.log - 1, "a logged set on the log object")
+    local set = loaded and loaded.events
+    T.ok(set ~= nil and set.log == stats.log - 1, "the mod's set on the log object")
     local door = set and set.objects[1]
     T.ok(door ~= nil and door.collider ~= nil and door.collider.moves == true, "its collider, marked as moving")
     T.ok(door ~= nil and door.state.item ~= nil and door.state.item.prop == door.state, "drawn as a mover")

@@ -46,9 +46,9 @@ local function world(test)
         w.log[#w.log + 1] = string.format("rotm %d %.3f %.3f", id, tb.r0, tb.r4) -- the x axis' x and y
         obj(id).rotTB = tb
     end
-    local savedRandom = Events.random
+    local savedRandom, savedRoll = Events.random, Events.roll
     local ok, err = pcall(test, w, obj)
-    Events.random = savedRandom
+    Events.random, Events.roll = savedRandom, savedRoll
     for _, name in ipairs(names) do rawset(_G, name, saved[name]) end
     if not ok then error(err, 0) end
 end
@@ -83,7 +83,7 @@ T.test("events: frame 0 at match_begin, later ones once per frame in order; fram
         obj(0).pos = { 4, 6, 0.25 }
         local rolls = { 0.5, 0, 1 }
         local i = 0
-        Events.random = function() i = i + 1 return rolls[(i - 1) % #rolls + 1] end
+        Events.roll = function() i = i + 1 return rolls[(i - 1) % #rolls + 1] end
         local set = Events.new({ { id = 1, text = "5 move 0 0 1; 0 pos 4 6 1~3; 5 sides 2 2 2", dynamic = false },
             { id = 2, text = "3~9 vel 0 0 5", dynamic = true } })
         Events.matchBegin(set, ws(0))
@@ -106,7 +106,7 @@ end)
 
 T.test("events: replays set nothing; back in the fight earlier events count as done, broken objects repaired", function()
     world(function(w, obj)
-        Events.random = function() return 0 end
+        Events.roll = function() return 0 end
         local set = Events.new({ { id = 1, text = "0 pos 4 6 1.5; 0 sides 1 1 2; 50 move 0 0 1", dynamic = false } })
         Events.matchBegin(set, ws(0))
         local n = #w.log
@@ -145,7 +145,7 @@ end)
 
 T.test("events: an opened replay's fight (E) rolls fresh, fires only what's ahead", function()
     world(function(w)
-        Events.random = function() return 0 end
+        Events.roll = function() return 0 end
         local set = Events.new({ { id = 1, text = "0 pos 1 1 1; 20 pos 2 2 2", dynamic = false } })
         Events.matchBegin(set, ws(0, true))
         T.eq(#w.log, 0, "replay match_begin: nothing")
@@ -187,11 +187,11 @@ end)
 
 T.test("events: a size range through 0 never sets 0 (it crashes physics)", function()
     world(function(w)
-        Events.random = function() return 0 end -- the range's low end
+        Events.roll = function() return 0 end -- the range's low end
         local set = Events.new({ { id = 1, text = "0 sides -1~2 1 -3", dynamic = false } })
         Events.matchBegin(set, ws(0))
         T.eq(w.log[1], "sides 0 1 1 3", "-1 and -3 as sizes 1 and 3")
-        Events.random = function() return 1 / 3 end -- -1 + 3 / 3 = 0
+        Events.roll = function() return 1 / 3 end -- -1 + 3 / 3 = 0
         set = Events.new({ { id = 1, text = "0 sides -1~2 1 1", dynamic = false } })
         Events.matchBegin(set, ws(0))
         T.eq(w.log[2], "sides 0 0.0001 1 1", "0: the smallest size")
@@ -212,7 +212,7 @@ end
 T.test("events: when + do read (triggers, repeats, modifiers, ongoing actions); what can't be read", function()
     local specs, errors = Events.parse(table.concat({
         "at 10 every 20~30 x3 move 0 0 1",
-        "5 every 10 until 100 vel 0 0 1",
+        "5 every 10 vel 0 0 1",
         "enter p1 box 0 0 1 2 2 1.5 3 each wait 5~10 chase near head 4 for 200",
         "touch any face p2",
         "inside #3 box 1 2 3 -4 4 4 orbit 0 0 2",
@@ -232,7 +232,7 @@ T.test("events: when + do read (triggers, repeats, modifiers, ongoing actions); 
         "seven not, each says why (an object as an area, five numbers)")
     local a, b, c, d, e, f, g, h = unpack(specs)
     T.eq(a.when .. a.every[1] .. "-" .. a.every[2] .. " x" .. a.times, "at20-30 x3", "repeats")
-    T.eq(b.untilFrame, 100, "until")
+    T.eq(#Events.parse("5 every 10 until 100 vel 0 0 1"), 0, "until: gone (x times only)")
     T.eq(table.concat({ c.when, c.who, table.concat(c.box, ","), c.joints, tostring(c.each), c.wait[2], c.kind, c.target,
         c.part, c.values[1][1], c.duration[1] }, " "), "enter p1 0,0,1,2,2,1.5 3 true 10 chase any 0 4 200",
         "a player entering an area")
@@ -266,17 +266,17 @@ T.test("events: chase on statics (by place) and dynamics, not joint-linked stati
     T.ok(not Events.allowed({ dynamic = true, linked = true }, "bob"), "joint-linked: no places")
 end)
 
-T.test("events: repeats every N frames, x times or until a frame; each repeat rolls its gap", function()
+T.test("events: repeats every N frames, x times or without end; each repeat rolls its gap", function()
     world(function(w)
-        Events.random = function() return 0 end
+        Events.roll = function() return 0 end
         local set = Events.new({ { id = 1, text = "10 every 20 x3 move 1 0 0", dynamic = false },
-            { id = 2, text = "5 every 10 until 30 move 0 1 0", dynamic = false },
+            { id = 2, text = "5 every 10 x3 move 0 1 0", dynamic = false },
             { id = 3, text = "0 every 10~20 x2 move 0 0 1", dynamic = false } })
         Events.matchBegin(set, ws(0))
         local out = play(set, w, 1, 80)
         T.eq(table.concat(w.log, "|"):match("^[^|]*"), "pos 2 0 0 1", "frame 0")
         T.eq(table.concat(out, "|"), "5: pos 1 0 1 0|10: pos 0 1 0 0|10: pos 2 0 0 2|15: pos 1 0 2 0|25: pos 1 0 3 0|" ..
-            "30: pos 0 2 0 0|50: pos 0 3 0 0", "x3: 10 30 50; until 30: 5 15 25; 10~20 rolled 10: 0 10")
+            "30: pos 0 2 0 0|50: pos 0 3 0 0", "x3: 10 30 50; x3: 5 15 25; 10~20 rolled 10: 0 10")
     end)
 end)
 
@@ -441,10 +441,9 @@ T.test("events: an atmo prop's events act on its pool object (set.carry); shots 
     local objects = Events.atmoObjects({ { name = "still" }, prop })
     T.eq(#objects .. objects[1].name, "1crate", "props with an events line")
     T.ok(prop.resizes == true, "a Size event: its size is read back when let go")
-    T.ok(Events.new(objects) == nil, "props need the atmo's logged set")
     world(function(w, obj)
         obj(1).pos = { 0, 0, 1 } -- the gun, #2: a box 1 1 1
-        local set = Events.new(objects, { logged = true, log = 199 })
+        local set = Events.new(objects, { log = 199 })
         T.eq(#set.errors, 0, "every Do and Touch on itself")
         local carries, shots, full = {}, {}, false
         set.carry = function(p, frame)
@@ -484,11 +483,11 @@ end)
 T.test("events: in replays an atmo prop's events act on nothing and leave hints (a Place's spot); rewinds again", function()
     world(function(w, obj)
         local fightProp = propOf("3 pos 5 5 5; 6 move 0 0 1; 9 chase p1 head 2 for 3", "1 0 1")
-        local set = Events.new(Events.atmoObjects({ fightProp }), { logged = true, log = 199 })
+        local set = Events.new(Events.atmoObjects({ fightProp }), { log = 199 })
         set.carry = function() return 30 end
         Events.matchBegin(set, ws(0)) -- the fight's seed in the log
         local prop = propOf("3 pos 5 5 5; 6 move 0 0 1; 9 chase p1 head 2 for 3", "1 0 1")
-        local replay = Events.new(Events.atmoObjects({ prop }), { logged = true, log = 199 })
+        local replay = Events.new(Events.atmoObjects({ prop }), { log = 199 })
         local hints = {}
         replay.carry = function() error("a replay takes nothing") end
         replay.hint = function(p, tag, pos)
@@ -544,7 +543,7 @@ local LOG_ID = 199 -- the fire log's object (0-based)
 ---@return table[] objects, string[] errors
 local function statics(lines) return Events.atmoStatics(ATMOPLAY.Colliders.parse(lines).entities) end
 
-local function logged(objects) return Events.new(objects, { logged = true, log = LOG_ID }) end
+local function logged(objects) return Events.new(objects, { log = LOG_ID }) end
 
 ---Each object's place, turn and size, rounded
 local function places(objects)
@@ -707,3 +706,24 @@ T.test("atmo statics: more triggers in a frame than a chunk holds fire over the 
         end
     end)
 end)
+
+T.test("mod objects in the one set: replays set nothing; back in the fight a triggered fire and a running action go on",
+    function()
+        world(function(w)
+            local set = Events.new({ { id = 1, text = "0 bob 0 0 2 100 for 400; enter p1 box 5 5 1 2 2 2 wait 20 pos 9 9 9",
+                dynamic = false } }, { log = LOG_ID })
+            Events.matchBegin(set, ws(0))
+            w.joints[0] = { [0] = { 5, 5, 1 } }
+            play(set, w, 1, 15) -- entered at 1: Place due at 21
+            w.joints[0] = {}
+            local n = #w.log
+            for f = 0, 12 do Events.watch(set, ws(f, true)) end -- the fight's own replay (R), the log as the fight left it
+            T.eq(#w.log, n, "the replay: nothing set (the game replays it)")
+            Events.draw(set, ws(12)) -- E at 12
+            local out = play(set, w, 13, 21)
+            T.eq(out[1], string.format("13: pos 0 0 0 %g", 2 * (1 - math.cos(2 * math.pi * 13 / 100)) / 2),
+                "the bob goes on where it was")
+            T.ok(table.concat(out, "|"):find("21: pos 0 9 9 9", 1, true) ~= nil,
+                "the waiting Place fires (lost before: triggered fires didn't survive a replay)")
+        end)
+    end)
