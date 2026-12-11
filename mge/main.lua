@@ -73,6 +73,9 @@
 ---@field ColorPicker table ui/color_picker.lua
 ---@field Config table utils/config.lua
 ---@field settingsOverlay UIElement? ui/settings_overlay.lua
+---@field groupsOverlay UIElement? ui/groups_overlay.lua
+---@field Groups Groups utils/groups.lua
+---@field GroupsOverlay GroupsOverlay ui/groups_overlay.lua
 ---@field mapOverlay UIElement? ui/map_overlay.lua
 ---@field eventsOverlay UIElement? the Events editor (ui/event_editor.lua)
 ---@field eventsListOverlay UIElement? the Events editor's lists (body parts)
@@ -158,6 +161,7 @@ end
 loadModule("utils/mat3.lua")
 loadModule("utils/file_handler.lua")
 loadModule("utils/mod_export.lua")
+loadModule("utils/groups.lua")
 loadModule("utils/shape.lua") -- after mod_export (MGE.SHAPE)
 loadModule("utils/history.lua")
 loadModule("utils/selection_history.lua")
@@ -279,18 +283,32 @@ local function writeText(path, text)
     return FileHandler.writeText(MGE.modFolder .. path, text)
 end
 
+---@return boolean written
+local function writeWorkingCopy()
+    local parsed = ModData.parsed
+    if MGE.Playable.isOn() then
+        return writeText(MGE.workPath, MGE.Playable.workingText(parsed)) -- carries the pool, MGE moves it in fights
+    end
+    return FileHandler.WriteMod(MGE.Playable.withLog(parsed), MGE.modFolder .. MGE.workPath) -- atmo events' log
+end
+
+---Writes the working copy without a reload, for edits only MGE reads (group lines): the file keeps them over a
+---script restart. Counts as applied only if nothing else was waiting (live moves still go in at the next restart)
+---@param wasApplied boolean the data matched the working copy before this edit
+function MGE.writeQuietly(wasApplied)
+    local loaded = MGE.Playable.loadedKey -- what the game has: no reload, no change
+    local written = writeWorkingCopy()
+    MGE.Playable.loadedKey = loaded
+    if written and wasApplied then MGE.appliedKey = MGE.dataKey() end
+end
+
 ---Writes the working copy and reloads it, so the game shows the edits
 function MGE.apply()
     local spelling = MGE.modName == MGE.workSpellings[1] and MGE.workSpellings[2] or MGE.workSpellings[1]
     MGE.syncGamerules()
-    local parsed = ModData.parsed
-    local written
-    if MGE.Playable.isOn() then
-        written = writeText(MGE.workPath, MGE.Playable.workingText(parsed)) -- carries the pool, MGE moves it in fights
-    else
-        written = FileHandler.WriteMod(MGE.Playable.withLog(parsed), MGE.modFolder .. MGE.workPath) -- atmo events' log
-        MGE.Playable.loadedKey = "" -- no pools: solid atmo added later reloads with them
-    end
+    local written = writeWorkingCopy()
+    -- no pools: solid atmo added later reloads with them
+    if not MGE.Playable.isOn() then MGE.Playable.loadedKey = "" end
     -- reloading the old working copy would put it in the data: the edit would drop out, still in the history
     if not written then
         MGE.say("couldn't write " .. MGE.workPath .. ": the game shows the last applied state")
@@ -593,7 +611,7 @@ end
 
 -- MGE's overlay fields, topmost first (Esc closes in this order). New overlays only need adding here
 local OVERLAY_KEYS = { "confirmOverlay", "colorOverlay", "saveOverlay", "pickerOverlay", "settingsOverlay", "mapOverlay",
-    "eventsListOverlay", "eventsOverlay" }
+    "eventsListOverlay", "eventsOverlay", "groupsOverlay" }
 
 ---@return string? key its MGE field
 ---@return UIElement? overlay

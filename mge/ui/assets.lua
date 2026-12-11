@@ -436,6 +436,8 @@ function assetsView.openAtmoImport()
                 MGE.say("no objects in " .. path)
                 return
             end
+            -- new objects join no group (an Export keeps its lines)
+            for _, obj in ipairs(atmo.objects) do MGE.Groups.strip(obj) end
             local state = MGE.Atmo.state
             local headerTaken = #atmo.header > 0 and #state.header == 0
             if addAtmo(atmo.objects, false) then

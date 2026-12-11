@@ -42,6 +42,10 @@ The window has four lists, each with its own tabs. Rows are in collapsible group
   to jump to its other side. **Each** (default): every selected object stops by itself; **Group** (Settings >
   Snapping): they keep their layout. Turned objects, spheres and pills stop where their real shapes meet (in a
   dense pile of them, at their bounding boxes). Keep Shift held until you let go.
+- **Groups** (the folder button under the Objects or Atmo list): type a name, **New from selection** makes a group
+  of the selected objects; later a click on its name selects it again (Shift adds it). **Add** / **Remove** put
+  the selected objects in or out, the pencil puts its name in the field to edit (Enter renames), the bin deletes
+  the group (its objects stay). Each list has its own. Copies join no group, but duplicating a whole group makes a new one ("Walls 2").
 - **Joints** (Objects list): click a slot (Shift adds), or a joint's anchor in the world. **Link**: click one of
   its two objects' buttons, then an object in the world or the list; **Create / Update** writes it to every
   selected slot (a new joint goes halfway between the two objects' facing surfaces). With nothing picked in an

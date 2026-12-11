@@ -101,17 +101,23 @@ local function sameLines(a, b)
     return true
 end
 
----Same object line entries: keys in the same order, same raw lines (events lines among them). Shared when unchanged
+---Same object line entries: keys in the same order, same raw lines (events lines among them). Shared when unchanged.
+---Group lines don't count: only MGE reads them, the game needs no reload
 ---@param a table[]?
 ---@param b table[]?
 ---@return boolean
 local function sameEntries(a, b)
     if a == b then return true end
-    if not a or not b or #a ~= #b then return false end
-    for i = 1, #a do
-        if a[i].key ~= b[i].key or a[i].raw ~= b[i].raw then return false end
+    if not a or not b then return false end
+    local isGroup = MGE.Groups.isEntry
+    local i, j = 1, 1
+    while true do
+        while a[i] and isGroup(a[i]) do i = i + 1 end
+        while b[j] and isGroup(b[j]) do j = j + 1 end
+        if not a[i] or not b[j] then return not a[i] and not b[j] end
+        if a[i].key ~= b[j].key or a[i].raw ~= b[j].raw then return false end
+        i, j = i + 1, j + 1
     end
-    return true
 end
 
 ---The atmo's events lines in list order, as one string ("" without any)

@@ -202,17 +202,31 @@ function editor.onSelectionChanged()
     Rows.refreshProperties()
 end
 
+---Copies join no group; a group copied whole gets a new group of the copies (said in chat)
+---@param sources FileParserEnvObj[]
+---@param copies FileParserEnvObj[]
+---@param list FileParserEnvObj[]
+local function groupCopies(sources, copies, list)
+    local Groups = MGE.Groups
+    for _, copy in ipairs(copies) do Groups.strip(copy) end
+    local made = Groups.copyWhole(sources, copies, list)
+    if #made > 0 then MGE.say("the copies are in " .. (#made == 1 and "group " or "groups ") .. table.concat(made, ", ")) end
+end
+
 ---Duplicate on the Atmo list: selected copies with all their lines, new names
 local function duplicateAtmo()
     local selected = ModData.getSelectedAtmo()
     if #selected == 0 then return end
     local atmoObjs = ModData.parsed.atmo
-    for _, obj in ipairs(selected) do
+    local copies = {}
+    for i, obj in ipairs(selected) do
         local copy = { kind = "atmo", props = ModData.copy(obj.props), lines = obj.lines, selected = true }
         obj.selected = nil -- selection moves to the copies
         atmoObjs[#atmoObjs + 1] = copy
         copy.id = #atmoObjs
+        copies[i] = copy
     end
+    groupCopies(selected, copies, atmoObjs)
     History.commit()
     -- a playable mod reloads for new pools (refreshing the window)
     if not MGE.Playable.reloadIfSplitChanged() then MGE.Main.updateWindow() end
@@ -233,7 +247,7 @@ local function duplicate()
     local ids = ModData.allocateIds(plans) -- all or nothing
     if not ids then return end
 
-    local idMap = {} -- original id -> copy id
+    local idMap, copies = {}, {} -- idMap: original id -> copy id
     for i, obj in ipairs(selected) do
         local copy = ModData.copy(obj)
         copy.id = ids[i]
@@ -243,7 +257,9 @@ local function duplicate()
         table.insert(ModData.parsed.env_obj, copy)
         idMap[obj.id] = copy.id
         obj.selected = false -- selection moves to the copies
+        copies[i] = copy
     end
+    groupCopies(selected, copies, ModData.parsed.env_obj)
     Joints.copyLinked(Joints.getLinked(idMap), idMap)
     ModData.sortObjects()
     History.commit()

@@ -23,6 +23,8 @@ env_obj <id>                  fire log (atmo statics with events): hidden, parke
 #@ env_obj 1 ...
 ```
 
+- MGE's groups ride along as `#mge group <name>` lines in mod and atmo objects (`utils/groups.lua`); everything
+  here skips them like other `#` lines.
 - The game skips `#` lines; its atmo parser reads only `shader`, `opt`, `env_obj`. 5k atmo as `#@ ` (1.6 MB,
   65k lines): `/lm` 39 ms, same as the pool alone (6.3 MB: 54 ms).
 - Without Atmo Play: live play falls through; replays play right (game replays the pool) but show no atmo.

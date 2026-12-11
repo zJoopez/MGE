@@ -155,6 +155,8 @@ local function create(view, fullList, mode)
     local barIcons = Main.setListActions({
         { label = "Select / deselect all (Ctrl + A)", icon = MGE.scriptPath .. "textures/selectall.tga", wide = true,
             onClick = function() if atmo then Main.toggleSelectAllAtmo() else Main.toggleSelectAll() end end },
+        { label = "Groups: name the selection to select it again later", icon = "../textures/menu/general/folder.tga",
+            wide = true, onClick = function() MGE.GroupsOverlay.open() end },
         { label = atmo and "New atmo box (Ctrl + N)" or "New (Ctrl + N)", icon = "../textures/menu/general/buttons/addsign.tga",
             wide = true, onClick = function() if atmo then MGE.Assets.newAtmo() else MGE.Assets.newObject() end end },
         { label = "Duplicate (Ctrl + D)", icon = MGE.scriptPath .. "textures/duplicate.tga", wide = true,
