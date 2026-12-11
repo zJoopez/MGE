@@ -220,7 +220,7 @@ end
 local function buildAlign(holder)
     Rows.alignRow(holder, function(where) Joints.alignAnchors(selectedJoints(), where) end,
         "The selected joints' Pos onto the line between\ntheir two objects. Start / End: the first's /\n" ..
-        "second's center. In / Out: their surfaces facing\neach other. Center: between those. One undo step.")
+        "second's center. In / Out: their surfaces facing\neach other. Mid: between those. One undo step.")
 end
 
 ---------------------------------------------------------------------------------------------------- other

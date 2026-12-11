@@ -360,7 +360,7 @@ local function linkRows(holder)
     })
     Rows.alignRow(holder, L.alignSelected,
         "The selected joints onto the line between\ntheir two bodies. Start / End: the first's /\n" ..
-        "second's center. In / Out: their surfaces facing\neach other. Center: between those. Mirror:\n" ..
+        "second's center. In / Out: their surfaces facing\neach other. Mid: between those. Mirror:\n" ..
         "twins too, by their own bodies. One undo step.")
 end
 

@@ -499,6 +499,12 @@ T.test("moving a joint's single end reloads (the game would drag the joint along
         Transforms.moveBy({ a }, { 1, 0, 0 })
         T.eq(applied, 1, "one end: a reload")
         T.eq(joint.props.pos, "1.5 0 0", "the joint stays")
+        a.selected = true
+        local steps = #MGE.History.states
+        Transforms.positionTo({})
+        a.selected = nil
+        T.eq(applied, 1, "Pos with nothing typed: no reload")
+        T.eq(#MGE.History.states, steps, "and no undo step")
         MGE.History.undo()
         T.eq(applied, 2, "undo of the end's move: a reload")
         MGE.History.undo()

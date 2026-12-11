@@ -137,7 +137,8 @@ T.test("events (MGE): test fights run them from frame 1 (editing at frame 0 show
     local logs = {}
     set_obj_pos = function(id, x, y, z)
         local list = id == 48 and logs or calls -- #49: the working copy's fire log (Playable.logId)
-        list[#list + 1] = string.format("pos %d %g %g %g", id, x, y, z)
+        -- %.10g: seeds reach 1048575, %g would write 1e+06 and up with an exponent
+        list[#list + 1] = string.format("pos %d %.10g %.10g %.10g", id, x, y, z)
     end
     get_obj_pos = function() return 4, 6, 0.25 end
     get_obj_flag = function() return 8 end

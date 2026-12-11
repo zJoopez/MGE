@@ -618,7 +618,7 @@ function Rows.alignRow(parent, align, help)
     createChoiceRow("Align", parent, {
         { label = "Start", value = "start" },
         { label = "In", value = "in" },
-        { label = "Center", value = "center" },
+        { label = "Mid", value = "center" },
         { label = "Out", value = "out" },
         { label = "End", value = "end" },
     }, nil, align, help)

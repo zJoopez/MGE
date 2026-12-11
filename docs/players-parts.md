@@ -161,10 +161,10 @@ and gizmo math separate.
 - **Link** (Joints > Place, one joint): click a side, pick a body on map, list or world. Update refused for a pair
   another joint has or an extra left joined to no classic body; cutting a classic body off is allowed (user). A
   classic joint on other bodies gets a connect block before the markers; back on its pair drops it; an untouched re-wired draft shows `Classic`.
-- **Align** (shared with object joints, `Rows.alignRow`): Start / In / Center / Out / End along each joint's link.
+- **Align** (shared with object joints, `Rows.alignRow`): Start / In / Mid / Out / End along each joint's link.
   Start / End: the centers; In / Out: the surfaces facing each other, kept between the centers (one inside the
-  other); Center: halfway between the surfaces, or the shared center. Object joints: In / Out / Center need both
-  objects in the world (surfaces are read from the game); Create uses Center, else halfway between the centers.
+  other); Mid: halfway between the surfaces, or the shared center. Object joints: In / Out / Mid need both
+  objects in the world (surfaces are read from the game); Create uses Mid, else halfway between the centers.
 
 ## Dropped
 

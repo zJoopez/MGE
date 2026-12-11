@@ -45,8 +45,9 @@ The window has four lists, each with its own tabs. Rows are in collapsible group
 - **Joints** (Objects list): click a slot (Shift adds), or a joint's anchor in the world. **Link**: click one of
   its two objects' buttons, then an object in the world or the list; **Create / Update** writes it to every
   selected slot (a new joint goes halfway between the two objects' facing surfaces). With nothing picked in an
-  empty slot, Create adds two joined objects. **Align** puts the anchor on the line between the two objects:
-  **Start** / **End** on their centers, **In** / **Out** on their facing surfaces, **Center** halfway between those.
+  empty slot, Create adds two joined objects. **Duplicate** copies the selected joints into the lowest empty
+  slots. **Align** puts the anchor on the line between the two objects:
+  **Start** / **End** on their centers, **In** / **Out** on their facing surfaces, **Mid** halfway between those.
 - **Align** (Core > Transform): press **Align to object** and click one. MGE's window hides and a top bar previews
   the selection lined up with it (drag turns the camera). Pick X / Y / Z, then a place along it, low to high:
   -Touch (against the reference's low side), Min, Center, Max, Touch (against its high side; Z: on top). The

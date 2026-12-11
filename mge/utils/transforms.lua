@@ -253,6 +253,8 @@ function Transforms.positionTo(typed)
     local pivot = { getSelectionPivot(selectedObjects) }
     local offsets = {}
     for i = 1, 3 do offsets[i] = typed[i] and typed[i] + POS_ORIGIN[i] - pivot[i] or 0 end
+    -- already there: no undo step, no reload (a joint's end would reload)
+    if math.abs(offsets[1]) + math.abs(offsets[2]) + math.abs(offsets[3]) < 1e-9 then return end
     moveBy(selectedObjects, offsets)
 end
 
