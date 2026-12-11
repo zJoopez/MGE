@@ -11,7 +11,7 @@ local function withJoints(parsed, positions, fn)
         History = MGE.History, apply = MGE.apply, Camera = MGE.Camera }
     local commits = { n = 0 }
     MGE.ModData = { parsed = parsed }
-    MGE.Transforms = { positionOf = function(obj) return positions[obj.id] end }
+    MGE.Transforms = { positionOf = function(obj) return positions[obj.id] end, inWorld = function() return true end }
     MGE.History = { commit = function() commits.n = commits.n + 1 end }
     MGE.apply = function() end
     local ok, err = pcall(function()
@@ -94,23 +94,45 @@ T.test("joints: Joints.target leaves locked joints out", function()
     end)
 end)
 
-T.test("joints: Align puts the anchor on the line between its objects, by centers or surfaces", function()
+T.test("joints: Align puts the anchor on the line between its objects: start, in, center, out, end", function()
     local parsed = mod()
     withJoints(parsed, POSITIONS, function(Joints, commits)
         MGE.Transforms.surfaceDistance = function(obj, d) return obj.id == 1 and 1 or 0.5 end
         local j = parsed.env_obj_joint -- joint 1: object 1 at 0 0 0, object 2 at 4 0 0
         T.nearList(Joints.alignPoint(j[1], "start"), { 0, 0, 0 }, 1e-9, "start: the first object's center")
         T.nearList(Joints.alignPoint(j[1], "end"), { 4, 0, 0 }, 1e-9, "end: the second's")
-        T.nearList(Joints.alignPoint(j[1], "start", true), { 1, 0, 0 }, 1e-9, "edge: the first's surface")
-        T.nearList(Joints.alignPoint(j[1], "end", true), { 3.5, 0, 0 }, 1e-9, "edge: the second's")
-        T.nearList(Joints.alignPoint(j[1], "center", true), { 2.25, 0, 0 }, 1e-9, "halfway between the surfaces")
-        Joints.alignEdge = false
-        T.ok(Joints.alignAnchors({ j[3] }, "center"), "a locked joint gets an anchor")
-        T.eq(j[3].props.pos, "0 3 1", "halfway between objects 1 and 3")
+        T.nearList(Joints.alignPoint(j[1], "in"), { 1, 0, 0 }, 1e-9, "in: the first's surface")
+        T.nearList(Joints.alignPoint(j[1], "out"), { 3.5, 0, 0 }, 1e-9, "out: the second's")
+        T.nearList(Joints.alignPoint(j[1], "center"), { 2.25, 0, 0 }, 1e-9, "halfway between the surfaces")
+        T.ok(Joints.alignAnchors({ j[3] }, "end"), "a locked joint gets an anchor")
+        T.eq(j[3].props.pos, "0 6 2", "on object 3's center")
         T.eq(commits.n, 1, "one undo step")
         local _, why = Joints.alignPoint({ id = 4, obj1 = 1, obj2 = 9, props = {} }, "center")
         T.ok(why ~= nil, "a gone object: says why")
+        local objs = parsed.env_obj
+        T.nearList(Joints.newAnchor(objs[1], objs[2]), { 2.25, 0, 0 }, 1e-9, "Create: Align's Center")
+        T.ok(Joints.anyTouching({ [3] = true }), "object 3: an end of joints 2 and 3")
+        T.ok(not Joints.anyTouching({ [9] = true }), "no joint on object 9")
+        -- surfaces are read from the game: an object out of it only has centers
+        MGE.Transforms.inWorld = function(obj) return obj.id ~= 2 end
+        local p, away = Joints.alignPoint(j[1], "in")
+        T.ok(p == nil and away:find("object 2 isn't in the world") ~= nil, "in: refused, says which")
+        T.nearList(Joints.alignPoint(j[1], "end"), { 4, 0, 0 }, 1e-9, "end: still its center")
+        T.nearList(Joints.newAnchor(objs[1], objs[2]), { 2, 0, 0 }, 1e-9, "Create: halfway between the centers")
     end)
+end)
+
+T.test("joints: Align's line points stay between the centers; a shared center is Center's", function()
+    local linePoint = MGE.Contact.linePoint
+    local function radii(ra, rb) return function(i) return i == 1 and ra or rb end end
+    -- a small sphere (r 0.1) 1 inside a big one (r 5): the big one's surface lies past the small one's center
+    local A, B = { 0, 0, 0 }, { 1, 0, 0 }
+    T.nearList(linePoint(A, B, "in", radii(5, 0.1)), { 1, 0, 0 }, 1e-9, "in: at most the other's center")
+    T.nearList(linePoint(A, B, "out", radii(5, 0.1)), { 0.9, 0, 0 }, 1e-9, "out: the small one's surface")
+    T.nearList(linePoint(A, B, "center", radii(5, 0.1)), { 0.95, 0, 0 }, 1e-9, "center: between them")
+    T.nearList(linePoint(A, B, "center", radii(0.3, 0.2)), { 0.55, 0, 0 }, 1e-9, "apart: the gap's middle")
+    T.nearList(linePoint(A, A, "center", radii(1, 1)), { 0, 0, 0 }, 1e-9, "one center: Center is it")
+    T.eq(linePoint(A, A, "in", radii(1, 1)), nil, "one center: no side to face")
 end)
 
 T.test("joints: Link picks go into the picked side, the other side's object trades places", function()

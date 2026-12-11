@@ -358,12 +358,10 @@ local function linkRows(holder)
         actionHelp = restores and "Back to its classic bodies (Mirror: the twin too).\nOne undo step."
             or "Writes the link (Mirror: the twin joint's too,\nwith the twin bodies). One undo step.",
     })
-    Rows.alignRow(holder, L.alignEdge, L.alignSelected, function()
-        L.alignEdge = not L.alignEdge
-        Rows.refreshBlocks({ "partsJoints" })
-    end, "The selected joints onto the line between\ntheir two bodies: the first, the middle, the\n" ..
-        "second. Edge lit: the bodies' surfaces facing\neach other, else their centers. Mirror: twins\n" ..
-        "too, by their own bodies. One undo step.")
+    Rows.alignRow(holder, L.alignSelected,
+        "The selected joints onto the line between\ntheir two bodies. Start / End: the first's /\n" ..
+        "second's center. In / Out: their surfaces facing\neach other. Center: between those. Mirror:\n" ..
+        "twins too, by their own bodies. One undo step.")
 end
 
 ---Pos, Radius, Link, Align

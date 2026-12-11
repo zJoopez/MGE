@@ -242,7 +242,8 @@ end)
 -- transforms.lua is loaded here with the world stubbed: one object in the world (its id 1), everything
 -- else isn't. A drag's preview is AtmoLayer.liveGhost, checked against these commits below
 if not MGE.Transforms then
-    MGE.Joints = MGE.Joints or { idSet = function() return {} end, getLinked = function() return {} end }
+    MGE.Joints = MGE.Joints or { idSet = function() return {} end, getLinked = function() return {} end,
+        anyTouching = function() return false end }
     MGE.Camera = MGE.Camera or { followMoves = false }
     MGE.POS_ORIGIN = MGE.POS_ORIGIN or { 0, 0, 0 }
     dofile(MGE.scriptPath .. "utils/transforms.lua")
@@ -474,6 +475,37 @@ T.test("undo / redo of atmo changes: restored without a reload", function()
     MGE.History.undo()
     T.eq(#ModData.parsed.env_obj, 1, "undo: the object is back")
     T.eq(applied, 1, "an object list change reloads")
+end)
+
+T.test("moving a joint's single end reloads (the game would drag the joint along live), undo too", function()
+    local a, b, c = object(1), object(2), object(3)
+    local joint = { kind = "env_obj_joint", id = 1, obj1 = 1, obj2 = 2, lines = {}, props = { pos = "1.5 0 0" } }
+    ModData.parsed = { env_obj = { a, b, c }, env_obj_joint = { joint }, atmo = {}, ignores = {}, trailer = {} }
+    MGE.History.reset()
+    world(1, { 1, 1, 1 })
+    -- the Joints transforms.lua took (a stand-in here): the real pair test (utils/joints.lua's anyTouching)
+    local J = MGE.Joints
+    local saved = { idSet = J.idSet, anyTouching = J.anyTouching }
+    J.idSet = function(objects)
+        local set = {}
+        for _, obj in ipairs(objects) do set[obj.id] = true end
+        return set
+    end
+    J.anyTouching = function(ids) return ids[joint.obj1] or ids[joint.obj2] or false end
+    local ok, err = pcall(function()
+        applied = 0
+        Transforms.moveBy({ c }, { 1, 0, 0 })
+        T.eq(applied, 0, "no joint: live only")
+        Transforms.moveBy({ a }, { 1, 0, 0 })
+        T.eq(applied, 1, "one end: a reload")
+        T.eq(joint.props.pos, "1.5 0 0", "the joint stays")
+        MGE.History.undo()
+        T.eq(applied, 2, "undo of the end's move: a reload")
+        MGE.History.undo()
+        T.eq(applied, 2, "undo of the other's move: live")
+    end)
+    J.idSet, J.anyTouching = saved.idSet, saved.anyTouching
+    if not ok then error(err, 0) end
 end)
 
 T.test("merged history steps: a wheel scroll is one undo step", function()

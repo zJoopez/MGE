@@ -828,8 +828,8 @@ end
 
 local HOVER_COLOR = { 1.0, 1.0, 1.0 } -- what a click would pick (or take out)
 
----The Link row's draft: picked objects highlighted, the hovered one white, the anchor (a new joint's halfway
----between the two). Other selected joints' anchors bright, unselected faint
+---The Link row's draft: picked objects highlighted, the hovered one white, the anchor (where Create puts a new
+---joint). Other selected joints' anchors bright, unselected faint
 ---@param slot integer
 local function drawLinkHighlights(slot)
     local Joints = MGE.Joints
@@ -846,9 +846,12 @@ local function drawLinkHighlights(slot)
     if joint then
         drawJointAnchor(joint)
     elseif draft.obj1 and draft.obj2 then
-        local ax, ay, az = get_obj_pos(draft.obj1 - 1)
-        local bx, by, bz = get_obj_pos(draft.obj2 - 1)
-        if ax and bx then drawAnchor((ax + bx) / 2, (ay + by) / 2, (az + bz) / 2) end
+        local a, b = Joints.objectById(draft.obj1), Joints.objectById(draft.obj2)
+        local T = MGE.Transforms
+        if a and b and T.inWorld(a) and T.inWorld(b) then -- else not drawn: nothing to show it on
+            local p = Joints.newAnchor(a, b)
+            drawAnchor(p[1], p[2], p[3])
+        end
     end
 end
 

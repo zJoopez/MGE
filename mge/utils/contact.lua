@@ -183,26 +183,27 @@ function Contact.exitDistance(shape, s, l)
     return t < huge and t or 0
 end
 
----A joint's Align point on the line between its two ends' centers: start / end on them, center halfway. With
----surface, on their surfaces facing each other instead
+---A joint's Align point on the line between its two ends, in order: start (A's center), in (A's surface facing
+---B), center (halfway between the surfaces), out (B's surface facing A), end (B's center). In / out stay between
+---the centers (one end inside the other would put them past it)
 ---@param A number[]
 ---@param B number[]
----@param where "start"|"center"|"end"
----@param surface (fun(i: integer, d: number[]): number)? end i's (1: A, 2: B) surface distance along unit d
----@return number[]? point nil: surfaces wanted and the centers coincide
+---@param where "start"|"in"|"center"|"out"|"end"
+---@param surface fun(i: integer, d: number[]): number end i's (1: A, 2: B) surface distance along unit d
+---@return number[]? point nil: in / out wanted and the centers coincide
 function Contact.linePoint(A, B, where, surface)
-    local S, E = A, B
-    if surface then
-        local d = { B[1] - A[1], B[2] - A[2], B[3] - A[3] }
-        local len = sqrt(d[1] * d[1] + d[2] * d[2] + d[3] * d[3])
-        if len < 1e-9 then return nil end
-        for k = 1, 3 do d[k] = d[k] / len end
-        local ta, tb = surface(1, d), surface(2, { -d[1], -d[2], -d[3] })
-        S = { A[1] + d[1] * ta, A[2] + d[2] * ta, A[3] + d[3] * ta }
-        E = { B[1] - d[1] * tb, B[2] - d[2] * tb, B[3] - d[3] * tb }
-    end
-    if where == "start" then return S end
-    if where == "end" then return E end
+    if where == "start" then return A end
+    if where == "end" then return B end
+    local d = { B[1] - A[1], B[2] - A[2], B[3] - A[3] }
+    local len = sqrt(d[1] * d[1] + d[2] * d[2] + d[3] * d[3])
+    if len < 1e-9 then return where == "center" and A or nil end
+    for k = 1, 3 do d[k] = d[k] / len end
+    local ta = math.min(surface(1, d), len)
+    local tb = math.min(surface(2, { -d[1], -d[2], -d[3] }), len)
+    local S = { A[1] + d[1] * ta, A[2] + d[2] * ta, A[3] + d[3] * ta }
+    local E = { B[1] - d[1] * tb, B[2] - d[2] * tb, B[3] - d[3] * tb }
+    if where == "in" then return S end
+    if where == "out" then return E end
     return { (S[1] + E[1]) / 2, (S[2] + E[2]) / 2, (S[3] + E[3]) / 2 }
 end
 

@@ -464,8 +464,6 @@ end
 PartList.linkDraft = nil ---@type LinkDraft?
 -- "a" / "b": the next map, extras list or world click on a body picks it into the draft
 PartList.linkPick = nil ---@type "a"|"b"|nil
--- Align: true puts joints on the bodies' surfaces, false on their centers
-PartList.alignEdge = true
 
 ---@param a string[]?
 ---@param b string[]?
@@ -622,15 +620,15 @@ function PartList.updateLink()
     Main.updateWindow()
 end
 
----Align (Joints page): the selected joints' pos on the line between their two bodies, at its start, center or
----end (PartList.alignEdge: the bodies' surfaces, else their centers). Mirror: twins by their own bodies
----@param where "start"|"center"|"end"
+---Align (Joints page): the selected joints' pos on the line between their two bodies (Contact.linePoint).
+---Mirror: twins by their own bodies
+---@param where "start"|"in"|"center"|"out"|"end"
 function PartList.alignSelected(where)
     if not next(PartList.byPlayer("joint")) then return MGE.say("select the joints to align") end
     local problems = {}
     PartList.edit(function(section, _, _, mirrorX, joints)
         if #joints == 0 then return end
-        for _, p in ipairs(BodyParts.alignJoints(section, joints, where, PartList.alignEdge, mirrorX ~= nil)) do
+        for _, p in ipairs(BodyParts.alignJoints(section, joints, where, mirrorX ~= nil)) do
             problems[#problems + 1] = p
         end
     end)

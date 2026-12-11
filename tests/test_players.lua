@@ -10,7 +10,8 @@
 local T = ...
 local Mat3, FileHandler = MGE.Mat3, MGE.FileHandler
 if not MGE.Transforms then -- scaling and bounds use it, loaded with the world stubbed as in test_align
-    MGE.Joints = MGE.Joints or { idSet = function() return {} end, getLinked = function() return {} end }
+    MGE.Joints = MGE.Joints or { idSet = function() return {} end, getLinked = function() return {} end,
+        anyTouching = function() return false end }
     MGE.Camera = MGE.Camera or { followMoves = false }
     dofile(MGE.scriptPath .. "utils/transforms.lua")
 end

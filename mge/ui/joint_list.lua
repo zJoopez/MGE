@@ -53,7 +53,9 @@ end
 ---Duplicate: copies in the lowest empty slots, selected
 function joint_list.duplicate()
     local ids = Joints.duplicate(Main.selectedJoints)
-    if ids then Main.selectJointsOnly(ids) end
+    if not ids then return end
+    Main.selectJointsOnly(ids)
+    Main.updateWindow() -- the reload refreshed it with the old selection
 end
 
 ---Delete: asks first; the emptied slots stay selected
@@ -98,10 +100,12 @@ end
 
 ---@param view UIElement list area, emptied by the caller
 function joint_list.create(view)
-    -- Select all and Delete only: new joints are empty slots, joints export with their objects
+    -- no New (new joints are empty slots) or Import / Export (joints export with their objects)
     local barIcons = Main.setListActions({
         { label = "Select all joints, or only the current slot (Ctrl + A)", icon = MGE.scriptPath .. "textures/selectall.tga", wide = true,
             onClick = function() Main.toggleSelectAllJoints() end },
+        { label = "Duplicate selected joints (Ctrl + D)", icon = MGE.scriptPath .. "textures/duplicate.tga", wide = true,
+            onClick = joint_list.duplicate },
         { label = "Delete selected joints (Del)", icon = "../textures/menu/general/buttons/trash.tga", wide = true,
             onClick = joint_list.deleteSelected },
     })

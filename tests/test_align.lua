@@ -1,7 +1,8 @@
 -- utils/transforms.lua: Align (Core tab): the move that lines a group up with another object by world boxes
 local T = ...
 if not MGE.Transforms then -- loaded with the world stubbed, as test_atmo_layer does
-    MGE.Joints = MGE.Joints or { idSet = function() return {} end, getLinked = function() return {} end }
+    MGE.Joints = MGE.Joints or { idSet = function() return {} end, getLinked = function() return {} end,
+        anyTouching = function() return false end }
     MGE.Camera = MGE.Camera or { followMoves = false }
     dofile(MGE.scriptPath .. "utils/transforms.lua")
 end

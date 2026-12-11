@@ -133,9 +133,17 @@ local function sameObjects(a, b)
     if #a.env_obj ~= #b.env_obj or #a.env_obj_joint ~= #b.env_obj_joint then return false end
     -- player model replaced (setPlayerLines swaps these tables)
     if not sameLines(a.ignores, b.ignores) or not sameLines(a.trailer, b.trailer) then return false end
+    -- a joint's end moved or turned: the game would drag the joint along live, a reload keeps it on its pos line
+    local jointEnds = {}
+    for _, joint in ipairs(a.env_obj_joint) do
+        jointEnds[joint.obj1], jointEnds[joint.obj2] = true, true
+    end
     for i, obj in ipairs(a.env_obj) do
         local other = b.env_obj[i]
         if obj.id ~= other.id or not sameProps(obj.props, other.props, LIVE_KEYS) then return false end
+        if jointEnds[obj.id] and (obj.props.pos ~= other.props.pos or obj.props.rot ~= other.props.rot) then
+            return false
+        end
         -- set_obj_flag can't switch static/dynamic, only a reload does
         if isStaticFlag(obj.props) ~= isStaticFlag(other.props) then return false end
         -- events lines: test fights and the working copy (pool) take them at a reload

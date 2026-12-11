@@ -1507,17 +1507,15 @@ end
 ---Where Align puts a joint (player frame), on the line between its two bodies (Contact.linePoint)
 ---@param section BodySection
 ---@param joint string
----@param where "start"|"center"|"end"
----@param edge boolean?
+---@param where "start"|"in"|"center"|"out"|"end"
 ---@return number[]? point
 ---@return string? why not
-function BodyParts.alignPoint(section, joint, where, edge)
+function BodyParts.alignPoint(section, joint, where)
     local link = BodyParts.linkOf(nil, joint, section)
     if not link then return nil, joint .. " links no bodies" end
     local A, B = BodyParts.placed(section, link[1]), BodyParts.placed(section, link[2])
     if not A or not B then return nil, joint .. ": no body " .. (A and link[2] or link[1]) end
-    local point = MGE.Contact.linePoint(A, B, where,
-        edge and function(i, d) return surfaceDistance(section, link[i], d) end or nil)
+    local point = MGE.Contact.linePoint(A, B, where, function(i, d) return surfaceDistance(section, link[i], d) end)
     if not point then return nil, joint .. ": its bodies share a center" end
     return point, nil
 end
@@ -1526,14 +1524,13 @@ end
 ---turning about a moved joint keep their place
 ---@param section BodySection
 ---@param joints string[]
----@param where "start"|"center"|"end"
----@param edge boolean?
+---@param where "start"|"in"|"center"|"out"|"end"
 ---@param mirror boolean?
 ---@return string[] problems
-function BodyParts.alignJoints(section, joints, where, edge, mirror)
+function BodyParts.alignJoints(section, joints, where, mirror)
     local targets, names, problems = {}, {}, {}
     for _, n in ipairs(BodyParts.withTwins(joints, mirror, section, "joint")) do
-        local K, why = BodyParts.alignPoint(section, n, where, edge)
+        local K, why = BodyParts.alignPoint(section, n, where)
         if K then
             targets[n], names[#names + 1] = K, n
         else

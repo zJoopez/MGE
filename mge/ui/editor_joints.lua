@@ -218,12 +218,9 @@ end
 
 ---@param holder UIElement
 local function buildAlign(holder)
-    Rows.alignRow(holder, Joints.alignEdge, function(where) Joints.alignAnchors(selectedJoints(), where) end,
-        function()
-            Joints.alignEdge = not Joints.alignEdge
-            Rows.refreshBlocks({ "objJoints" })
-        end, "The selected joints' Pos onto the line between\ntheir two objects: the first, the middle, the\n" ..
-            "second. Edge lit: the objects' surfaces facing\neach other, else their centers. One undo step.")
+    Rows.alignRow(holder, function(where) Joints.alignAnchors(selectedJoints(), where) end,
+        "The selected joints' Pos onto the line between\ntheir two objects. Start / End: the first's /\n" ..
+        "second's center. In / Out: their surfaces facing\neach other. Center: between those. One undo step.")
 end
 
 ---------------------------------------------------------------------------------------------------- other

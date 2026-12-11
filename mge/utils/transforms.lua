@@ -147,18 +147,19 @@ local function writeVectorProperty(obj, key, values)
 end
 
 ---Applies the functions to linked joints' anchors / axes, then commits. Joints can't move live, so
----a change with linked joints reloads
+---a change with linked joints reloads; so does one with a joint's single end (the game drags the joint along
+---with a live-moved object, the reload puts it back on its pos line)
 ---@param selected FileParserEnvObj[]
 ---@param posFn (fun(x: number, y: number, z: number): number, number, number)?
 ---@param axisFn (fun(x: number, y: number, z: number): number, number, number)?
 local function finishTransform(selected, posFn, axisFn)
-    local linked = Joints.getLinked(Joints.idSet(worldOnly(selected)))
-    for _, joint in ipairs(linked) do
+    local ids = Joints.idSet(worldOnly(selected))
+    for _, joint in ipairs(Joints.getLinked(ids)) do
         if posFn then Joints.transformPos(joint, posFn) end
         if axisFn then Joints.transformAxis(joint, axisFn) end
     end
     History.commit()
-    if #linked > 0 then MGE.apply() end
+    if Joints.anyTouching(ids) then MGE.apply() end
 end
 
 ---@param selectedObjects FileParserEnvObj[]
@@ -684,6 +685,7 @@ end
 Transforms.writeVector = writeVectorProperty
 Transforms.getSelectionPivot = getSelectionPivot
 Transforms.positionOf = positionOf
+Transforms.inWorld = inWorld
 Transforms.moveBy = moveBy -- gizmo drag commit
 Transforms.groupFrame = function(selectedObjects) return pickGroupFrame(selectedObjects) end
 
@@ -932,15 +934,15 @@ function Transforms.moveEach(objects, offsets)
     end
     if not moved then return end
     if MGE.Camera.followMoves then MGE.Camera.focus(objects) end
-    local linked = Joints.getLinked(Joints.idSet(worldOnly(objects)))
-    for _, joint in ipairs(linked) do
+    local ids = Joints.idSet(worldOnly(objects))
+    for _, joint in ipairs(Joints.getLinked(ids)) do
         local a, b = byId[joint.obj1], byId[joint.obj2]
         Joints.transformPos(joint, function(x, y, z)
             return x + (a[1] + b[1]) / 2, y + (a[2] + b[2]) / 2, z + (a[3] + b[3]) / 2
         end)
     end
     History.commit()
-    if #linked > 0 then MGE.apply() end
+    if Joints.anyTouching(ids) then MGE.apply() end -- see finishTransform
     Transforms.onChanged()
 end
 

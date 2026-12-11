@@ -39,6 +39,16 @@ function Joints.getLinked(ids, joints)
     return linked
 end
 
+---Whether any joint has one of the objects at either end
+---@param ids table<integer, boolean>
+---@return boolean
+function Joints.anyTouching(ids)
+    for _, joint in ipairs(ModData.parsed.env_obj_joint) do
+        if ids[joint.obj1] or ids[joint.obj2] then return true end
+    end
+    return false
+end
+
 ---Object ids that are linked to any joint in the list
 ---@param joints FileParserEnvObjJoint[]
 ---@return table<integer, boolean>
@@ -394,32 +404,52 @@ function Joints.setPosAxis(joints, index, value)
     end)
 end
 
--- Align: true puts anchors on the objects' surfaces, false on their centers
-Joints.alignEdge = true
+---@param a FileParserEnvObj
+---@param b FileParserEnvObj
+---@param where "start"|"in"|"center"|"out"|"end"
+---@return number[]? point nil: in / out of one shared center, or a surface out of reach
+---@return FileParserEnvObj? away the object not in the world (surfaces are read from the game)
+local function linePoint(a, b, where)
+    local T = MGE.Transforms
+    if where ~= "start" and where ~= "end" then
+        if not T.inWorld(a) then return nil, a end
+        if not T.inWorld(b) then return nil, b end
+    end
+    local ends = { a, b }
+    return MGE.Contact.linePoint(T.positionOf(a), T.positionOf(b), where,
+        function(i, d) return T.surfaceDistance(ends[i], d) end), nil
+end
 
 ---Where Align puts a joint, on the line between its two objects (Contact.linePoint)
 ---@param joint FileParserEnvObjJoint
----@param where "start"|"center"|"end" start: its first object
----@param edge boolean?
+---@param where "start"|"in"|"center"|"out"|"end" start: its first object
 ---@return number[]? point
 ---@return string? why not
-function Joints.alignPoint(joint, where, edge)
+function Joints.alignPoint(joint, where)
     local a, b = Joints.objectById(joint.obj1), Joints.objectById(joint.obj2)
     if not a or not b then return nil, "joint " .. tostring(joint.id) .. ": its objects are gone" end
-    local ends, positionOf = { a, b }, MGE.Transforms.positionOf
-    local point = MGE.Contact.linePoint(positionOf(a), positionOf(b), where,
-        edge and function(i, d) return MGE.Transforms.surfaceDistance(ends[i], d) end or nil)
+    local point, away = linePoint(a, b, where)
+    if away then return nil, "joint " .. tostring(joint.id) .. ": object " .. away.id .. " isn't in the world" end
     if not point then return nil, "joint " .. tostring(joint.id) .. ": its objects share a center" end
     return point, nil
 end
 
+---Where Create puts a new joint: Align's Center (halfway between the facing surfaces); halfway between the
+---centers when an object isn't in the world
+---@param a FileParserEnvObj
+---@param b FileParserEnvObj
+---@return number[]
+function Joints.newAnchor(a, b)
+    return linePoint(a, b, "center") or midpointOf(a, b)
+end
+
 ---Align: moves joints' anchors to Joints.alignPoint (a locked one becomes a hinge there), one undo step
 ---@param joints FileParserEnvObjJoint[]
----@param where "start"|"center"|"end"
+---@param where "start"|"in"|"center"|"out"|"end"
 ---@return boolean changed
 function Joints.alignAnchors(joints, where)
     return Joints.moveAnchors(joints, function(joint)
-        local p, why = Joints.alignPoint(joint, where, Joints.alignEdge)
+        local p, why = Joints.alignPoint(joint, where)
         if not p then
             MGE.say(why)
             return nil
@@ -511,8 +541,8 @@ local function linksPair(joint, obj1, obj2)
     return (joint.obj1 == obj1 and joint.obj2 == obj2) or (joint.obj1 == obj2 and joint.obj2 == obj1)
 end
 
----Links every listed slot to the two objects (joints keep their anchor, empty slots get new joints
----anchored halfway). One undo step
+---Links every listed slot to the two objects (joints keep their anchor, empty slots get new joints at
+---Joints.newAnchor). One undo step
 ---@param slotIds integer[]
 ---@param obj1 integer object id
 ---@param obj2 integer object id
@@ -536,7 +566,10 @@ function Joints.linkSlots(slotIds, obj1, obj2)
                 changed = changed + 1
             end
         elseif id >= 1 and id <= MGE.MAX_ENV_JOINTS then
-            anchor = anchor or Joints.midpoint(a, b)
+            if not anchor then
+                local p = Joints.newAnchor(a, b)
+                anchor = formatVector(p[1], p[2], p[3])
+            end
             table.insert(ModData.parsed.env_obj_joint, { kind = "env_obj_joint", id = id, obj1 = obj1, obj2 = obj2,
                 lines = {}, props = { pos = anchor, visible = Joints.NEW_VISIBLE } })
             changed = changed + 1

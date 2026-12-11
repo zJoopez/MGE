@@ -610,22 +610,18 @@ function Rows.linkRow(parent, link)
     Widgets.popupBelow(buttons[3], link.actionHelp)
 end
 
----Align row: a joint onto the line between its two ends. Edge (lit: on) puts it on their surfaces
+---Align row: a joint onto the line between its two ends (Contact.linePoint), in order along it
 ---@param parent UIElement
----@param edge boolean
----@param align fun(where: "start"|"center"|"end")
----@param toggleEdge fun()
+---@param align fun(where: "start"|"in"|"center"|"out"|"end")
 ---@param help string
-function Rows.alignRow(parent, edge, align, toggleEdge, help)
-    local buttons = createChoiceRow("Align", parent, {
+function Rows.alignRow(parent, align, help)
+    createChoiceRow("Align", parent, {
         { label = "Start", value = "start" },
+        { label = "In", value = "in" },
         { label = "Center", value = "center" },
+        { label = "Out", value = "out" },
         { label = "End", value = "end" },
-        { label = "Edge", value = "edge" },
-    }, edge and "edge" or nil, function(v)
-        if v == "edge" then toggleEdge() else align(v) end
-    end, help)
-    Widgets.popupBelow(buttons[4], "Lit: on the surfaces. Off: the centers.")
+    }, nil, align, help)
 end
 
 -- Single value properties. Without a live setter (friction, hardness) they apply by reloading.

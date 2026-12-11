@@ -3,7 +3,8 @@
 local T = ...
 local BodyParts, Mat3, FileHandler = MGE.BodyParts, MGE.Mat3, MGE.FileHandler
 if not MGE.Transforms then -- PartTarget scales with it, loaded with the world stubbed as in test_align
-    MGE.Joints = MGE.Joints or { idSet = function() return {} end, getLinked = function() return {} end }
+    MGE.Joints = MGE.Joints or { idSet = function() return {} end, getLinked = function() return {} end,
+        anyTouching = function() return false end }
     MGE.Camera = MGE.Camera or { followMoves = false }
     dofile(MGE.scriptPath .. "utils/transforms.lua")
 end

@@ -184,7 +184,7 @@ T.test("limbs: Link re-wires a classic joint with a block before the markers; it
         "isHomeLink")
 end)
 
-T.test("limbs: Align puts a joint at its bodies' centers or surfaces: start, center, end", function()
+T.test("limbs: Align puts a joint at its bodies' centers or surfaces: start, in, center, out, end", function()
     local section = BodyParts.parseSection({ "   env_obj 0",
         "   body ba", "      shape box", "      sides 0.2 0.2 0.2", "      pos 0 0 1",
         "   body bb", "      shape sphere", "      sides 0.1 0 0", "      pos 1 0 1",
@@ -192,16 +192,16 @@ T.test("limbs: Align puts a joint at its bodies' centers or surfaces: start, cen
         "   body bc", "      shape cylinder", "      sides 0.1 0.4 0", "      pos 0 0 3",
         "   body bd", "      shape box", "      sides 0.2 0.2 0.2", "      pos 0 0 4", "      rot 0 0 45",
         "   joint jcd", "      connect bc bd", "      pos 0 0 3.5", "   env_obj 0" })
-    local function at(joint, where, edge) return BodyParts.alignPoint(section, joint, where, edge) end
+    local function at(joint, where) return BodyParts.alignPoint(section, joint, where) end
     T.nearList(at("jab", "start"), { 0, 0, 1 }, 1e-9, "start: the first body's center")
     T.nearList(at("jab", "end"), { 1, 0, 1 }, 1e-9, "end: the second's")
-    T.nearList(at("jab", "center"), { 0.5, 0, 1 }, 1e-9, "center: halfway")
-    T.nearList(at("jab", "start", true), { 0.1, 0, 1 }, 1e-9, "edge start: the box's face")
-    T.nearList(at("jab", "end", true), { 0.9, 0, 1 }, 1e-9, "edge end: the sphere's surface")
-    T.nearList(at("jab", "center", true), { 0.5, 0, 1 }, 1e-9, "edge center: between the surfaces")
-    T.nearList(at("jcd", "start", true), { 0, 0, 3.3 }, 1e-9, "a pill along its axis: the cap's tip")
-    T.nearList(at("jcd", "end", true), { 0, 0, 3.9 }, 1e-9, "a box turned about z: same face along z")
-    local problems = BodyParts.alignJoints(section, { "jab" }, "end", true)
+    T.nearList(at("jab", "in"), { 0.1, 0, 1 }, 1e-9, "in: the box's face")
+    T.nearList(at("jab", "out"), { 0.9, 0, 1 }, 1e-9, "out: the sphere's surface")
+    T.nearList(at("jab", "center"), { 0.5, 0, 1 }, 1e-9, "center: between the surfaces")
+    T.nearList(at("jcd", "in"), { 0, 0, 3.3 }, 1e-9, "a pill along its axis: the cap's tip")
+    T.nearList(at("jcd", "out"), { 0, 0, 3.9 }, 1e-9, "a box turned about z: same face along z")
+    T.nearList(at("jcd", "center"), { 0, 0, 3.6 }, 1e-9, "center: off the centers' midpoint when sizes differ")
+    local problems = BodyParts.alignJoints(section, { "jab" }, "out")
     T.eq(#problems, 0, "aligned")
     T.nearList(BodyParts.vector(section, "joint", "jab", "pos"), { 0.9, 0, 1 }, 1e-6, "its pos line")
     local _, none = BodyParts.alignPoint(BodyParts.parseSection({ "   joint jx", "      pos 0 0 0" }), "jx", "start")
@@ -214,7 +214,7 @@ T.test("limbs: Align on a turned box: the face along the diagonal", function()
         "   body bb", "      shape sphere", "      sides 0.1 0 0", "      pos 1 0 1",
         "   joint jab", "      connect ba bb", "      pos 0.5 0 1", "   env_obj 0" })
     local A = BodyParts.placed(section, "ba") --[[@as number[] ]]
-    local S = BodyParts.alignPoint(section, "jab", "start", true) --[[@as number[] ]]
+    local S = BodyParts.alignPoint(section, "jab", "in") --[[@as number[] ]]
     local d = math.sqrt((S[1] - A[1]) ^ 2 + (S[2] - A[2]) ^ 2 + (S[3] - A[3]) ^ 2)
     T.near(d, 0.1 * math.sqrt(2), 1e-6, "the half side over cos 45")
 end)
