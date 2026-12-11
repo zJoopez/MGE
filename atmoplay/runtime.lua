@@ -267,7 +267,7 @@ local function drawModAtmo(atmo, dynamics, own, statics)
     local drawn = loadAtmo(Runtime.CACHE_ATMO)
     state.drawnByUs = drawn
     if not drawn then return false end -- the plain shapes alone would mix with the player's atmo
-    state.drawer = Drawer.new(split, movers)
+    state.drawer = Drawer.new(split, movers, dynamics and dynamics.shots)
     state.drawer.left = split.game
     state.drawer.gameObjects = Drawer.gameObjects(own)
     if split.screens[1] then state.occluders = Video.occludersOf(split.items, dynamics and dynamics.byIndex) end

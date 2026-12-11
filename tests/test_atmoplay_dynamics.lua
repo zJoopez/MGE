@@ -1098,43 +1098,147 @@ local function swapFight()
     return s, rec, parked, f
 end
 
-T.test("shoot: its kind's free prop nearest the gun flies out, real for one step; a replay sees the same", function()
-    local dt, tb = ATMOPLAY.Flight.DT, ATMOPLAY.Flight.IDENTITY
-    local function run(replay, rec)
+---The live shots' names and indices past SHOT_INDEX ("crateA#1 far#2")
+local function shotList(s)
+    local out = {}
+    for _, shot in ipairs(s.shots) do out[#out + 1] = shot.name .. "#" .. (shot.index - Dynamics.SHOT_INDEX) end
+    return table.concat(out, " ")
+end
+
+---A fight (or its replay: the pool object as recorded) with nothing near the players; `fires[f]` lists shots fired
+---at frame f before that frame's draw: { ammo index, pos, vel, id, key }
+local function shotRun(replay, rec, fires, last)
+    local dt = ATMOPLAY.Flight.DT
+    local s = setup(1)
+    world.players[1] = { 100, 100, 1 }
+    Dynamics.matchBegin(s, { replay_mode = replay and 1 or 0, match_frame = 0 })
+    for f = 1, last do
+        local o = world.objects[0]
+        if replay then
+            o.pos, o.lin = rec[f].pos, rec[f].lin
+        else
+            o.pos = { o.pos[1] + o.lin[1] * dt, o.pos[2] + o.lin[2] * dt, o.pos[3] + o.lin[3] * dt }
+            rec[f] = { pos = { o.pos[1], o.pos[2], o.pos[3] }, lin = { o.lin[1], o.lin[2], o.lin[3] } }
+        end
+        for _, shot in ipairs(fires[f] or {}) do
+            Dynamics.shoot(s, s.props[shot[1]], shot[2], ATMOPLAY.Flight.IDENTITY, shot[3], f, shot[4], shot[5])
+        end
+        Dynamics.draw(s, { replay_mode = replay and 1 or 0, match_frame = f })
+    end
+    return s
+end
+
+T.test("shoot: a new copy of its ammo flies from the gun (its look, its atmo size); the replay makes the same", function()
+    local dt = ATMOPLAY.Flight.DT
+    local fires = { [5] = { { 1, { 30, 31, 1 }, { 0, 10, 0 }, "1:1", 1 } } }
+    local rec = {}
+    local fight = shotRun(false, rec, fires, 5)
+    T.eq(shotList(fight), "crateA#1", "a copy of crateA, numbered past the atmo")
+    local shot = fight.shots[1]
+    T.ok(fight.props[#fight.props] == shot and fight.byIndex[shot.index] == shot, "one of the props")
+    T.ok(shot.ammo == fight.props[1] and shot.color == fight.props[1].color, "crateA's look")
+    T.nearList(fight.props[1].pos, { 1, 0, 1 }, 1e-9, "crateA itself stays")
+    T.nearList(shot.pos, { 30, 31, 1 }, 1e-9, "at the gun at its frame")
+    T.ok(shot.flight ~= nil and not shot.entry, "flying drawn")
+    for f = 6, 8 do Dynamics.draw(fight, { replay_mode = 0, match_frame = f }) end
+    T.near(shot.pos[2], 31 + 3 * 10 * dt, 1e-9, "three frames on at its speed")
+    T.ok(Dynamics.shoot(fight, fight.props[1], { 0, 0, 9 }, ATMOPLAY.Flight.IDENTITY, { 0, 0, 0 }, 5, "1:1", 1) == shot
+        and #fight.shots == 1, "the same fire again (a rewind): nothing new")
+    local replay = shotRun(true, rec, fires, 5)
+    for f = 6, 8 do Dynamics.draw(replay, { replay_mode = 1, match_frame = f }) end
+    T.eq(shotList(replay), "crateA#1", "the replay makes it too")
+    T.nearList(replay.shots[1].pos, shot.pos, 1e-9, "where the fight has it")
+    T.eq(carried(replay), "-", "no pool object")
+end)
+
+T.test("shoot: rewinds keep the shots made by then; past MAX_SHOTS an event's oldest goes; others keep theirs", function()
+    local max = Dynamics.MAX_SHOTS
+    Dynamics.MAX_SHOTS = 2
+    local ok, err = pcall(function()
+        local fires = {}
+        for k = 1, 3 do fires[k * 3] = { { 1, { 30, 30 + k, 1 }, { 0, 10, 0 }, "1:" .. k, 1 } } end
+        fires[4] = { { 2, { 40, 30, 1 }, { 0, 10, 0 }, "2:1", 2 } }
+        local fight = shotRun(false, {}, fires, 12)
+        T.eq(shotList(fight), "crateB#2 crateA#3 crateA#4", "the first crateA copy went for the third")
+        local at = {}
+        for _, shot in ipairs(fight.shots) do at[shot.index] = { shot.pos[1], shot.pos[2], shot.pos[3] } end
+        Dynamics.rebuild(fight, 7)
+        T.eq(shotList(fight), "crateA#1 crateB#2 crateA#3", "at 7: the first back, the third not made yet")
+        for f = 7, 12 do
+            for _, shot in ipairs(fires[f] or {}) do
+                Dynamics.shoot(fight, fight.props[shot[1]], shot[2], ATMOPLAY.Flight.IDENTITY, shot[3], f, shot[4], shot[5])
+            end
+            Dynamics.draw(fight, { replay_mode = 0, match_frame = f })
+        end
+        T.eq(shotList(fight), "crateB#2 crateA#3 crateA#4", "on again: the same")
+        for _, shot in ipairs(fight.shots) do T.nearList(shot.pos, at[shot.index], 1e-9, "flown as before") end
+        Dynamics.rebuild(fight, 2)
+        T.eq(shotList(fight), "", "before the first: none")
+        T.eq(#fight.props, 3, "the atmo's props only")
+    end)
+    Dynamics.MAX_SHOTS = max
+    assert(ok, err)
+end)
+
+T.test("shoot: a shot due later joins at its frame; one fired late steps alone to the props' frame", function()
+    local dt = ATMOPLAY.Flight.DT
+    local s = setup(1)
+    world.players[1] = { 100, 100, 1 }
+    Dynamics.matchBegin(s, { replay_mode = 0, match_frame = 0 })
+    Dynamics.draw(s, { replay_mode = 0, match_frame = 2 })
+    local due = Dynamics.shoot(s, s.props[1], { 30, 30, 1 }, ATMOPLAY.Flight.IDENTITY, { 0, 10, 0 }, 5, "1:1", 1)
+    T.eq(#s.shots, 0, "not made before its frame")
+    Dynamics.draw(s, { replay_mode = 0, match_frame = 8 })
+    T.near(due.pos[2], 30 + 3 * 10 * dt, 1e-9, "made at 5, flown from there")
+    local late = Dynamics.shoot(s, s.props[1], { 40, 30, 1 }, ATMOPLAY.Flight.IDENTITY, { 0, 10, 0 }, 5, "1:2", 1)
+    T.near(late.pos[2], 30 + 3 * 10 * dt, 1e-9, "fired for 5 at 8: caught up")
+end)
+
+T.test("shoot: a rewind past a snapshot flies a late shot as the fight did", function()
+    local s = setup(1)
+    world.players[1] = { 100, 100, 1 }
+    Dynamics.matchBegin(s, { replay_mode = 0, match_frame = 0 })
+    Dynamics.shoot(s, s.props[1], { 30, 30, 1 }, ATMOPLAY.Flight.IDENTITY, { 0, 10, 0 }, 1, "1:1", 1) -- flies past 50
+    Dynamics.draw(s, { replay_mode = 0, match_frame = 53 })
+    T.ok(s.snapshots[50] ~= nil, "a snapshot at 50")
+    local late = Dynamics.shoot(s, s.props[1], { 40, 30, 1 }, ATMOPLAY.Flight.IDENTITY, { 0, 10, 0 }, 48, "1:2", 1)
+    for f = 54, 60 do Dynamics.draw(s, { replay_mode = 0, match_frame = f }) end
+    local at = { late.pos[1], late.pos[2], late.pos[3] }
+    Dynamics.rebuild(s, 56)
+    for f = 56, 60 do Dynamics.draw(s, { replay_mode = 0, match_frame = f }) end
+    T.ok(late.flight ~= nil, "still flying")
+    T.nearList(late.pos, at, 1e-9, "where the fight had it")
+end)
+
+T.test("shoot: near a player the shot is taken as any prop; the replay matches the take", function()
+    local fires = { [2] = { { 1, { 5, 0, 1 }, { -20, 0, 0 }, "1:1", 1 } } }
+    local dt = ATMOPLAY.Flight.DT
+    local rec, taken = {}, nil
+    local function run(replay)
         local s = setup(1)
-        world.players[1] = { 100, 100, 1 } -- nothing wanted near the players
+        world.players[1] = { 0, 0, 1 }
         Dynamics.matchBegin(s, { replay_mode = replay and 1 or 0, match_frame = 0 })
-        for f = 1, 8 do
+        for f = 1, 30 do
             local o = world.objects[0]
             if replay then
                 o.pos, o.lin = rec[f].pos, rec[f].lin
             else
                 o.pos = { o.pos[1] + o.lin[1] * dt, o.pos[2] + o.lin[2] * dt, o.pos[3] + o.lin[3] * dt }
                 rec[f] = { pos = { o.pos[1], o.pos[2], o.pos[3] }, lin = { o.lin[1], o.lin[2], o.lin[3] } }
-                if f == 5 then
-                    T.ok(Dynamics.shoot(s, s.props[1], { 30, 31, 1 }, tb, { 0, 10, 0 }, f), "shot")
-                    T.eq(carried(s), "far", "crateA's kind: the free one nearest the gun (far), carried")
-                    T.nearList(world.objects[0].lin, { 0, 10, 0 }, 1e-9, "its object launched")
-                end
+            end
+            for _, shot in ipairs(fires[f] or {}) do
+                Dynamics.shoot(s, s.props[shot[1]], shot[2], ATMOPLAY.Flight.IDENTITY, shot[3], f, shot[4], shot[5])
             end
             Dynamics.draw(s, { replay_mode = replay and 1 or 0, match_frame = f })
-            if not replay and f == 5 then T.eq(carried(s), "far", "still real through its first step") end
+            if not replay and not taken and s.shots[1] and s.shots[1].entry then taken = f end
         end
         return s
     end
-    local rec = {}
-    local fight = run(false, rec)
-    local far = fight.props[3]
-    T.ok(far.flight ~= nil and not far.entry, "let go: flying drawn")
-    T.near(far.flight.vel[2], 10, 1e-9, "at the shot's speed")
-    local _, why = Dynamics.shoot(fight, fight.props[1], { -50, 0, 1 }, tb, { 0, 0, 0 }, 9)
-    T.eq(why, "no prop of its kind within 4 of the gun", "nothing near the gun: no shot")
-    local replay = run(true, rec)
-    local seen = replay.props[3]
-    T.ok(seen.flight ~= nil and not seen.entry, "the replay: the same prop flying")
-    T.near(seen.flight.vel[2], 10, 1e-9, "at the same speed")
-    T.nearList(seen.pos, far.pos, 1e-6, "where the fight has it")
-    T.eq(replay.replayMisses.none, 0, "matched (a shot counts as a far match: it appears off its bullet's spot)")
+    local fight = run(false)
+    T.ok(taken ~= nil, "taken by the pool object")
+    local replay = run(true)
+    T.eq(replay.replayMisses.none, 0, "the replay found it")
+    T.ok(replay.shots[1] and (replay.shots[1].entry ~= nil) == (fight.shots[1].entry ~= nil), "carried alike")
 end)
 
 T.test("replay, every frame drawn: the swap is seen as in the fight", function()

@@ -152,7 +152,7 @@ local function setup()
     MGE.overlayOpen = function() return MGE.eventsOverlay ~= nil or MGE.eventsListOverlay ~= nil end
     pick = nil
     MGE.WorldSelect = {
-        startPick = function(done, ended) pick = { done = done, ended = ended } end,
+        startPick = function(done, ended, atmo) pick = { done = done, ended = ended, atmo = atmo } end,
         cancelPick = function()
             local p = pick
             pick = nil
@@ -653,7 +653,7 @@ local function atmoObject(name, props)
     return { kind = "atmo", atmoName = name, props = props, lines = lines }
 end
 
-T.test("events panel, Atmo list: props take every Do (Add places it), Shoot counts ammo near the gun, Touch on itself",
+T.test("events panel, Atmo list: props take every Do (Add places it), Shoot's ammo picked, Touch on itself",
     using(function()
         local objects = setup()
         local bullet = atmoObject("b1", { shape = "sphere", pos = "5 5 4.5", sides = "0.1 0.1 0.1", flag = "0",
@@ -662,7 +662,9 @@ T.test("events panel, Atmo list: props take every Do (Add places it), Shoot coun
             collide = "1 1" })
         local wall = atmoObject("wall", { shape = "box", pos = "0 0 0", sides = "1 1 1", flag = "8", collide = "1 1" })
         local loose = atmoObject("loose", { shape = "box", pos = "9 9 1", sides = "0.3 0.3 0.3", flag = "0" })
-        ModData.parsed.atmo = { bullet, spare, wall, loose }
+        local unnamed = atmoObject(nil, { shape = "box", pos = "9 8 1", sides = "0.3 0.3 0.3", flag = "0",
+            collide = "1 1" })
+        ModData.parsed.atmo = { bullet, spare, wall, loose, unnamed }
         MGE.Main.listTab, ui.atmo = "atmo", true
         rebuild()
         T.eq(ui.notes[1], "Select atmo objects to give them events.", "nothing selected")
@@ -679,12 +681,40 @@ T.test("events panel, Atmo list: props take every Do (Add places it), Shoot coun
         T.ok(speed ~= nil and speed.onClick ~= nil, "velocities on: a prop is dynamic")
         click("Shoot")
         T.eq(editorRows(), "When,Frame,Repeat,Do,-,From,Speed,Ammo,-", "Shoot's rows and the ammo")
-        T.ok(editorSays("2 of this kind within 4 of the gun"), "both bullets near the gun")
+        T.ok(find("This one") ~= nil and not editorSays("No such prop: no shots."), "its own copies by default")
+        click("This one")
+        T.ok(pick ~= nil and pick.atmo == true, "a pick among atmo objects")
+        pick.done(wall)
+        pick.ended()
+        T.ok(find("This one") ~= nil and find("wall") == nil, "a static: not ammo")
+        click("This one")
+        pick.done(spare)
+        pick.ended()
+        T.ok(find("b2") ~= nil and find("This one") ~= nil, "b2's copies; This one goes back")
+        click("b2")
+        pick.done(unnamed)
+        pick.ended()
+        T.eq(unnamed.atmoName, "mge_1", "an unnamed prop gets a name")
+        click("mge_1")
+        pick.done(bullet)
+        pick.ended()
+        T.ok(find("mge_1") == nil and find("This one") ~= nil, "itself: its own copies")
+        click("This one")
+        pick.done(spare)
+        pick.ended()
+        click("Close")
+        T.eq(bullet.props.events, "0 shoot #2 10 ammo b2", "written with its ammo")
+        T.ok(find("at 0  >  Shoot from #2 10 ammo b2") ~= nil, "the line")
+        icon("edit", 1)
+        spare.atmoName = "gone"
+        click("At frame") -- rebuilt
+        T.ok(editorSays("No such prop: no shots."), "an ammo name no prop has")
+        spare.atmoName = "b2"
         click("Touches")
         local own = find("This one")
         T.ok(own ~= nil and own.onClick ~= nil and own.lit, "touching the prop itself")
         click("Close")
-        T.eq(bullet.props.events, "touch any shoot #2 10", "written to the prop")
+        T.eq(bullet.props.events, "touch any shoot #2 10 ammo b2", "written to the prop")
         for _, obj in ipairs(objects) do obj.selected = nil end
         bullet.selected = nil
         rebuild()

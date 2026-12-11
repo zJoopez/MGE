@@ -9,7 +9,8 @@
 -- drawing and pool in step) and props (through a pool object: set.carry takes one when the prop flies drawn).
 -- Replays follow the fight from its fire log (see "the fire log"): the seed and which triggered events fired when,
 -- on one hidden static object. They act on nothing (the game replays mod objects and pool objects); statics move in
--- their state, props leave hints (set.hint) telling the props' replay which prop a pool object took. Back in a fight
+-- their state, props leave hints (set.hint) telling the props' replay which prop a pool object took, shots are made
+-- again (set.shootProp: the same fire, frame and roll; ones made already are kept). Back in a fight
 -- from a replay, the set goes on from its state at that frame.
 --
 -- An events line: events split by ";", each `<when> [each] [wait W] <do>`:
@@ -19,10 +20,11 @@
 --         xK: K fires, x0 no limit; each: every time it turns true, else once; a frame takes no each / wait)
 --   do:   pos | move | rot | sides | vel | spin  X Y Z
 --         | chase WHO [part] SPEED [for D] | face WHO [part] [SIDE] [tilt] [for D] | orbit CX CY SPEED [for D]
---         | bob DX DY DZ PERIOD [for D] | shoot #object [SIDE] SPEED
+--         | bob DX DY DZ PERIOD [for D] | shoot #object [SIDE] SPEED [ammo NAME]
 --         (WHO: near / any = the nearest, p1-p4; no `for`: to the end; SIDE: x -x y -y z -z, default x; face
 --         turns about z, with tilt straight at them (z sides need tilt); shoot: out of the object's side at SPEED,
---         along it as it's turned now)
+--         along it as it's turned now: a mod object itself, a prop a new copy of its ammo (the prop NAME, default
+--         itself), made alike in the fight and its replay)
 
 local NS = ATMOPLAY_LOADING
 local Mat3, Colliders, Driver = NS.Mat3, NS.Colliders, NS.Driver
@@ -49,6 +51,7 @@ local Mat3, Colliders, Driver = NS.Mat3, NS.Colliders, NS.Driver
 ---@field side string? face / shoot: the side that faces / shoots ("x", "-x", ... "-z"), nil: x
 ---@field tilt boolean? face: straight at them, not only about z
 ---@field source integer? shoot: the object it's shot out of
+---@field ammo string? shoot, props: the prop whose copies are shot (its name), nil: the event's own prop
 ---@field duration number[]? ongoing: frames it runs, nil: to the end
 
 ---@class AtmoPlayEventState an atmo static's place now (tables replaced on change, never changed in place: snapshots
@@ -66,8 +69,8 @@ local Mat3, Colliders, Driver = NS.Mat3, NS.Colliders, NS.Driver
 ---@field text string its events line
 ---@field dynamic boolean
 ---@field linked boolean joint-linked: velocities only (moving one part fights the joint)
----@field atmo AtmoPlayProp? an atmo prop's events (no id): they act on the pool object carrying it (Shoot: on one
----of its kind, Dynamics.shoot)
+---@field atmo AtmoPlayProp? an atmo prop's events (no id): they act on the pool object carrying it (Shoot: a new
+---copy of its ammo, Dynamics.shoot)
 ---@field carrier integer? a prop's pool object (0-based) while an event acts on it
 ---@field state AtmoPlayEventState? an atmo static's place now (Events.atmoStatics)
 ---@field file AtmoPlayEventState? an atmo static's place as written
@@ -125,7 +128,9 @@ local Mat3, Colliders, Driver = NS.Mat3, NS.Colliders, NS.Driver
 ---@field onMove (fun(object: AtmoPlayEventObject))? an atmo static's state changed
 ---@field carry (fun(prop: AtmoPlayProp, frame: integer): integer?, string?)? fights: the prop's pool object (0-based)
 ---@field hint (fun(prop: AtmoPlayProp, tag: integer, pos: number[]?))? replays: a prop event fired (a take is due)
----@field shootProp (fun(prop: AtmoPlayProp, pos: number[], rot: table, vel: number[], frame: integer): boolean, string?)?
+---@field shootProp (fun(ammo: AtmoPlayProp, pos: number[], rot: table, vel: number[], frame: integer, id: string, key: any))?
+---fights and replays: a shot made (Dynamics.shoot)
+---@field ammoOf (fun(name: string): AtmoPlayProp?)? a prop by its name (shots' ammo)
 ---@field acting boolean? advancing new fight frames (objects are set), else stepping only (replays, rewinds)
 ---@field now integer? the fight frame being drawn (props' takes show from the next)
 
@@ -292,6 +297,11 @@ local function parseWords(words)
         spec.values[k] = range(words[i])
         if not spec.values[k] then return nil, "numbers?" end
         i = i + 1
+    end
+    if kind == "shoot" and words[i] == "ammo" then
+        spec.ammo = words[i + 1]
+        if not spec.ammo then return nil, "ammo?" end
+        i = i + 2
     end
     if Events.ONGOING[kind] and words[i] == "for" then
         local r = range(words[i + 1])
@@ -485,6 +495,8 @@ function Events.new(objects, options)
             local why = nil
             if not Events.allowed(object, spec.kind) then
                 why = spec.kind .. " not for this object"
+            elseif spec.ammo and not object.atmo then
+                why = "ammo: props only"
             elseif triggered(spec) and slots >= LOG.CHUNKS * LOG.BITS then
                 why = spec.when .. ": too many events fired by conditions"
             end
@@ -986,16 +998,27 @@ local function shoot(set, entry, speed)
     set_obj_angular_vel(id, 0, 0, 0)
 end
 
----An atmo prop's Shoot: a prop of its kind out of the gun (Dynamics.shoot, through set.shootProp). Fights only:
----replays see the take by the gun
+---An atmo prop's Shoot: a new copy of its ammo out of the gun (Dynamics.shoot, through set.shootProp), in fights and
+---replays alike: the fire's frame and roll, the gun as the world has it then. A missing gun or ammo: a miss
 local function shootProp(set, entry, speed, frame)
-    if not (set.shootProp and set.acting) then return end
-    local prop = entry.object.atmo
-    local p, d, f = muzzle(entry.spec, prop.radius)
-    if not p then return end
-    local ok, why = set.shootProp(prop, p, Mat3.toTB(f), { d[1] * speed, d[2] * speed, d[3] * speed }, frame)
-    if not ok then set.shotMisses = (set.shotMisses or 0) + 1 end
-    set.lastShotMiss = not ok and why or nil
+    if not set.shootProp then return end
+    local spec, ammo, why = entry.spec, entry.object.atmo, nil
+    if spec.ammo then
+        ammo = set.ammoOf and set.ammoOf(spec.ammo)
+        if not ammo then why = "no prop named " .. spec.ammo end
+    end
+    local p, d, f = nil, nil, nil
+    if ammo then
+        p, d, f = muzzle(spec, Colliders.radius(ammo.shape, ammo.homeSides or ammo.sides))
+        if not p then why = "no object #" .. tostring(spec.source) end
+    end
+    if p then
+        set.shootProp(ammo, p, Mat3.toTB(f), { d[1] * speed, d[2] * speed, d[3] * speed }, frame,
+            entry.order .. ":" .. entry.fires, entry.order)
+    else
+        set.shotMisses = (set.shotMisses or 0) + 1
+    end
+    set.lastShotMiss = why
 end
 
 ---@param set AtmoPlayEvents
@@ -1007,7 +1030,7 @@ local function fire(set, entry, frame)
     for k, r in ipairs(s.values) do values[k] = roll(r, entry) end
     local object = entry.object
     if object.atmo and s.kind == "shoot" then
-        shootProp(set, entry, values[1], set.now or frame)
+        shootProp(set, entry, values[1], frame)
     elseif object.atmo then -- on its pool object (rolls and runs the same in fights and replays)
         local expect, p = nil, object.atmo.pos
         if s.kind == "pos" then
@@ -1426,7 +1449,34 @@ function Events.useProps(set, dynamics)
     local Dynamics = NS.Dynamics
     set.carry = function(prop, frame) return Dynamics.carry(dynamics, prop, frame) end
     set.hint = function(prop, tag, pos) Dynamics.hint(dynamics, prop, tag, pos) end
-    set.shootProp = function(prop, pos, rot, vel, frame) return Dynamics.shoot(dynamics, prop, pos, rot, vel, frame) end
+    set.shootProp = function(ammo, pos, rot, vel, frame, id, key)
+        Dynamics.shoot(dynamics, ammo, pos, rot, vel, frame, id, key)
+    end
+    local byName = {}
+    for i = #dynamics.props, 1, -1 do -- the first of a name
+        local prop = dynamics.props[i]
+        if prop.name and not prop.ammo then byName[prop.name] = prop end
+    end
+    set.ammoOf = function(name) return byName[name] end
+end
+
+---Pool room for shots: each Shoot on a prop adds one object to its ammo's group
+---@param props AtmoPlayCollider[] the props (Colliders.build's third result)
+---@return table<string, integer> by group
+function Events.shotRoom(props)
+    local byName, room = {}, {}
+    for i = #props, 1, -1 do
+        if props[i].name then byName[props[i].name] = props[i] end
+    end
+    for _, prop in ipairs(props) do
+        if prop.events and prop.events:match("%S") then
+            for _, spec in ipairs((Events.parse(prop.events))) do
+                local ammo = spec.kind == "shoot" and (spec.ammo and byName[spec.ammo] or not spec.ammo and prop)
+                if ammo then room[ammo.group] = (room[ammo.group] or 0) + 1 end
+            end
+        end
+    end
+    return room
 end
 
 

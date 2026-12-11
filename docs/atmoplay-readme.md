@@ -72,8 +72,9 @@ join the pool too: they're hidden in fights and drawn as atmo.
 
 **Events** (MGE's Objects and Atmo lists, Atmo Play tab): a mod's objects, plain atmo shapes and props move,
 turn, resize, get pushed, chase or face a player, circle, swing or get shot out of another object, at given frames
-or when something happens (a player enters an area or touches an object, points, dismembers). Random ranges make
-each game play differently. Only with Atmo Play; replays show the mod's objects' events without it.
+or when something happens (a player enters an area or touches an object, points, dismembers). A prop's Shoot fires
+new copies of a prop (itself or one you pick), up to 16 at a time per event. Random ranges make each game play
+differently. Only with Atmo Play; replays show the mod's objects' events without it.
 
 What an atmo object needs to play, set on MGE's Atmo list (Core tab):
 - **Collision** (Atmo Play tab, Props): **Player** makes it solid near players, **Objects** near the mod's

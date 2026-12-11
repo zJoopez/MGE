@@ -403,6 +403,20 @@ local function collectAtmo(full, plain, most)
             end
         end
     end
+    -- a test fight's shots: their ammo's look where they fly
+    if moved and MGE.Playable.shotGhosts then
+        for _, sg in ipairs(MGE.Playable.shotGhosts(ghosts)) do
+            local g = sg.ghost
+            if nearEnough(g) and onScreen(g) then
+                if full then
+                    local c = colorOf(list[sg.index])
+                    addVisible(g, c, c[4], grow)
+                else
+                    addVisible(g, faintColor, faintAlpha)
+                end
+            end
+        end
+    end
     if moved or not view then
         for i in ipairs(list) do
             local g = ghosts[i] or nil

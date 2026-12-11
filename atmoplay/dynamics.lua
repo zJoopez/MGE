@@ -5,7 +5,8 @@
 -- wanted (by tier, then the gap LOOKAHEAD seconds ahead) and take a free pool object of their group; carried props
 -- are released when unwanted, at rest and untouched (a full pool frees the least wanted). Uncarried props fly
 -- drawn (flight.lua). Replays move nothing: takes and releases are kept as events (and snapshots) for rewinds.
--- Atmo events act on props through their pool object (Dynamics.carry); replays match those takes by hints
+-- Atmo events act on props through their pool object (Dynamics.carry); replays match those takes by hints. Shots
+-- (Dynamics.shoot) are new drawn props, copies of their ammo, made alike in fights and replays (the fire log)
 
 local NS = ATMOPLAY_LOADING
 
@@ -26,6 +27,9 @@ local Flight = NS.Flight
 ---@field homeSides number[] the atmo's size
 ---@field sizes { frame: integer, sides: number[] }[]? size changes this fight (events), for rebuilds
 ---@field resizes boolean? an atmo event changes its size: let go, it keeps its object's (Events.atmoObjects sets it)
+---@field ammo AtmoPlayProp? a shot's: the prop it copies (index SHOT_INDEX + n, not in the atmo)
+---@field shotKey any? a shot's event (MAX_SHOTS each)
+---@field shotId string? a shot's fire (a rewind firing it again makes nothing)
 
 ---@class AtmoPlayDynEntry
 ---@field id integer env_obj id as the file writes it
@@ -75,6 +79,8 @@ local Dynamics = {
     LEVELS = { "simple", "shapes", "full" }, -- the player's Detail: Low / Medium / High
     FLY_RANGE = 30, -- far props: farther than this from every sampled point, a flight pauses
     DEFAULT_LEVEL = "shapes",
+    MAX_SHOTS = 16, -- a Shoot event's shots; past it its oldest one not carried goes
+    SHOT_INDEX = 1000000, -- shots' indices start past it (after every atmo prop, in the order they're made)
 }
 
 ---@param level string?
@@ -287,6 +293,9 @@ function Dynamics.new(objects, props, params)
         fromFrame = params.fromFrame or Driver.FIRST_FRAME,
         world = Flight.newWorld(hit, params.gravity), fixedGravity = params.gravity ~= nil,
         flying = {},
+        -- shots: live ones in the order made (the drawer keeps this table: emptied in place, never replaced), ones
+        -- due at a later frame, every fire's shot by its id, the last index's number
+        shots = {}, pendingShots = {}, shotIds = {}, shotSeq = 0,
         replayMisses = { far = 0, none = 0 },
         -- as after a replay: a state made mid-fight rebuilds and reseats on its first fight draw
         wasReplay = true,
@@ -347,6 +356,7 @@ function Dynamics.new(objects, props, params)
         end
         gridPlace(s, prop)
     end
+    s.atmoProps = #s.props -- shots follow them in s.props
     -- props overlapping where the map places them never push each other apart
     for _, prop in ipairs(s.props) do
         local near = {}
@@ -380,8 +390,36 @@ local function resize(s, prop, sides, frame)
     prop.sizes[#prop.sizes + 1] = { frame = frame, sides = sides }
 end
 
+local function removeFrom(list, x)
+    if not list then return end
+    for i = #list, 1, -1 do
+        if list[i] == x then
+            table.remove(list, i)
+            return
+        end
+    end
+end
+
+---A shot leaves the props (s.flying drops it: no flight)
+local function dropShot(s, shot)
+    removeFrom(s.props, shot)
+    removeFrom(s.shots, shot)
+    if s.byIndex[shot.index] == shot then s.byIndex[shot.index] = nil end
+    if shot.cell then removeFrom(s.cells[shot.cell], shot) end
+    if shot.big then removeFrom(s.big, shot) end
+    shot.cell, shot.flight, shot.flying, shot.entry = nil, nil, nil, nil
+end
+
+---Every shot gone, none due
+local function clearShots(s)
+    for i = #s.shots, 1, -1 do dropShot(s, s.shots[i]) end
+    for i = #s.props, (s.atmoProps or #s.props) + 1, -1 do s.props[i] = nil end
+    s.pendingShots, s.shotIds, s.shotSeq = {}, {}, 0
+end
+
 ---Everything back to the atmo's poses, every object free (the world's objects aren't touched)
 local function clear(s)
+    clearShots(s)
     s.flying, s.simFrame = {}, 0
     for _, prop in ipairs(s.props) do
         if prop.sizes then
@@ -426,6 +464,70 @@ local function copy3(v)
 end
 
 local function byIndex(a, b) return a.index < b.index end
+
+---------------------------------------------------------------------------------------------------- shots
+
+---A shot joins the props at its muzzle from `frame`, flying; props already past that frame step its flight alone up
+---to them (a late fire). fresh: a new fire (kept for rebuilds; its event's oldest free shot goes past MAX_SHOTS)
+local function spawn(s, shot, vel, frame, fresh)
+    if fresh then
+        -- rebuilds make it at the props' frame then (a late one: past a snapshot without it, caught up alone)
+        local sim = math.max(frame, s.simFrame)
+        local mine, oldest = 0, nil
+        for _, o in ipairs(s.shots) do
+            if o.shotKey == shot.shotKey then
+                mine = mine + 1
+                if not o.entry and not oldest then oldest = o end
+            end
+        end
+        if mine >= Dynamics.MAX_SHOTS and oldest then
+            dropShot(s, oldest)
+            s.events[#s.events + 1] = { frame = frame, kind = "unshot", prop = oldest, sim = sim }
+        end
+        s.events[#s.events + 1] = { frame = frame, kind = "shot", prop = shot, vel = copy3(vel), sim = sim }
+    end
+    shot.pos, shot.rot, shot.entry = shot.home.pos, shot.home.rot, nil
+    s.props[#s.props + 1] = shot
+    s.shots[#s.shots + 1] = shot
+    s.byIndex[shot.index] = shot
+    if shot.big then
+        s.big[#s.big + 1] = shot
+    elseif shot.radius > s.maxRadius then
+        s.maxRadius = shot.radius
+    end
+    if shot.shotId then s.shotIds[shot.shotId] = shot end
+    if shot.index - Dynamics.SHOT_INDEX > s.shotSeq then s.shotSeq = shot.index - Dynamics.SHOT_INDEX end
+    startFlight(s, shot, vel, frame)
+    s.flightStarts = (s.flightStarts or 0) + 1 -- predictions start again
+    if frame < s.simFrame then
+        local opts = { simple = s.level == "simple" }
+        for t = frame, s.simFrame - 1 do
+            if not shot.flight then break end
+            Flight.step(s.world, { shot }, t, opts)
+        end
+    end
+    gridPlace(s, shot)
+end
+
+---Shots due by the props' frame join them
+local function addDue(s)
+    local list = s.pendingShots
+    if not list[1] then return end
+    local later = {}
+    for _, p in ipairs(list) do
+        if p.frame <= s.simFrame then spawn(s, p.shot, p.vel, p.frame, true) else later[#later + 1] = p end
+    end
+    s.pendingShots = later
+end
+
+---@return integer? the earliest due shot's frame
+local function firstDue(s)
+    local first = nil
+    for _, p in ipairs(s.pendingShots) do
+        if not first or p.frame < first then first = p.frame end
+    end
+    return first
+end
 
 -- stillNear's list, reused by every call (callers read it before asking again); a call's stamp marks the props met
 local nearStamp, nearOut = 0, {}
@@ -581,6 +683,7 @@ local function fly(s, frame)
         }
     end
     while s.simFrame < frame do
+        addDue(s) -- shots join at their own frame
         -- two lists used in turn and emptied in place, in atmo order (sorted only when it isn't)
         list = s.flyingSpare
         if not list or list == s.flying then list = {} end
@@ -596,42 +699,44 @@ local function fly(s, frame)
                 prop.flying = nil
             end
         end
-        if #list == 0 then
+        if #list == 0 then -- nothing flies: on to the frame, or to the next shot's
             s.flying = list
-            s.simFrame = frame
-            break
-        end
-        if not sorted then table.sort(list, byIndex) end
-        -- no wake search when no prop is still
-        local carried = 0
-        for _, e in ipairs(s.entries) do
-            if e.prop then carried = carried + 1 end
-        end
-        s.flightOpts.neighbors = (#s.props - #list - carried > 0) and s.neighborsFn or nil
-        -- far props paused: only those near a point sampled at this frame step
-        local stepList = list
-        local near = s.pauseFar and Dynamics.sampleAt(s, s.simFrame) or nil
-        if near then
-            stepList = s.stepBuf or {}
-            s.stepBuf = stepList
-            for i = #stepList, 1, -1 do stepList[i] = nil end
-            for _, prop in ipairs(list) do
-                if movesNear(prop, near) then stepList[#stepList + 1] = prop end
+            local due = firstDue(s)
+            s.simFrame = (due and due < frame) and due or frame
+        else
+            if not sorted then table.sort(list, byIndex) end
+            -- no wake search when no prop is still
+            local carried = 0
+            for _, e in ipairs(s.entries) do
+                if e.prop then carried = carried + 1 end
             end
+            s.flightOpts.neighbors = (#s.props - #list - carried > 0) and s.neighborsFn or nil
+            -- far props paused: only those near a point sampled at this frame step
+            local stepList = list
+            local near = s.pauseFar and Dynamics.sampleAt(s, s.simFrame) or nil
+            if near then
+                stepList = s.stepBuf or {}
+                s.stepBuf = stepList
+                for i = #stepList, 1, -1 do stepList[i] = nil end
+                for _, prop in ipairs(list) do
+                    if movesNear(prop, near) then stepList[#stepList + 1] = prop end
+                end
+            end
+            s.stepping = stepList
+            local before = #stepList
+            Flight.step(s.world, stepList, s.simFrame, s.flightOpts)
+            if stepList ~= list then
+                for i = before + 1, #stepList do list[#list + 1] = stepList[i] end -- woken this step
+            end
+            s.simFrame = s.simFrame + 1
+            -- re-listed after every step (a fight steps several frames a call, its replay one: the same either way)
+            for _, prop in ipairs(list) do gridPlace(s, prop) end
+            s.flying = list
+            if s.simFrame % Dynamics.SNAPSHOT_EVERY == 0 then snapshot(s) end
         end
-        s.stepping = stepList
-        local before = #stepList
-        Flight.step(s.world, stepList, s.simFrame, s.flightOpts)
-        if stepList ~= list then
-            for i = before + 1, #stepList do list[#list + 1] = stepList[i] end -- woken this step
-        end
-        s.simFrame = s.simFrame + 1
-        -- re-listed after every step (a fight steps several frames a call, its replay one: the same either way)
-        for _, prop in ipairs(list) do gridPlace(s, prop) end
-        s.flying = list
-        if s.simFrame % Dynamics.SNAPSHOT_EVERY == 0 then snapshot(s) end
     end
     s.stepping = nil
+    addDue(s)
     local flying, n = s.flying, 0
     for i = 1, #flying do
         local prop = flying[i]
@@ -688,7 +793,15 @@ function Dynamics.rebuild(s, frame)
     for _, prop in ipairs(s.props) do
         if prop.sizes then sizes[prop] = prop.sizes end
     end
+    local pending = s.pendingShots
     clear(s)
+    for _, p in ipairs(pending) do -- fired by now, not made yet: they still join
+        if p.frame <= frame then
+            s.pendingShots[#s.pendingShots + 1] = p
+            if p.shot.shotId then s.shotIds[p.shot.shotId] = p.shot end
+            s.shotSeq = math.max(s.shotSeq, p.shot.index - Dynamics.SHOT_INDEX)
+        end
+    end
     for prop, list in pairs(sizes) do
         local kept = {}
         for _, z in ipairs(list) do
@@ -703,6 +816,7 @@ function Dynamics.rebuild(s, frame)
     for _, ev in ipairs(s.events) do
         if ev.frame <= frame then events[#events + 1] = ev end
     end
+    s.events = kept -- shots joining on the way are kept too
     local from = 0
     for at in pairs(s.snapshots) do
         if at > frame - 1 then
@@ -718,16 +832,22 @@ function Dynamics.rebuild(s, frame)
             k = k + 1
             kept[#kept + 1] = ev
             local prop, e = ev.prop, ev.entry
-            prop.pos, prop.rot = ev.pos, ev.rot
-            if ev.kind == "take" then
-                e.prop, prop.entry = prop, e
-                e.seen = { pos = ev.pos, rot = ev.rot }
-                prop.flight = nil
+            if ev.kind == "shot" then
+                spawn(s, prop, ev.vel, ev.frame, false)
+            elseif ev.kind == "unshot" then
+                dropShot(s, prop)
             else
-                e.prop, prop.entry, e.seen = nil, nil, nil
-                if ev.vel then startFlight(s, prop, ev.vel, ev.flightFrame, ev.ang) else prop.flight = nil end
+                prop.pos, prop.rot = ev.pos, ev.rot
+                if ev.kind == "take" then
+                    e.prop, prop.entry = prop, e
+                    e.seen = { pos = ev.pos, rot = ev.rot }
+                    prop.flight = nil
+                else
+                    e.prop, prop.entry, e.seen = nil, nil, nil
+                    if ev.vel then startFlight(s, prop, ev.vel, ev.flightFrame, ev.ang) else prop.flight = nil end
+                end
+                gridPlace(s, prop)
             end
-            gridPlace(s, prop)
         end
     end
     if from > 0 then
@@ -744,7 +864,6 @@ function Dynamics.rebuild(s, frame)
         fly(s, f + 1)
     end
     applyUpTo(math.huge)
-    s.events = kept
     for _, prop in ipairs(s.props) do gridPlace(s, prop) end
     for _, e in ipairs(s.entries) do
         if e.prop then dress(e, e.prop) end
@@ -1170,7 +1289,7 @@ local function seenRelease(s, e, frame)
 end
 
 ---The free prop of a group nearest to pos (flying ones `ahead` seconds on), its gap (center distance minus its
----radius). Replays match takes by it; shots pick their bullet by it, so both pick the same one
+---radius). Replays match takes by it
 ---@param reach number search this far
 ---@return AtmoPlayProp?, number?
 nearestFree = function(s, group, pos, ahead, reach)
@@ -1192,35 +1311,50 @@ nearestFree = function(s, group, pos, ahead, reach)
     return best, bestD
 end
 
----Shoots a prop of `prop`'s group (the free one nearest to pos, within MATCH_FAR: what a replay takes there) out
----at pos: a free pool object of the group carries it from pos with vel for one step (the replay records the launch),
----then lets go and it flies on drawn, unless something wants it. Fights only, between steps (draw2d)
----@param prop AtmoPlayProp says the group
+---A shot's drawn shape: its ammo's (Drawer.new's item), sized as the shot. nil when the ammo isn't drawn
+local function shotItem(ammo, shot)
+    local from = ammo.item
+    if not from then return nil end
+    local item = {}
+    for k, v in pairs(from) do item[k] = v end
+    item.prop, item.size, item.radius = shot, shot.sides, shot.radius
+    return item
+end
+
+-- fields a shot doesn't copy from its ammo: this fight's state, the atmo's place and events
+local SHOT_DROPS = { "entry", "flight", "flying", "cell", "sizes", "eventHeld", "resizes", "ignore", "nearAt", "body",
+    "bodies", "item", "events", "active", "big", "seen" }
+
+---Shoots a copy of `ammo` (its atmo size and look) out at pos with vel: a new drawn prop flying from `frame` (shown
+---from the next), taken by its group's pool objects near the players as any prop. Fights and replays alike (the
+---same fire, frame and roll); a fire made already (a rewind firing it again: same id) makes nothing
+---@param ammo AtmoPlayProp
 ---@param pos number[]
 ---@param rot table MatrixTB
 ---@param vel number[]
----@param frame integer this fight frame
----@return boolean shot, string? why not
-function Dynamics.shoot(s, prop, pos, rot, vel, frame)
-    prop = s.byIndex[prop.index] or prop -- the state's own copy (Dynamics.new copies the atmo's props)
-    if not prop.grouped then return false, "not a pooled prop" end
-    local entry = nil
-    for _, e in ipairs(s.groups[prop.group] or {}) do
-        if not e.prop then
-            entry = e
-            break
-        end
-    end
-    if not entry then return false, "no free pool object" end
-    local tag = frame + 1 -- shows from the next frame (Dynamics.step's tags)
-    local bullet, gap = nearestFree(s, prop.group, pos, (tag - s.simFrame) * Flight.DT, Dynamics.MATCH_FAR)
-    if not bullet or gap > Dynamics.MATCH_FAR then return false, "no prop of its kind within 4 of the gun" end
-    take(s, entry, bullet, tag)
-    placeAt(entry, pos, rot, vel, nil)
-    updatePose(bullet, pos[1], pos[2], pos[3], rot)
-    entry.vel, entry.speed, entry.angVel, entry.spin = copy3(vel), length(vel[1], vel[2], vel[3]), nil, 0
-    entry.shot = tag
-    return true
+---@param frame integer the fire's frame
+---@param id string? the fire's (event and fire count)
+---@param key any? its event's: each keeps MAX_SHOTS
+---@return AtmoPlayProp shot
+function Dynamics.shoot(s, ammo, pos, rot, vel, frame, id, key)
+    if id and s.shotIds[id] then return s.shotIds[id] end
+    local from = s.byIndex[ammo.index] or ammo
+    if from.ammo then from = from.ammo end -- a shot's own copy: its ammo
+    local shot = {}
+    for k, v in pairs(from) do shot[k] = v end
+    for _, k in ipairs(SHOT_DROPS) do shot[k] = nil end
+    s.shotSeq = s.shotSeq + 1
+    shot.index, shot.ammo, shot.shotKey, shot.shotId = Dynamics.SHOT_INDEX + s.shotSeq, from, key, id
+    shot.sides, shot.homeSides = from.homeSides, from.homeSides
+    shot.radius = Colliders.radius(shot.shape, shot.sides)
+    shot.big = shot.radius > s.cellSize * Dynamics.BIG_CELLS or nil
+    shot.home = { pos = { pos[1], pos[2], pos[3] }, rot = copyTB(rot) }
+    shot.pos, shot.rot = shot.home.pos, shot.home.rot
+    shot.item = shotItem(from, shot)
+    if id then s.shotIds[id] = shot end
+    s.pendingShots[#s.pendingShots + 1] = { shot = shot, vel = copy3(vel), frame = frame }
+    if frame <= s.simFrame then addDue(s) end -- the props are there already
+    return shot
 end
 
 ---Fights: the pool object an atmo event acts on for a prop (0-based id). A prop flying drawn is taken now by a free

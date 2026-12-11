@@ -336,14 +336,14 @@ game's: real hits, Chase / Face on the real players.
   (prop, tag, where: a Place's spot, a Move from the prop, else the prop). `Dynamics.observe` gives each hinted prop
   the nearest take of its group first, at any distance; a teleported carrier is seen `jumped`, released and taken
   again by its hint. Hints wait `HINT_KEEP` 10 frames. Rewinds rebuild from take / release events; hints only steer
-  new takes. Shoot keeps its own take rule (nearest free at the gun).
+  new takes. Shoot makes new props instead (below).
 - **Sizes:** props with a Size event (`prop.resizes`) keep their object's size when let go (fights: read before
   parking; replays: as last seen carried); size changes are kept by frame for rebuilds; drawn item, grid reach and
   flight body follow.
 - **Rule:** events need a prop that joins the pool (Collision on); without it, the panel's note. Carried props are
   real: they hit players (as every carried prop).
 - **Costs:** a carried prop writes ~310 B a frame to the replay (section 3); one held pool object per running action.
-- **MGE:** props take every Do and Touch on themselves; Add places it where it is; Shoot keeps its Ammo line. Test
+- **MGE:** props take every Do and Touch on themselves; Add places it where it is; Shoot's Ammo row picks a prop. Test
   fights put props in the one set (`Playable.dynamicsState`); a resized drawn prop's ghost has its size.
   Save writes the log for any atmo events (`Events.needsLog`: MGE and the builder).
 - **Rejected:** acting on drawn flights and redoing it in the replay's sim: replayed players are up to ~0.007 off
@@ -420,14 +420,20 @@ code from downloaded mods. An event = **When** + **Do**.
   buttons on the Part row (z / -z dimmed without Tilt).
 - **Atmo props in MGE:** Atmo list > Atmo Play > Events, the same list / editor / world view: `events` key on
   the atmo object (props copied per undo step: set in place; undo reloads when props' events differ); Shoot's Ammo
-  line counts the prop's kind within 4 (+ the gun's half size) of the gun. Note: a prop without Collision. Reindex
-  renumbers its gun.
-- **Atmo props shoot:** a prop's `events` line (atmo key, read by `Colliders.build`). A shot: `Dynamics.shoot` takes its kind's free prop
-  nearest the muzzle (the replay's own take rule, `nearestFree`, within MATCH_FAR 4: keep a magazine of bullets at
-  the gun), a free pool object of the group carries it from the muzzle with the shot's speed for one step (the replay
-  records the launch, random speed included), then lets go (`e.shot`) and it flies drawn; near players it's taken
-  as usual. No free pool object or no bullet near: no shot (`shotMisses`, `lastShotMiss`). Replays: a shot's take counts as a far match (off its bullet's spot).
-  Probe `tools/atmo_shoot_probe.lua` (turret + 6 bullets, fight vs uncached replay).
+  row: a world pick among atmo objects (props only; itself: none), This one clears it, a name no prop has warns;
+  an unnamed pick gets the first free `mge_N`. Note: a prop without Collision. Reindex renumbers its gun.
+- **Atmo props shoot (user, 2026-12-08):** `shoot #gun [side] SPEED [ammo NAME]` on a prop makes a new prop, a
+  copy of the ammo (the prop NAME, default itself: its look and atmo size), at the muzzle flying from the fire's
+  frame (`Dynamics.shoot`, index `SHOT_INDEX` + n, drawn as its ammo's item; MGE: its ammo's ghost). Near players a
+  pool object takes it as any prop. Replays make the same shot from the log (same fire, frame and roll, the gun as
+  the replay has it); a rewind firing again makes nothing (id = event:fire). A shot due later waits
+  (`pendingShots`) and joins at its frame inside `fly`; one fired late steps alone to the props' frame. Rebuilds
+  replay `shot` / `unshot` events. `MAX_SHOTS` 16 an event: the oldest not carried goes. Pool room: each Shoot
+  adds one object to its ammo's group (`Events.shotRoom`, `Pool.plan`'s `extra`). Misses (`shotMisses`,
+  `lastShotMiss`): no gun, no prop of that name. Replaced the magazine rule (the nearest free prop of its kind
+  within 4 of the gun, launched by a pool object for a step): in a small scene every prop near the players was
+  carried, so no pool object and no bullet were free and nothing flew (watch probe, 2026-12-08).
+  Probe `tools/shot_watch_probe.lua` (chat: each fire, live shots, misses).
 - **Rules:** every due event fires in its frame; `wait` / `each` after a frame aren't read; `x0` = no limit;
   repairs after a replay put back the latest results, else the object's state before the events' first change, else the file's place and size (a saved replay's fight). MGE: trashing an event
   hands its When to the ones after it (waits added); Reindex / joint links renumber `#N` in events; undo reloads
@@ -448,7 +454,8 @@ code from downloaded mods. An event = **When** + **Do**.
   Shots (`tools/atmo_shoot_probe.lua`, and 4 bullets in `tools/mge_events_probe.lua`'s MGE fight): every replay
   point on the fight's path (halfway between two fight samples: the fight is sampled before Atmo Play's step and
   draws can take two frames, so the probes' 0.05 frame-by-frame check reads ~0.07 at 12 m/s); a launch shows one
-  frame later now and then; 0 replay misses in MGE; an empty magazine counts as a missed shot.
+  frame later now and then; 0 replay misses in MGE (the magazine rule, since replaced: spawned shots not yet
+  checked in game).
 - **MGE test fight measured** (`tools/mge_events_probe.lua`, 2026-12-08: starts MGE on its mod, applies, one fight,
   uncached replay): working copy with pools and the log (#49); a solid door's pool object followed its move (z 1 ->
   2.5) and stood on the players' hands (user: solid at its new place); door and four prop events (Place, random Speed, Bob, Size + Spin) same as the fight within a frame; 0 replay

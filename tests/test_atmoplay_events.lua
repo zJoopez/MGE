@@ -480,6 +480,46 @@ T.test("events: an atmo prop's events act on its pool object (set.carry); shots 
     end)
 end)
 
+T.test("events: a prop's Shoot makes copies of its ammo (by name, default itself) in fights and replays alike", function()
+    local spec = Events.parse("5 shoot #2 z 10 ammo b2")[1]
+    T.eq(spec.ammo .. " " .. spec.side, "b2 z", "ammo read")
+    local _, errors = Events.parse("5 shoot #2 10 ammo")
+    T.eq(errors[1], "ammo? 5 shoot #2 10 ammo", "ammo needs a name")
+    local mod = Events.new({ { id = 3, text = "5 shoot #2 10 ammo b2; 6 shoot #2 10", dynamic = true } })
+    T.eq(#mod.specs .. " " .. mod.errors[1], "1 object 3: ammo: props only", "a mod object shoots itself")
+    world(function(w, obj)
+        obj(1).pos = { 0, 0, 1 } -- the gun, #2
+        local own = propOf("5 shoot #2 10; 6 shoot #2 y 10 ammo b2; 7 shoot #2 10 ammo nope", "1 0 1")
+        local b2 = propOf("", "9 9 9")
+        b2.name, b2.sides, b2.homeSides = "b2", { 0.2, 0.2, 0.2 }, { 0.2, 0.2, 0.2 }
+        local function run(replay)
+            local set = Events.new(Events.atmoObjects({ own }), { log = 199 })
+            local shots = {}
+            set.shootProp = function(ammo, pos, _, vel, frame, id, key)
+                shots[#shots + 1] = string.format("%s %d %s %s %.3f,%.3f %g", ammo.name, frame, id, tostring(key),
+                    pos[1], pos[2], vel[2])
+            end
+            set.ammoOf = function(name) return name == "b2" and b2 or nil end
+            Events.matchBegin(set, ws(0, replay))
+            for f = 0, 8 do
+                if replay then Events.watch(set, ws(f, true)) else Events.draw(set, ws(f)) end
+            end
+            return set, shots
+        end
+        local fight, shots = run(false)
+        T.eq(table.concat(shots, "|"), "crate 5 1:1 1 0.896,0.000 0|b2 6 2:1 2 0.000,0.723 10",
+            "its own copies, then b2's (off the side by b2's reach); id = event:fire")
+        T.eq(tostring(fight.shotMisses) .. " " .. tostring(fight.lastShotMiss), "1 no prop named nope", "a missing ammo")
+        local _, again = run(true)
+        T.eq(table.concat(again, "|"), table.concat(shots, "|"), "the replay makes the same shots")
+    end)
+    local _, _, props = ATMOPLAY.Colliders.build({ "env_obj gun", "   collide 1 1", "   shape box", "   pos 0 0 1",
+        "   flag 0", "   events 5 shoot #2 10; 9 shoot #2 10 ammo b; 9 shoot #2 10 ammo none", "env_obj b",
+        "   collide 1 1", "   shape sphere", "   pos 0 0 0", "   sides 0.2", "   flag 0" })
+    local room = Events.shotRoom(props)
+    T.eq(room[props[1].group] .. " " .. room[props[2].group], "1 1", "pool room: one per Shoot, in its ammo's group")
+end)
+
 T.test("events: in replays an atmo prop's events act on nothing and leave hints (a Place's spot); rewinds again", function()
     world(function(w, obj)
         local fightProp = propOf("3 pos 5 5 5; 6 move 0 0 1; 9 chase p1 head 2 for 3", "1 0 1")

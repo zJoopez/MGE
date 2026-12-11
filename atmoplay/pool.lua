@@ -296,15 +296,17 @@ end
 ---@param free integer[] free ids in the order they're handed out
 ---@param radius number the pool rule's radius
 ---@param fixed string[]? the groups of the mod's pooled objects, one per object
+---@param extra table<string, integer>? more room by group (props' shots: Events.shotRoom), on its count and peak
 ---@return AtmoPlayPoolPlan
-function Pool.plan(colliders, free, radius, fixed)
+function Pool.plan(colliders, free, radius, fixed, extra)
     local counts, members = {}, {}
     for _, c in ipairs(colliders) do counts[c.group] = (counts[c.group] or 0) + 1 end
     for _, group in ipairs(fixed or {}) do members[group] = (members[group] or 0) + 1 end
     local peaks = demandPeaks(colliders, radius)
     local groups = {}
     for group, count in pairs(counts) do
-        groups[#groups + 1] = { group = group, colliders = count, peak = math.max(peaks[group] or 1, 1),
+        local more = extra and extra[group] or 0
+        groups[#groups + 1] = { group = group, colliders = count + more, peak = math.max(peaks[group] or 1, 1) + more,
             pool = members[group] or 0 }
     end
     table.sort(groups, function(a, b)

@@ -272,8 +272,8 @@ function Playable.poolPlan(parsed, colliders, props)
         for _, p in ipairs(props) do
             if not p.noReal then real[#real + 1] = p end
         end
-        dynamic = #real > 0 and Pool.plan(real, freeDynamic, tonumber(params.dradius) or Dynamics.DEFAULT_RADIUS).objects
-            or {}
+        dynamic = #real > 0 and Pool.plan(real, freeDynamic, tonumber(params.dradius) or Dynamics.DEFAULT_RADIUS, nil,
+            MGE.AtmoPlay.Events.shotRoom(real)).objects or {}
     end
     local all, fixed = Playable.withCopies(colliders, real, #(parsed.atmo or {}))
     local plan = Pool.plan(all, free, tonumber(params.radius) or Playable.DEFAULT_RADIUS, fixed)
@@ -742,6 +742,35 @@ function Playable.movedGhost(index, g)
         ghost.radius, ghost.sidesOf = Colliders.radius(ghost.shape, ghost.sides), sides or g.sides
     end
     return ghost
+end
+
+local shotGhostOf = setmetatable({}, { __mode = "k" }) -- one reused ghost per shot
+local shotsOut = {}
+
+---Test fights' shots (Dynamics.shoot: copies of their ammo) not carried, as ghosts of their ammo where they are
+---@param ghosts table<integer, AtmoGhost> the atmo's ghosts by list index
+---@return { ghost: AtmoGhost, index: integer }[] reused: read before the next call
+function Playable.shotGhosts(ghosts)
+    local n = 0
+    for _, shot in ipairs(dynamics and dynamics.shots or {}) do
+        local index = shot.ammo and shot.ammo.index
+        local g = index and ghosts[index]
+        if g and not shot.entry then
+            local ghost = shotGhostOf[shot]
+            if not ghost or ghost.from ~= g then
+                ghost = ModData.copy(g)
+                ghost.from = g
+                shotGhostOf[shot] = ghost
+            end
+            ghost.pos, ghost.rotTB = shot.pos, shot.rot
+            n = n + 1
+            local out = shotsOut[n] or {}
+            shotsOut[n] = out
+            out.ghost, out.index = ghost, index
+        end
+    end
+    for i = #shotsOut, n + 1, -1 do shotsOut[i] = nil end
+    return shotsOut
 end
 
 ---draw3d: the flying props' move predictions, like the game's own objects'

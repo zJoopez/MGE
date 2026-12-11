@@ -140,9 +140,11 @@ end
 ---@param split table Drawer.split's
 ---@param props table<integer, table>? the props by atmo index; also atmo statics events move (their state, `static`:
 ---drawn where it says, sized by its sides; Drawer.changed after each move)
+---@param shots AtmoPlayProp[]? shots made in fights (Dynamics' s.shots, read live: each has its item)
 ---@return table drawer
-function Drawer.new(split, props)
-    local d = { cells = {}, cellList = {}, moving = {}, props = 0, stamp = 0, count = #split.items, drawn = 0 }
+function Drawer.new(split, props, shots)
+    local d = { cells = {}, cellList = {}, moving = {}, props = 0, stamp = 0, count = #split.items, drawn = 0,
+        shots = shots }
     for _, item in ipairs(split.items) do
         local prop = props and props[item.index]
         if prop then
@@ -417,16 +419,21 @@ local function collect(d, view, cap)
     local e = view and view.eye
     local ex, ey, ez = 0, 0, 0
     if e then ex, ey, ez = e[1], e[2], e[3] end
-    for _, item in ipairs(d.moving) do -- props first (few, not in cells)
-        local prop = item.prop
-        if not prop.entry then
-            local p = prop.pos
-            if onScreen(view, p[1], p[2], p[3], item.radius) then
-                n = n + 1
-                visible[n] = item
-                item.at, item.atRot = p, prop.rot
-                local dx, dy, dz = p[1] - ex, p[2] - ey, p[3] - ez
-                item.dist = dx * dx + dy * dy + dz * dz
+    for pass = 1, 2 do -- props first (few, not in cells), then shots (their props' copies, d.shots)
+        local list = d.moving
+        if pass == 2 then list = d.shots or {} end
+        for _, entry in ipairs(list) do
+            local item = pass == 1 and entry or entry.item
+            local prop = pass == 1 and item.prop or entry
+            if item and not prop.entry then
+                local p = prop.pos
+                if onScreen(view, p[1], p[2], p[3], item.radius) then
+                    n = n + 1
+                    visible[n] = item
+                    item.at, item.atRot = p, prop.rot
+                    local dx, dy, dz = p[1] - ex, p[2] - ey, p[3] - ez
+                    item.dist = dx * dx + dy * dy + dz * dz
+                end
             end
         end
     end

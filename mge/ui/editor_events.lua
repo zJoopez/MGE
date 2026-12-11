@@ -68,8 +68,8 @@ local HELP = "Changes in fights, with Atmo Play: When\n" ..
 
 local ATMO_HELP = "Changes props when something happens, with\n" ..
     "Atmo Play: a pool object carries the prop while\n" ..
-    "it acts. Shoot takes the nearest free prop of\n" ..
-    "its kind within 4 of the gun. Pick an event,\n" ..
+    "it acts. Shoot fires new copies of its ammo\n" ..
+    "(this prop or a picked one). Pick an event,\n" ..
     "the pencil edits it."
 
 local RATE_HELP = "How often Chase, Face, Orbit and Bob move\n" ..
@@ -429,7 +429,7 @@ local function setKind(items, index, kind, obj)
     local it = items[index]
     if it.kind == kind then return end
     local s = stateAt(obj, items, index, true)
-    it.kind, it.target, it.part, it.side, it.source, it.tilt = kind, nil, nil, nil, nil, nil
+    it.kind, it.target, it.part, it.side, it.source, it.tilt, it.ammo = kind, nil, nil, nil, nil, nil, nil
     if not Events.isOngoing(kind) then it.duration = nil end
     if kind == "pos" or kind == "rot" or kind == "sides" then
         it.values = fixed(copy3(s[kind]))
@@ -597,6 +597,7 @@ local function doText(it)
     if it.side and it.side ~= "x" then t = t .. " " .. it.side end
     if it.tilt then t = t .. " tilt" end
     for _, r in ipairs(it.values) do t = t .. " " .. Events.rangeText(r) end
+    if it.ammo then t = t .. " ammo " .. it.ammo end
     if it.duration then t = t .. " for " .. Events.rangeText(it.duration) end
     return t
 end
@@ -834,37 +835,31 @@ end
 Rows.object.events = function(holder, selected) buildEvents(holder, selected, false) end
 Rows.object.atmoEvents = function(holder, selected) buildEvents(holder, selected, true) end
 
----How many props of the prop's kind start within 4 of the gun's middle plus its half size (where shots come out:
----Dynamics.shoot takes the nearest free one there)
----@param obj FileParserEnvObj the prop
----@param gunId integer
----@return integer? nil when it can't be told
-local function ammo(obj, gunId)
-    local index = nil
-    for i, a in ipairs(ModData.parsed.atmo or {}) do
-        if a == obj then index = i end
+---The atmo prop named `name` (a Shoot's ammo), nil when there's none
+---@param name string
+---@return FileParserEnvObj?
+local function ammoProp(name)
+    for _, a in ipairs(ModData.parsed.atmo or {}) do
+        if a.atmoName == name then return Events.isProp(a) and a or nil end
     end
-    local gun = nil
-    for _, o in ipairs(ModData.parsed.env_obj) do
-        if o.id == gunId then gun = o end
+    return nil
+end
+
+---An atmo object's name, given one when it has none (shots name their ammo; Save names the rest mge_1, mge_2...)
+---@param obj FileParserEnvObj
+---@return string
+local function nameOf(obj)
+    if obj.atmoName then return obj.atmoName end
+    local used = {}
+    for _, a in ipairs(ModData.parsed.atmo or {}) do
+        if a.atmoName then used[a.atmoName] = true end
     end
-    if not index or not gun then return nil end
-    local _, props = MGE.Playable.colliders(ModData.parsed.atmo)
-    local mine = nil
-    for _, p in ipairs(props or {}) do
-        if p.index == index then mine = p end
-    end
-    if not mine then return nil end
-    local g, size = numbers(gun.props.pos), numbers(gun.props.sides)
-    local reach = AP_DYNAMICS.MATCH_FAR + math.max(size[1] or 1, size[2] or 1, size[3] or 1) / 2
-    local count = 0
-    for _, p in ipairs(props) do
-        if p.group == mine.group then
-            local d = math.sqrt((p.pos[1] - (g[1] or 0)) ^ 2 + (p.pos[2] - (g[2] or 0)) ^ 2 + (p.pos[3] - (g[3] or 0)) ^ 2)
-            if d - p.radius <= reach then count = count + 1 end
-        end
-    end
-    return count
+    local n = 0
+    repeat
+        n = n + 1
+    until not used["mge_" .. n]
+    obj.atmoName = "mge_" .. n
+    return obj.atmoName
 end
 
 ---@class EventsUI what the panel, the editor and the world view share
@@ -873,7 +868,7 @@ MGE.EventsUI = {
     selectionKey = selectionKey, sharedKinds = sharedKinds, write = write, copy3 = copy3, single = single,
     resultGhost = resultGhost, dragged = dragged, resultSetters = resultSetters, boxTarget = boxTarget,
     setKind = setKind, setWhen = setWhen, summary = summary, partText = partText, offReason = offReason,
-    offButton = offButton, choose = choose, refresh = refresh, ammo = ammo,
+    offButton = offButton, choose = choose, refresh = refresh, ammoProp = ammoProp, nameOf = nameOf,
     ---Picks a line (the editor closing on it)
     ---@param index integer
     pick = function(index)

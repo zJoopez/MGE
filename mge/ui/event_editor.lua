@@ -31,7 +31,7 @@ local WHOLE = { whole = true, step = 10, fineStep = 1 } -- frame fields
 ---@field selected FileParserEnvObj[] as it opened (reloads and undo make new tables: sessionObjects)
 ---@field key string the selection it's for (selKeys: they survive reloads and undo)
 ---@field atmo boolean the Atmo list's objects
----@field prop boolean props: Shoot counts their ammo
+---@field prop boolean props: Shoot picks their ammo
 
 ---@class EventEditor
 local Editor = {}
@@ -162,15 +162,25 @@ end
 ---Back after a pick: read again (written before it; the panel stayed usable), the picked object set if the event
 ---still takes it
 ---@param index integer
----@param field string "area" (touch), "object" (inside) or "source" (shoot)
----@param id integer? the picked object, nil: cancelled
-local function afterPick(index, field, id)
+---@param field string "area" (touch), "object" (inside), "source" (shoot) or "ammo" (a prop's shoot)
+---@param obj FileParserEnvObj? the picked object, nil: cancelled
+local function afterPick(index, field, obj)
     session = sameSelection() and newSession(index) or nil
     local s = session
     if not s then return end
     local it = s.items[index]
+    local id = obj and obj.kind ~= "atmo" and obj.id or nil
     local own = #s.selected == 1 and not s.atmo and id == s.selected[1].id
-    if not id then
+    if field == "ammo" then
+        if not obj then
+            -- cancelled
+        elseif not Events.isProp(obj) then
+            MGE.say("pick a prop for the ammo")
+        elseif it.kind == "shoot" then
+            local self = #s.selected == 1 and obj.selKey ~= nil and obj.selKey == s.selected[1].selKey
+            it.ammo = not self and UI.nameOf(obj) or nil
+        end
+    elseif not id then
         -- cancelled
     elseif field == "area" and it.when == "touch" then
         it.area = not own and id or nil -- its own: nil
@@ -343,11 +353,11 @@ local function pickObject(field)
     pickToken = pickToken + 1
     local token, chosen = pickToken, nil
     MGE.WorldSelect.startPick(function(obj)
-        if token == pickToken then chosen = obj.id end
+        if token == pickToken then chosen = obj end
     end, function()
         if token == pickToken then afterPick(s.index, field, chosen) end
-    end)
-    MGE.say("click an object (Esc cancels)")
+    end, field == "ammo")
+    MGE.say(field == "ammo" and "click a prop (Esc cancels)" or "click an object (Esc cancels)")
 end
 
 ---Area at / Size rows: the box's numbers
@@ -510,11 +520,15 @@ local function doLines(s, it)
         cellLine("From", cells)
         cellLine(label, { valueCell(get(1), set(1), 0, false, "speed", "Units a second."),
             spreadCell(get(1), set(1), 0, false, "+/-"), false })
-        if s.prop then -- props: a shot takes one of this kind near the gun
-            local n = UI.ammo(s.selected[1], it.source)
-            local text = n == nil and "Can't count: the gun isn't a mod object." or n == 0
-                and "None within 4 of the gun: it won't shoot." or n .. " of this kind within 4 of the gun"
-            cellLine("Ammo", { { caption = text } }, nil, "Shots take the nearest free prop of\nthis kind there.")
+        if s.prop then -- props: each shot is a new copy of the ammo
+            local missing = it.ammo and not UI.ammoProp(it.ammo)
+            cellLine("Ammo", {
+                { button = it.ammo or "This one", popup = "The prop each shot copies. Click,\nthen click a prop in the world.",
+                    onClick = function() pickObject("ammo") end },
+                it.ammo and { button = "This one", popup = "Shoots copies of this prop.",
+                    onClick = change(function() it.ammo = nil end) } or false,
+                missing and { caption = "No such prop: no shots." } or false,
+            }, nil, "Each shot is a new copy of this prop,\nflying from the gun.")
         end
     elseif kind == "orbit" then
         cellLine(label, { valueCell(get(1), set(1), nil, false, "x", "The point it circles."),
@@ -593,7 +607,8 @@ build = function()
     content = box:addChild({ pos = { 0, 0 }, size = { W, H } })
     content:addChild({ pos = { PAD, 0 }, size = { W - PAD * 2, TITLE_H } }):addAdaptedText(true,
         string.format("Event %d of %d", s.index, #s.items) .. (#s.selected > 1 and
-            string.format(" (%d objects)", #s.selected) or (s.atmo and " (" .. tostring(s.selected[1].atmoName) .. ")")
+            string.format(" (%d objects)", #s.selected) or (s.atmo and " (" .. (s.selected[1].atmoName or
+            "A" .. tostring(s.selected[1].id)) .. ")")
             or ""), nil, nil, Widgets.FONT, nil, Widgets.TITLE_SCALE)
     y = TITLE_H
     if it.raw then

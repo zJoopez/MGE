@@ -168,6 +168,7 @@ function Events.formatSpec(s)
     if s.side and s.side ~= "x" then add(s.side) end
     if s.tilt then add("tilt") end
     for _, r in ipairs(s.values or {}) do add(rangeText(r)) end
+    if s.ammo then add("ammo " .. s.ammo) end
     if s.duration then add("for " .. rangeText(s.duration)) end
     return table.concat(w, " ")
 end
