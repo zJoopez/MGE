@@ -290,10 +290,7 @@ local function openVideo(screens, mods)
     end
     local set, errors = Video.newSet(screens, mods)
     for _, err in ipairs(errors) do say(err) end
-    if set then
-        set:play()
-        Runtime.musicHint()
-    end
+    if set then set:play() end
     return set
 end
 
@@ -740,13 +737,6 @@ function Runtime.setFlight(level)
     Runtime.saveSettings()
     local loaded = state.loaded
     if loaded and loaded.dynamics then Dynamics.setLevel(loaded.dynamics, level) end
-end
-
----Says how to hear a video when the game's music is muted
-function Runtime.musicHint()
-    if not get_option then return end
-    local got, volume = pcall(get_option, "musicvolume")
-    if got and tonumber(volume) == 0 then say("music volume is 0: /music volume 64 for the video's sound") end
 end
 
 ---Videos on or off (the player's): off stops them and loads nothing, on starts them from the beginning

@@ -60,7 +60,7 @@ local ROW_H = Widgets.ROW_H
 local ROW_GAP = px(4)
 local SETTING_H = ROW_H + ROW_GAP
 local SECTION_H = px(26) -- section heading
-local CHOICE_ROWS = 8 -- UI size, Camera follow, Max draws, Shade, Snap, Detail, Ghosts, Distant
+local CHOICE_ROWS = 9 -- UI size, Camera follow, Music, Max draws, Shade, Snap, Detail, Ghosts, Distant
 local SHORTCUTS_H = SECTION_H + px(4)
 local CLOSE_H = Widgets.ROW_H
 local LABEL_W = px(150)
@@ -199,6 +199,14 @@ local function addConfigRow(label, help, choices, key)
 end
 
 addConfigRow("Camera follow", nil, ON_OFF, "cameraFollow")
+
+-- the game's own music volume, nothing in config.cfg
+do
+    local slider = MGE.AtmoPlay.Video.musicSlider(addRow(y, "Music", "The game's music volume.\nVideos play their sound at it."),
+        px(18))
+    slider.background.bgColor = TB_MENU_DEFAULT_DARKER_COLOR -- the track: the game's darkest is lost on the overlay
+    y = y + SETTING_H
+end
 
 ---A heading and one number field per setting
 ---@param name string

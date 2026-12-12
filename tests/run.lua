@@ -80,6 +80,7 @@ add_hook = add_hook or function() end
 get_option = get_option or function() return 0 end
 get_shader_option = get_shader_option or function(id) return id == 8 and { 0, 0.71, 0.71, 0 } or { 0, 0, 0, 0 } end
 remove_hooks = remove_hooks or function() end
+remove_hook = remove_hook or function() end
 
 local testDir = arg[0]:match("^(.*[/\\])") or "./"
 MGE = { scriptPath = testDir .. "../mge/", hookname = "mge_test", onQuit = {} }

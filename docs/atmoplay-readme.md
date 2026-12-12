@@ -38,12 +38,13 @@ which opens it again:
   one color stay apart where the game's lighting makes them look flat.
 - **Video**: On (default), a mod's video screens play from when it loads, as its maker set them (which, looping,
   the one heard). Off: none play or load, the screens stay black. Sound uses the game's music player, so it
-  replaces your music and needs music volume above 0 (`/music volume 64`). Far or small screens show a smaller
+  replaces your music and needs music volume above 0 (**Music** below). Far or small screens show a smaller
   picture (it looks the same there and loads faster), and when loading takes too long every video goes a size
   down. Loading another atmo stops the screens and their sound. Keep the `atmoplay/video` folder: frames are
   written there while it plays. A mod shared without its
   video (the video folders apart, no size limit): put each folder in `data/script/atmoplay/videos/<name>/`.
   Videos need Toribash 5.78: on 5.76 the screens stay black and silent.
+- **Music**: the game's music volume (the same as in its Settings), which videos play their sound at.
 - **Quit Atmo Play**: stops it and gives you your own atmo back.
 
 Your choices (and whether the window is open) are kept in `atmoplay.cfg`. Atmo Play stays quiet in the chat:

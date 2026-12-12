@@ -201,7 +201,7 @@ A box in the atmo can show a video, with sound, for players running **Atmo Play*
 - Screens can show different videos. Screens with the same one play in step and cost little more than one;
   each **different** video costs its own frame time, so keep those to a few.
 - Videos play when the mod loads; players can turn all of them off in Atmo Play's window. Only one is heard:
-  the game's music player plays one track.
+  the game's music player plays one track, at the game's music volume (**Settings → Music**).
 - Size and speed: the default is 360 pixels high, 24 fps, gray. 360-480 high stays sharp and light; 720 loads
   slowly (it plays full size only with one video on a fast PC). Each video also gets half and quarter height
   copies while they're 120+ high (~45% more): screens small on screen load those, and when loading takes too

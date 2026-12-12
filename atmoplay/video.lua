@@ -433,15 +433,28 @@ function Player:musicPath()
     return "data/script/" .. path
 end
 
+local QUIET_HOOKS = "atmoplay_music_quiet"
+
+---A music command without its chat lines ("Playing: ...", "Music stopped"), as the game's runCmd does it: silent
+---drops the command's echo, a console hook for the call its reply
+---@param args string
+function Video.music(args)
+    add_hook("console", QUIET_HOOKS, function() return 1 end)
+    local ok, err = pcall(run_cmd, "music " .. args, 0, true)
+    remove_hook("console", QUIET_HOOKS) -- never left on: it would hide all chat
+    if not ok then error(err, 0) end
+end
+local music = Video.music
+
 function Player:play()
     if self.state == "playing" then return end
     if self.state == "paused" then
-        if self.music then run_cmd("music resume") end
+        if self.music then music("resume") end
         self.start = self.start + (os.clock_real() - self.pausedAt)
     else
         local path = nil
         if not self.silent then path = self:musicPath() end
-        if path then run_cmd("music play " .. path) end
+        if path then music("play " .. path) end
         self.music, self.musicFile = path ~= nil, path
         self.start = os.clock_real()
     end
@@ -450,14 +463,50 @@ end
 
 function Player:pause()
     if self.state ~= "playing" then return end
-    if self.music then run_cmd("music pause") end
+    if self.music then music("pause") end
     self.state, self.pausedAt = "paused", os.clock_real()
 end
 
 function Player:stop()
     if self.state == "stopped" then return end
-    if self.music then run_cmd("music stop") end
+    if self.music then music("stop") end
     self.state, self.music = "stopped", false
+end
+
+Video.MUSIC_MAX = 128
+
+---The game's music volume, which videos' sound plays at
+---@return integer? volume 0-128, nil: unreadable
+function Video.musicVolume()
+    local got, volume = pcall(get_option, "musicvolume")
+    return got and tonumber(volume) or nil
+end
+
+---Sets the game's music volume: set_option changes a playing track at once and says nothing (/music volume
+---prints "Volume: n")
+---@param volume number 0-128, rounded
+---@return integer volume
+function Video.setMusicVolume(volume)
+    volume = math.max(0, math.min(Video.MUSIC_MAX, math.floor(volume + 0.5)))
+    set_option("musicvolume", volume)
+    return volume
+end
+
+---The music volume on the game's slider (Atmo Play's window, MGE's Settings): shown 0-100 like the game's settings,
+---live while dragged
+---@param parent UIElement the slider fills it
+---@param radius number? the knob's size
+---@return UISlider
+function Video.musicSlider(parent, radius)
+    local last
+    return TBMenu:spawnSlider2(parent, nil, Video.musicVolume() or 0,
+        ---@diagnostic disable-next-line: missing-fields, assign-type-mismatch
+        { maxValue = Video.MUSIC_MAX, maxValueDisp = 100, sliderRadius = radius },
+        function(value)
+            local volume = math.floor(value + 0.5)
+            if volume ~= last then last = Video.setMusicVolume(volume) end
+        end, function() last = nil end, nil,
+        function(value) return tostring(math.floor(value / Video.MUSIC_MAX * 100 + 0.5)) end)
 end
 
 ---Once a drawn frame: the frame due now (the first while stopped). Time runs on whether it's loaded or not
@@ -476,7 +525,7 @@ function Player:update(visible, mayLoad, coarser)
         if index > self.source.frames then
             index = 1
             if self.loop and self.state == "playing" then
-                if self.music then run_cmd("music play " .. self.musicFile) end
+                if self.music then music("play " .. self.musicFile) end
                 self.start = now
             else
                 self:stop()

@@ -1023,3 +1023,85 @@ T.test("video: slow frames without an fpscap option (5.76: get_option returns no
     get_option = saved
     assert(ok, err)
 end)
+
+T.test("video: music volume, rounded and kept 0-128, set silently (no /music volume)", function()
+    local saved = { get_option, rawget(_G, "set_option"), rawget(_G, "run_cmd") }
+    local options, commands = {}, {}
+    local ok, err = pcall(function()
+        get_option = function(name) return options[name] end
+        set_option = function(name, value) options[name] = value end
+        run_cmd = function(c) commands[#commands + 1] = c end
+        T.eq(Video.musicVolume(), nil, "unset: unreadable")
+        T.eq(Video.setMusicVolume(63.6), 64)
+        T.eq(Video.musicVolume(), 64)
+        T.eq(Video.setMusicVolume(200), 128, "past the top")
+        T.eq(Video.setMusicVolume(-3), 0)
+        T.eq(#commands, 0, "no command: /music volume prints a chat line")
+        get_option = function() error("no options") end
+        T.eq(Video.musicVolume(), nil, "an error: unreadable")
+    end)
+    get_option, set_option, run_cmd = saved[1], saved[2], saved[3]
+    assert(ok, err)
+end)
+
+T.test("video: music slider, 0-100 shown, set while dragged on whole changes", function()
+    local saved = { get_option, rawget(_G, "set_option"), rawget(_G, "TBMenu") }
+    local options, sets, spawned = { musicvolume = 64 }, 0, nil
+    local ok, err = pcall(function()
+        get_option = function(name) return options[name] end
+        set_option = function(name, value)
+            sets = sets + 1
+            options[name] = value
+        end
+        TBMenu = { spawnSlider2 = function(_, parent, rect, value, settings, onMove, onDown, onUp, label)
+            spawned = { value = value, settings = settings, onMove = onMove, onDown = onDown, label = label }
+            return spawned
+        end }
+        Video.musicSlider({}, 18)
+        T.eq(spawned.value, 64, "starts at the game's volume")
+        T.eq(spawned.settings.maxValue, 128)
+        T.eq(spawned.settings.maxValueDisp, 100)
+        T.eq(spawned.settings.sliderRadius, 18)
+        T.eq(spawned.label(64), "50")
+        spawned.onDown()
+        spawned.onMove(80.2)
+        spawned.onMove(79.9)
+        spawned.onMove(96.4)
+        T.eq(sets, 2, "only whole changes")
+        T.eq(options.musicvolume, 96)
+        options.musicvolume = 30 -- the game's Settings between drags
+        spawned.onDown()
+        spawned.onMove(96)
+        T.eq(options.musicvolume, 96, "a new drag sets even its last value")
+    end)
+    get_option, set_option, TBMenu = saved[1], saved[2], saved[3]
+    assert(ok, err)
+end)
+
+T.test("video: music commands go out silent with chat held for the call, the hook always removed", function()
+    local saved = { rawget(_G, "run_cmd"), add_hook, remove_hook }
+    local hooks, calls = {}, {}
+    local ok, err = pcall(function()
+        add_hook = function(event, set, fn) hooks[event .. "/" .. set] = fn end
+        remove_hook = function(event, set) hooks[event .. "/" .. set] = nil end
+        local function held()
+            local n = 0
+            for key, fn in pairs(hooks) do
+                if key:match("^console/") and fn() == 1 then n = n + 1 end
+            end
+            return n
+        end
+        run_cmd = function(c, online, silent) calls[#calls + 1] = { c, online, silent, held() } end
+        Video.music("stop")
+        T.eq(calls[1][1], "music stop")
+        T.eq(calls[1][2], 0, "offline")
+        T.eq(calls[1][3], true, "silent")
+        T.eq(calls[1][4], 1, "chat lines dropped during the call")
+        T.eq(next(hooks), nil, "removed after")
+        run_cmd = function() error("game error") end
+        T.throws(function() Video.music("play x.ogg") end, "game error")
+        T.eq(next(hooks), nil, "removed after an error too")
+    end)
+    run_cmd, add_hook, remove_hook = saved[1], saved[2], saved[3]
+    assert(ok, err)
+end)

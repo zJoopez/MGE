@@ -132,7 +132,14 @@ gray 192 19 MB. 640x352: full color 640 MB, 256 colors 222, 64 colors 140.
 - Writes: binary, byte-exact, under data/script and `custom/`. **Writing into a missing folder crashes; scripts
   can't create folders**, except `add_replay_subfolder` under `replay/`.
 - Sound: `run_cmd("music play <path>.ogg")`, `pause` / `resume` / `stop` / `volume 0-128`; in sync; no seek;
-  replaces the player's music. At music volume 0 Atmo Play says how to raise it.
+  replaces the player's music.
+- Music volume (2026-12-12, `tools/music_volume_probe.lua`): `set_option("musicvolume", n)` changes a playing
+  track at once and prints nothing; `/music volume n` prints "Volume: n". Both change `get_option`; neither
+  writes `default.cfg` then. Music slider in Atmo Play's window and MGE's Settings (`Video.musicSlider`):
+  set_option while dragged. The 0-volume chat hint is gone (the slider replaces it).
+- Each `/music` command prints its reply ("Playing: path", "Music stopped") and the command itself:
+  `Video.music` sends them silent with a console hook returning 1 for the call (the game's runCmd
+  `CMD_ECHO_FORCE_DISABLED`).
 - `/lm` of a 55 MB raw-block mod: no freeze.
 - Thin `draw_box` from the front: y face u 0-0.8 v 0-0.25 upright; z face (rot x 90) v 0.25-0.5; y from behind v
   0.5-0.75 turned 180; z from behind v 0.75-1 turned 180. End faces u 0.8-1 (0.8 measured to 0.001).

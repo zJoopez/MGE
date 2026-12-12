@@ -1,4 +1,4 @@
--- Atmo Play's window in MGE's look: Detail, Ghosts, Distant, Max draws, Shade, Video and Quit, the current choices
+-- Atmo Play's window in MGE's look: Detail, Ghosts, Distant, Max draws, Shade, Video, Music and Quit, the current choices
 -- lit (nothing redrawn per frame). The cross hides it behind a small "AP" button. Only atmoplay.lua loads this
 local NS = ATMOPLAY_LOADING
 
@@ -99,6 +99,14 @@ local function choiceRow(parent, y, label, set, get, choices, c, nearest)
     end
 end
 
+---The game's music volume, which videos play at
+local function musicRow(parent, y)
+    local text = parent:addChild({ pos = { 0, y }, size = { UI.LABEL_W, UI.ROW_H } })
+    text:addAdaptedText(true, "Music", nil, nil, FONTS.LMEDIUM, LEFTMID, UI.TEXT_SCALE)
+    local holder = parent:addChild({ pos = { UI.LABEL_W, y }, size = { parent.size.w - UI.LABEL_W, UI.ROW_H } })
+    UI.music = NS.Video.musicSlider(holder)
+end
+
 ---Builds the window (hidden until UI.show)
 local function build()
     local c = colors()
@@ -118,7 +126,7 @@ local function build()
         { "Shade", Runtime.setShade, "shade", onOff },
         { "Video", Runtime.setVideo, "video", onOff },
     }
-    local h = UI.BAR_H + UI.PAD + #rows * (UI.ROW_H + UI.GAP) + UI.PAD + UI.ROW_H + UI.PAD
+    local h = UI.BAR_H + UI.PAD + (#rows + 1) * (UI.ROW_H + UI.GAP) + UI.PAD + UI.ROW_H + UI.PAD -- + Music
     local pos = UI.position()
     local window = UIElement.new({
         globalid = TB_MENU_HUB_GLOBALID,
@@ -169,7 +177,8 @@ local function build()
         choiceRow(content, y, row[1], row[2], function() return settings[field] end, row[4], c, row[5])
         y = y + UI.ROW_H + UI.GAP
     end
-    y = y + UI.PAD
+    musicRow(content, y)
+    y = y + UI.ROW_H + UI.GAP + UI.PAD
     button(content, 0, y, content.size.w, UI.ROW_H, "Quit Atmo Play", function() run(Runtime.stop) end, c)
 
     window:hide(true)
@@ -192,6 +201,8 @@ function UI.refresh()
     for _, l in ipairs(UI.lit or {}) do
         if alive(l.btn) then l.btn.bgColor = l.isOn() and c.active or c.bg end
     end
+    -- Settings or /music volume may have changed it
+    if alive(UI.music) then UI.music.setValue(NS.Video.musicVolume() or 0) end
     if not UI.shown() then
         if not alive(UI.launcher) then pcall(buildLauncher) end
         if alive(UI.launcher) then
@@ -237,7 +248,7 @@ function UI.close()
     for _, e in ipairs({ UI.window, UI.launcher }) do
         if alive(e) then pcall(function() e:kill() end) end
     end
-    UI.window, UI.launcher, UI.lit, UI.closed = nil, nil, nil, true
+    UI.window, UI.launcher, UI.lit, UI.music, UI.closed = nil, nil, nil, nil, true
 end
 
 NS.UI = UI
