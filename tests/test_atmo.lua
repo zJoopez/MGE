@@ -159,6 +159,25 @@ T.test("reloads keep the layer: mod files have none", function()
     T.ok(not FileHandler.modText(ModData.parsed):find("pos 1 1 1", 1, true), "and the mod text without it")
 end)
 
+T.test("a mod whose file is gone counts as missing until it's read; built-in classic doesn't", function()
+    local saved = { MGE.modFolder, MGE.modPath, MGE.modName }
+    get_obj_pos = function() return nil end
+    local function read(name, path)
+        MGE.modFolder, MGE.modName, MGE.modPath = "", name, path
+        ModData.reloadObjects()
+        return ModData.missing, #ModData.parsed.env_obj
+    end
+    T.files["here.tbm"] = "env_obj 1\n   pos 0 0 0\n"
+    local missing, count = read("here.tbm", "here.tbm")
+    T.ok(not missing and count == 1, "read")
+    missing, count = read("gone.tbm", nil)
+    T.ok(missing and count == 0, "no such file")
+    T.ok(read("here.tbm", "gone.tbm"), "found, but not readable")
+    T.ok(not read("here.tbm", "here.tbm"), "back again: read")
+    T.ok(not read("classic", nil), "built-in classic has no file to miss")
+    MGE.modFolder, MGE.modPath, MGE.modName = saved[1], saved[2], saved[3]
+end)
+
 -- every atmo in data/atmospheres (the game's own and the players'): read and written again, nothing the
 -- game reads is lost. Needs the folder next to MGE (data/script/mge -> data/atmospheres) and a shell for
 -- the listing, otherwise skipped

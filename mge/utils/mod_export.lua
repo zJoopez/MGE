@@ -29,6 +29,7 @@ local SHAPE = {
 ---@field parsed FileParserResult
 ---@field freeIds FreeIdHolder
 ---@field jointIds table<integer, boolean> object ids linked to a joint
+---@field missing boolean? the loaded mod's file couldn't be read: the data is empty (MGE.sourceRead)
 ---@field loadedHeader AtmoPlayHeader? the opened mod's Atmo Play header (playable or drawn)
 local ModData = {}
 
@@ -408,12 +409,16 @@ function ModData.reloadObjects()
     local playable = ModData.parsed and ModData.parsed.playable
     init()
     ModData.loadedPlayable, ModData.loadedAtmo, ModData.loadedHeader = nil, nil, nil
+    -- until the file is read: the data is empty then while the game shows the mod (built-in classic has no .tbm)
+    ModData.missing = MGE.modPath ~= nil or tostring(MGE.modName or ""):match("%.tbm$") ~= nil
     local marked = {} -- Atmo Play's blocks (pools, a fire log): in the world, not the data
 
     if MGE.modPath then
         -- a playable or drawn mod: its pool / atmo lines aren't parsed as the mod
         local scan = MGE.Atmo and MGE.Atmo.scan(MGE.modPath) -- kept for the preview's Atmo.videos
-        local lines = FileHandler.readModLines(MGE.modFolder .. MGE.modPath, scan) or {}
+        local lines = FileHandler.readModLines(MGE.modFolder .. MGE.modPath, scan)
+        ModData.missing = lines == nil
+        lines = lines or {}
         local split = MGE.Playable and MGE.Playable.split(lines)
         marked = split and split.pool or {}
         ModData.loadedHeader = split and split.header -- a drawn mod's too: its eventrate
@@ -430,8 +435,6 @@ function ModData.reloadObjects()
         FileHandler.splitSharedPlayers(ModData.parsed, count)
         repairModels()
         ModData.jointIds = getJointIds(ModData.parsed.env_obj_joint)
-    elseif tostring(MGE.modName or ""):match("%.tbm$") then
-        MGE.say("Mod not found") -- built-in classic has no .tbm: nothing to say
     end
     ModData.parsed.atmo = atmo
     ModData.parsed.playable = playable

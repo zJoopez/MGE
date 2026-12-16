@@ -197,6 +197,7 @@ function MGE.updateSource()
     MGE.modName = get_game_rules().mod
     MGE.modPath = resolveModPath(MGE.modName)
     ModData.reloadObjects()
+    if ModData.missing then MGE.say("can't find this mod's file, so it can't be edited: load a mod again") end
 end
 
 function MGE.loadMod(name)
@@ -292,10 +293,31 @@ local function writeWorkingCopy()
     return FileHandler.WriteMod(MGE.Playable.withLog(parsed), MGE.modFolder .. MGE.workPath) -- atmo events' log
 end
 
+---Asked before anything is written. Without the mod's file (deleted, renamed, unreadable for a moment) the data is empty
+---while the game shows the mod: an edit or a save would put the empty data in its place. Reads the file again instead;
+---the edit just made went into the empty data and is dropped
+---@return boolean ok the data is the loaded mod's
+function MGE.sourceRead()
+    if not ModData.missing then return true end
+    MGE.updateSource()
+    if not ModData.missing then
+        if not isSaveOutput(MGE.modPath) then MGE.setSource(MGE.modPath) end
+        loadSourceAtmo()
+        MGE.snapshotGamerules()
+        MGE.say("read the mod's file again: now repeat what you did")
+    end
+    History.reset()
+    MGE.SelectionHistory.reset()
+    MGE.appliedKey = MGE.dataKey()
+    MGE.Main.updateWindow()
+    return false
+end
+
 ---Writes the working copy without a reload, for edits only MGE reads (group lines): the file keeps them over a
 ---script restart. Counts as applied only if nothing else was waiting (live moves still go in at the next restart)
 ---@param wasApplied boolean the data matched the working copy before this edit
 function MGE.writeQuietly(wasApplied)
+    if not MGE.sourceRead() then return end
     local loaded = MGE.Playable.loadedKey -- what the game has: no reload, no change
     local written = writeWorkingCopy()
     MGE.Playable.loadedKey = loaded
@@ -304,6 +326,7 @@ end
 
 ---Writes the working copy and reloads it, so the game shows the edits
 function MGE.apply()
+    if not MGE.sourceRead() then return end
     local spelling = MGE.modName == MGE.workSpellings[1] and MGE.workSpellings[2] or MGE.workSpellings[1]
     MGE.syncGamerules()
     local written = writeWorkingCopy()
@@ -500,6 +523,7 @@ end
 ---@param title string
 ---@param write fun(name: string) name with the prefix
 function MGE.askExportName(title, write)
+    if not MGE.sourceRead() then return end
     askName(title, "File name (" .. MGE.EXPORT_PREFIX .. " is added)", MGE.saveTargetName(), function(name)
         write(MGE.EXPORT_PREFIX .. name)
     end)
@@ -584,6 +608,7 @@ end
 
 ---Save / Ctrl + S: writes MGE.saveTarget(), asking first when that replaces a file that isn't the source
 function MGE.save()
+    if not MGE.sourceRead() then return end
     if MGE.Video.writing() then -- the export may be copying video out of the file Save would write
         MGE.say("wait for the video export to finish, then save")
         return
@@ -655,8 +680,10 @@ end
 add_hook("match_begin", MGE.hookname, function()
     local path, name = MGE.modPath, get_game_rules().mod
     local newPath = resolveModPath(name)
-    -- switching between the working copy's two spellings isn't a mod switch
-    local switchedMod = path ~= newPath and not (isSaveOutput(path) and isSaveOutput(newPath))
+    -- switching between the working copy's two spellings isn't a mod switch; a mod whose file couldn't be read counts
+    -- as one: it may be there now
+    local switchedMod = ModData.missing == true
+        or path ~= newPath and not (isSaveOutput(path) and isSaveOutput(newPath))
     -- the same mod restarted by the game (rules applied in its menu, a new fight): MGE's data stays, history too.
     -- Reading the file again would drop edits only MGE and the game objects have (moves)
     local kept = not switchedMod and not MGE.reloadPending and ModData.parsed ~= nil
