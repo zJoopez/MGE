@@ -11,6 +11,7 @@ local JointBalls = {}
 MGE.JointBalls = JointBalls
 
 local HELPER, BALL, LOCK = "#mge helper", "#mge ball", "#mge lock"
+local AXIS = "#mge axis" -- a joint's own axis line, where the file has another
 local MASS_SHARE = 1 / 3 -- of the object's mass, so the two weigh the same together (as measured)
 local DEFAULT_MASS = 0.1
 local RADIUS = 0.05 -- at most; smaller in thin objects
@@ -109,6 +110,18 @@ function JointBalls.sharedAxis(Ra, Rb)
     return { v[1] / l, v[2] / l, v[3] / l }
 end
 
+---@param Ra number[][]
+---@param Rb number[][]
+---@return boolean the same pose (to about half a degree), however the rot lines spell it
+local function samePose(Ra, Rb)
+    for k = 1, 3 do
+        if (Ra[1][k] - Rb[1][k]) ^ 2 + (Ra[2][k] - Rb[2][k]) ^ 2 + (Ra[3][k] - Rb[3][k]) ^ 2 >= SAME ^ 2 then
+            return false
+        end
+    end
+    return true
+end
+
 ---@param obj FileParserEnvObj
 ---@return number
 local function radiusIn(obj)
@@ -122,7 +135,54 @@ end
 ---@field balls { obj: FileParserEnvObj, frame: number[][], rot: string, id: integer, lockId: integer }[]
 ---@field of table<FileParserEnvObjJoint, table> the ball that stands in, by joint
 ---@field ends table<FileParserEnvObjJoint, integer> the end (1, 2) it stands in for
+---@field axis table<FileParserEnvObjJoint, string> the written axis line of joints whose ball stands in for the first of
+---two dynamic ends: in the second's frame, so the hinge keeps its line in the world
 ---@field short FileParserEnvObjJoint[] joints whose helper has no object or joint id left
+
+---@class JointBallSpot one ball: in obj, posed like frame
+---@field obj FileParserEnvObj
+---@field frame number[][]
+---@field rot string
+---@field ball table?
+
+---Moves joints to spots they can share while that needs fewer balls, starting from their first spots: a hub joined to
+---wheels posed alike takes one ball, not one per wheel (tools/ballend_probe.lua: it holds as well)
+---@param needs { spots: JointBallSpot[] }[]
+---@param spots JointBallSpot[]
+---@return table<table, integer> the spot taken, by need
+local function choose(needs, spots)
+    local choice = {}
+    for _, need in ipairs(needs) do choice[need] = 1 end
+    local function count()
+        local used, n = {}, 0
+        for _, need in ipairs(needs) do
+            local spot = need.spots[choice[need]]
+            if not used[spot] then used[spot], n = true, n + 1 end
+        end
+        return n
+    end
+    local best, better = count(), true
+    while better do
+        better = false
+        for _, spot in ipairs(spots) do
+            local moved = {}
+            for _, need in ipairs(needs) do
+                for i, s in ipairs(need.spots) do
+                    if s == spot and choice[need] ~= i then moved[need], choice[need] = choice[need], i end
+                end
+            end
+            if next(moved) then
+                local n = count()
+                if n < best then
+                    best, better = n, true
+                else
+                    for need, i in pairs(moved) do choice[need] = i end
+                end
+            end
+        end
+    end
+    return choice
+end
 
 ---The balls the joints with a helper need now. Ids from the top: new objects and joints take the lowest
 ---@param parsed FileParserResult
@@ -135,9 +195,15 @@ function JointBalls.plan(parsed)
     for _, obj in ipairs(parsed.env_obj or {}) do byId[obj.id] = obj end
     local usedJoints = {}
     for _, joint in ipairs(parsed.env_obj_joint) do usedJoints[joint.id] = true end
-    local isStatic = MGE.ModData.isStatic
-    local nextObj, nextJoint = MGE.MAX_NONSTATIC_OBJECTS, MGE.MAX_ENV_JOINTS
-    local plan, shared = { balls = {}, of = {}, ends = {}, short = {} }, {}
+    local isStatic, fmt = MGE.ModData.isStatic, MGE.FileHandler.formatNumbers
+    local spots, needs = {}, {}
+    local function spotFor(obj, frame, rot) -- one per object and pose
+        for _, spot in ipairs(spots) do
+            if spot.obj == obj and samePose(spot.frame, frame) then return spot end
+        end
+        spots[#spots + 1] = { obj = obj, frame = frame, rot = rot }
+        return spots[#spots]
+    end
     for _, joint in ipairs(parsed.env_obj_joint) do
         local A, B = byId[joint.obj1], byId[joint.obj2]
         local which = A and B and A ~= B and JointBalls.helper(joint) and not isLock(joint)
@@ -151,24 +217,37 @@ function JointBalls.plan(parsed)
             local line = { a[1] / l, (a[2] or 0) / l, (a[3] or 0) / l }
             local own = Mat3.apply(Mat3.transpose(R), Mat3.apply(Ro, line))
             if (own[1] - line[1]) ^ 2 + (own[2] - line[2]) ^ 2 + (own[3] - line[3]) ^ 2 >= SAME ^ 2 then
-                local rot = static and "0 0 0" or other.props.rot or "0 0 0"
-                local key = obj.id .. "|" .. rot
-                local ball = shared[key]
-                if not ball then
-                    while nextObj > 0 and byId[nextObj] do nextObj = nextObj - 1 end
-                    while nextJoint > 0 and usedJoints[nextJoint] do nextJoint = nextJoint - 1 end
-                    if nextObj > 0 and nextJoint > 0 then
-                        ball = { obj = obj, frame = Ro, rot = rot, id = nextObj, lockId = nextJoint }
-                        plan.balls[#plan.balls + 1], shared[key] = ball, ball
-                        nextObj, nextJoint = nextObj - 1, nextJoint - 1
-                    end
+                -- the line as the other end reads it; of two dynamic ends the ball can stand in for the first too,
+                -- posed like the second, the line then in the second's frame
+                local need = { joint = joint, ends = { which },
+                    spots = { spotFor(obj, Ro, static and "0 0 0" or other.props.rot or "0 0 0") } }
+                if not static then
+                    need.ends[2], need.spots[2] = 3 - which, spotFor(other, R, obj.props.rot or "0 0 0")
+                    need.axis = fmt(own[1] * l, own[2] * l, own[3] * l)
                 end
-                if ball then
-                    plan.of[joint], plan.ends[joint] = ball, which
-                else
-                    plan.short[#plan.short + 1] = joint
-                end
+                needs[#needs + 1] = need
             end
+        end
+    end
+    local choice = choose(needs, spots)
+    local nextObj, nextJoint = MGE.MAX_NONSTATIC_OBJECTS, MGE.MAX_ENV_JOINTS
+    local plan = { balls = {}, of = {}, ends = {}, axis = {}, short = {} }
+    for _, need in ipairs(needs) do
+        local spot = need.spots[choice[need]]
+        if not spot.ball then
+            while nextObj > 0 and byId[nextObj] do nextObj = nextObj - 1 end
+            while nextJoint > 0 and usedJoints[nextJoint] do nextJoint = nextJoint - 1 end
+            if nextObj > 0 and nextJoint > 0 then
+                spot.ball = { obj = spot.obj, frame = spot.frame, rot = spot.rot, id = nextObj, lockId = nextJoint }
+                plan.balls[#plan.balls + 1] = spot.ball
+                nextObj, nextJoint = nextObj - 1, nextJoint - 1
+            end
+        end
+        if spot.ball then
+            plan.of[need.joint], plan.ends[need.joint] = spot.ball, need.ends[choice[need]]
+            if choice[need] == 2 then plan.axis[need.joint] = need.axis end
+        else
+            plan.short[#plan.short + 1] = need.joint
         end
     end
     return plan
@@ -222,6 +301,18 @@ function JointBalls.expand(parsed)
         if ball then
             local moved = copy(joint)
             if plan.ends[joint] == 1 then moved.obj1 = ball.id else moved.obj2 = ball.id end
+            local axis = plan.axis[joint]
+            if axis then
+                -- after the helper's line: a file read back is written the same again
+                local mark, at = { raw = AXIS .. " " .. (joint.props.axis or "-") }, nil
+                moved.props, moved.lines = copy(joint.props), {}
+                for _, entry in ipairs(joint.lines or {}) do
+                    moved.lines[#moved.lines + 1] = entry
+                    if not at and after(entry, HELPER) then at = #moved.lines + 1 end
+                end
+                table.insert(moved.lines, at or #moved.lines + 1, mark)
+                moved.props.axis = axis
+            end
             joint = moved
         end
         out.env_obj_joint[#out.env_obj_joint + 1] = joint
@@ -278,6 +369,14 @@ function JointBalls.restore(parsed)
         local isLock = marked(joint, LOCK) and (owner[joint.obj1] or owner[joint.obj2])
         if not isLock then
             joint.obj1, joint.obj2 = owner[joint.obj1] or joint.obj1, owner[joint.obj2] or joint.obj2
+            local axis = marked(joint, AXIS)
+            if axis then -- its own line back ("-": none; the file's axis line keeps its place for the next write)
+                local lines = {}
+                for _, entry in ipairs(joint.lines) do
+                    if not after(entry, AXIS) then lines[#lines + 1] = entry end
+                end
+                joint.lines, joint.props.axis = lines, axis ~= "-" and axis or nil
+            end
             joints[#joints + 1] = joint
         end
     end

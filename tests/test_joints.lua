@@ -384,6 +384,98 @@ T.test("joints: balls: one for two hinges on one box, for one of two dynamic box
     end)
 end)
 
+T.test("joints: balls: other ends in the same pose share one, however their rot lines spell it", function()
+    withMod({ object(1, "0", "0 0 0", { rot = "0 0 20" }), object(2, "0", "2 0 0", { rot = "0 0 50" }),
+        object(3, "0", "0 2 0", { rot = "360 0 20" }), object(4, "0", "0 4 0", { rot = "0 0 21" }),
+        object(5, "8", "0 6 0", { rot = "0 0 70" }), object(6, "0", "0 8 0", { rot = "0 360 0" }) },
+        { hinge(1, 1, 2, "1 0 0"), hinge(2, 3, 2, "1 0 0"), hinge(3, 4, 2, "1 0 0"), hinge(4, 5, 2, "1 0 0"),
+            hinge(5, 6, 2, "1 0 0") }, function(_, parsed)
+            helpers(parsed)
+            local raw = written(parsed)
+            T.eq(#raw.env_obj .. " " .. #raw.env_obj_joint, "9 8",
+                "20 and 360 0 20 share, 21 has its own, a static and 0 360 0 share")
+            T.ok(holds(raw), "all hold")
+        end)
+end)
+
+---A hub (object 1) and wheels posed alike (2, 3, 4), the hub first in each joint unless `wheelFirst`
+local function hub(wheelFirst, axis, extra, rot)
+    local objects = { object(1, "0", "0 0 0") }
+    local joints = {}
+    for id = 2, 4 do
+        objects[id] = object(id, "0", "0 " .. id .. " 0", { rot = rot or "90 0 0" })
+        joints[#joints + 1] = wheelFirst and hinge(id - 1, id, 1, axis) or hinge(id - 1, 1, id, axis)
+        if axis == false then joints[#joints].props.axis = nil end
+    end
+    for _, o in ipairs(extra or {}) do objects[#objects + 1] = o end
+    return objects, joints
+end
+
+T.test("joints: balls: a hub joined to wheels posed alike takes one ball, whichever end each joint names first", function()
+    local objects, joints = hub(false)
+    withMod(objects, joints, function(_, parsed)
+        helpers(parsed)
+        local raw, lines = written(parsed)
+        T.eq(#raw.env_obj .. " " .. #raw.env_obj_joint, "5 4", "one ball, not three")
+        T.ok(holds(raw), "all hold")
+        local by = {}
+        for _, o in ipairs(raw.env_obj) do by[o.id] = o end
+        T.eq(by[48].props.pos .. " " .. by[48].props.rot, "0 0 0 90 0 0", "in the hub, posed like the wheels")
+        for _, j in ipairs(raw.env_obj_joint) do
+            if j.id <= 3 then
+                T.eq(j.obj1, 48, "joint " .. j.id .. ": the ball stands in for the hub")
+                local R = Mat3.fromRotLine(MGE.FileHandler.numbers(by[j.obj2].props.rot))
+                T.nearList(Mat3.apply(R, MGE.FileHandler.numbers(j.props.axis)), { 0, 1, 0 }, 1e-6,
+                    "joint " .. j.id .. ": its line in the world as the hub read it")
+            else
+                T.eq(j.obj1 .. " " .. j.obj2, "1 48", "the lock on the hub")
+            end
+        end
+        local back = MGE.FileHandler.parseLines(lines)
+        T.eq(#back.env_obj .. " " .. #back.env_obj_joint, "4 3", "read back: folded in")
+        for _, j in ipairs(back.env_obj_joint) do
+            T.eq(j.obj1 .. " " .. j.props.axis, "1 0 1 0", "joint " .. j.id .. ": its ends and line as they were")
+        end
+        T.eq(MGE.FileHandler.modText(back), table.concat(lines, "\n"), "and written the same again")
+    end)
+    objects, joints = hub(true)
+    withMod(objects, joints, function(_, parsed)
+        helpers(parsed)
+        local raw, lines = written(parsed)
+        T.eq(#raw.env_obj, 5, "wheels first: one ball too")
+        T.ok(holds(raw) and not table.concat(lines, "\n"):find("#mge axis", 1, true), "holds, the lines as they are")
+    end)
+    objects, joints = hub(false, false, nil, "0 0 90")
+    withMod(objects, joints, function(_, parsed)
+        helpers(parsed)
+        local raw, lines = written(parsed)
+        T.ok(#raw.env_obj == 5 and holds(raw), "no axis line (about x): one ball, holds")
+        local back = MGE.FileHandler.parseLines(lines)
+        T.eq(back.env_obj_joint[1].props.axis, nil, "read back without one")
+        T.eq(MGE.FileHandler.modText(back), table.concat(lines, "\n"), "and written the same again")
+    end)
+end)
+
+T.test("joints: balls: the end only changes when that saves a ball", function()
+    withMod({ object(1, "0", "0 0 0"), object(2, "0", "0 2 0", { rot = "90 0 0" }) }, { hinge(1, 1, 2) }, function(_, parsed)
+        helpers(parsed)
+        local raw = written(parsed)
+        T.eq(raw.env_obj_joint[2].obj1 .. " " .. raw.env_obj_joint[2].obj2, "2 48", "one joint: the ball in the second")
+    end)
+    -- each wheel also hangs on a rod posed like the hub: their balls are needed anyway, the hub's joints share them
+    local objects, joints = hub(false, nil, { object(5, "0", "3 2 0"), object(6, "0", "3 3 0"), object(7, "0", "3 4 0") })
+    for id = 2, 4 do joints[#joints + 1] = hinge(id + 2, id + 3, id) end
+    withMod(objects, joints, function(_, parsed)
+        helpers(parsed)
+        local raw = written(parsed)
+        T.eq(#raw.env_obj .. " " .. #raw.env_obj_joint, "10 9", "three balls, one per wheel, none in the hub")
+        T.ok(holds(raw), "all hold")
+        for _, j in ipairs(raw.env_obj_joint) do
+            if j.id <= 3 then T.eq(j.obj1, 1, "joint " .. j.id .. ": on the hub as it is") end
+        end
+    end)
+end)
+
 T.test("joints: locks hold at any angle: an axis both ends share, none without an axis line; no ball", function()
     withMod({ object(1, "8", "0 0 0"), object(2, "0", "2 0 0") }, { hinge(1, 1, 2), hinge(2, 1, 2) }, function(turn, parsed, said)
         parsed.env_obj_joint[1].props.range = "0 0"
