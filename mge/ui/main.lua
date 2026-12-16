@@ -434,6 +434,7 @@ local joint_list = dofile(MGE.scriptPath .. "ui/joint_list.lua")
 dofile(MGE.scriptPath .. "ui/player_list.lua")
 local part_list = dofile(MGE.scriptPath .. "ui/part_list.lua")
 local editor = dofile(MGE.scriptPath .. "ui/editor.lua")
+dofile(MGE.scriptPath .. "ui/part_import_overlay.lua") -- after the editor (its rows)
 
 ---Shows the shown list's tab row and active panel
 function Main.applyTab()

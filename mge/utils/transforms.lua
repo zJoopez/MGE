@@ -771,22 +771,7 @@ local WORLD_AXES = { { 1, 0, 0 }, { 0, 1, 0 }, { 0, 0, 1 } }
 ---@param obj FileParserEnvObj
 ---@return table?
 local function contactShape(obj)
-    local p = positionOf(obj)
-    local sx, sy, sz = sidesOf(obj)
-    local shape, axes = shapeIdOf(obj), getLocalAxes(obj)
-    if shape == SHAPE.SPHERE then return { kind = "round", c = p, a = { 0, 0, 0 }, r = sx } end
-    if shape == SHAPE.CAPSULE then
-        local z = axes[3]
-        return { kind = "round", c = p, a = { z[1] * sy / 2, z[2] * sy / 2, z[3] * sy / 2 }, r = sx }
-    end
-    local aligned = true
-    for i = 1, 3 do
-        local a = axes[i]
-        local big = math.max(math.abs(a[1]), math.abs(a[2]), math.abs(a[3]))
-        if big < 1 - 1e-6 then aligned = false end
-    end
-    if aligned then return nil end
-    return { kind = "box", c = p, axes = axes, half = { sx / 2, sy / 2, sz / 2 } }
+    return MGE.Contact.shape(Shape.nameOf(shapeIdOf(obj)), positionOf(obj), { sidesOf(obj) }, getLocalAxes(obj))
 end
 
 ---How far an object's surface is from its center along d (world, unit)

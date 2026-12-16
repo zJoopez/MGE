@@ -542,5 +542,25 @@ function assetsView.openImport()
     })
 end
 
+---Import on the Parts tab: picks an object asset to add as body parts (ui/part_import_overlay.lua)
+function assetsView.openPartsImport()
+    MGE.FilePicker.open({
+        title = "Import Objects as Parts",
+        root = "data/script/" .. ASSET_DIR .. "/" .. ASSET_FOLDERS.obj,
+        rootLabel = "assets/" .. ASSET_FOLDERS.obj,
+        extension = "tbm",
+        keepExtension = true,
+        selected = lastImported.obj,
+        confirmLabel = "Next",
+        emptyText = "No folders or assets here, Export on the Objects tab saves to assets/" .. ASSET_FOLDERS.obj,
+        onConfirm = function(path)
+            lastImported.obj = path
+            local file = ASSET_DIR .. "/" .. ASSET_FOLDERS.obj .. "/" .. path
+            if path:find("%.%.") or not Files.Exists(file) then return MGE.say("Asset not found") end
+            MGE.PartImportOverlay.open(FileHandler.ParseMod(file), (path:gsub("^.*/", "")))
+        end,
+    })
+end
+
 MGE.Assets = assetsView
 return assetsView

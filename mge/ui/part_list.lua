@@ -317,7 +317,7 @@ function PartList.addLimbs()
         end
         if mirrorX then
             for _, n in ipairs(bodies) do
-                local twin = BodyParts.twin(n, section, "body")
+                local twin = BodyParts.mirrorTwin(n, section, "body")
                 if twin and not seen[twin] then parents[#parents + 1], seen[twin] = twin, true end
             end
         end
@@ -359,6 +359,56 @@ function PartList.connectSelected()
         if not joint then problems[#problems + 1] = "P" .. player .. ": " .. tostring(why) end
     end)
     sayProblems(problems)
+end
+
+---Cut off on the selected hands and feet (Mirror doesn't count: usually one is wanted), or put back when all of them
+---are cut off. One undo step
+function PartList.cutSelected()
+    local state = PartList.cutState()
+    if not state.any then
+        MGE.say(state.why or "select a foot or a hand to cut off")
+        return
+    end
+    local done, problems = {}, {}
+    PartList.edit(function(section, player, bodies)
+        for _, name in ipairs(bodies) do
+            local ok, why
+            if state.back then ok, why = BodyParts.putBack(section, name) else ok, why = BodyParts.cutOff(section, name) end
+            if ok then
+                done[#done + 1] = state.back and name or (name .. " is loose, " .. ok .. " took its place")
+            else
+                problems[#problems + 1] = "P" .. player .. ": " .. tostring(why)
+            end
+        end
+    end)
+    sayProblems(problems)
+    if #done == 0 then return end
+    MGE.say(table.concat(done, ", ") .. (state.back and " put back" or ": move it away from there"))
+    Main.updateWindow()
+end
+
+local cutStateKey, cutState = nil, {}
+
+---What the Cut off button would do: any: at least one selected part can be cut (or put back), back: every selected
+---cuttable part is cut off already, why: the first refusal. Asked every frame: kept until the selection or data change
+---@return { any: boolean, back: boolean, why: string? }
+function PartList.cutState()
+    local keys = { tostring(MGE.History.index), tostring(ModData.parsed) }
+    for _, part in ipairs(PartList.selected()) do
+        if part.kind == "body" then keys[#keys + 1] = key(part.player, part.name) end
+    end
+    local now = table.concat(keys, ",")
+    if now == cutStateKey then return cutState end
+    local cut, back, why = 0, 0, nil
+    for player, names in pairs(PartList.byPlayer("body")) do
+        local section = BodyParts.section(ModData.parsed, player)
+        for _, name in ipairs(names) do
+            local plan, refused = BodyParts.cutPlan(section, name)
+            if not plan then why = why or refused elseif plan.copy then back = back + 1 else cut = cut + 1 end
+        end
+    end
+    cutStateKey, cutState = now, { any = cut + back > 0, back = cut == 0 and back > 0, why = why }
+    return cutState
 end
 
 ---Delete (Del on the part tabs): the selected extra limbs, with what hangs only from them (a confirmation lists
@@ -897,6 +947,8 @@ local function buildPlayerRows(view, count)
     end, nil, nil, true)
 end
 
+local ICON_ON, ICON_OFF = { 1, 1, 1, 1 }, { 1, 1, 1, 0.3 } -- an icon whose action can't run now is faint
+
 ---The list's buttons: the Player tab's act on players, the part tabs' on parts
 ---@param playerTab boolean
 local function buildActions(playerTab)
@@ -941,12 +993,28 @@ local function buildActions(playerTab)
             onClick = PartList.addLimbs }
         items[#items + 1] = { label = "Connect: a new extra joint between the two\nselected bodies of a fighter.",
             icon = tex .. "connect.tga", wide = true, onClick = PartList.connectSelected }
+        items[#items + 1] = { label = "Cut off: the selected foot or hand comes loose, a copy\ntakes its place. " ..
+            "Lit: it is cut off, a click puts it back.\nOther parts can't: loose, they fall through the ground.\n" ..
+            "Mirror doesn't count here. Game bug: the copy sinks into\nthe dojo floor, objects hold it.",
+            icon = tex .. "cutoff.tga", wide = true, popupLeft = true, onClick = PartList.cutSelected }
+        items[#items + 1] = { label = "Import an object asset as body parts: hung on a part,\nor loose with a " ..
+            "cut-off hand or foot", icon = tex .. "import.tga", wide = true, popupLeft = true,
+            onClick = function() MGE.Assets.openPartsImport() end }
     end
     items[#items + 1] = { label = "Delete (Del): the selected extra limbs and what\nhangs only from them.\n" ..
         "Classic parts stay (Reset).", icon = "../textures/menu/general/buttons/trash.tga", wide = true, popupLeft = true,
         onClick = PartList.deleteSelected }
     local icons = Main.setListActions(items)
     Main.lightWhile(icons[2], function() return PartList.mirror end)
+    if not jointsTab then
+        local cut = icons[6]
+        Main.lightWhile(cut, function()
+            local state = PartList.cutState()
+            local image = cut.child and cut.child[1]
+            if image then image.imageColor = state.any and ICON_ON or ICON_OFF end
+            return state.any and state.back
+        end)
+    end
 end
 
 ---The shown fighter's extra limbs (5.78+) of a kind beside the map (the map only has the classic tori), one a row in

@@ -218,3 +218,121 @@ T.test("limbs: Align on a turned box: the face along the diagonal", function()
     local d = math.sqrt((S[1] - A[1]) ^ 2 + (S[2] - A[2]) ^ 2 + (S[3] - A[3]) ^ 2)
     T.near(d, 0.1 * math.sqrt(2), 1e-6, "the half side over cos 45")
 end)
+
+T.test("limbs: Mirror leaves the twin alone when one of the two is cut off (a scooter's deck made of l_foot)", function()
+    local function cut(...) -- l_foot loose with a wheel on it, l_ankle on a stand-in foot
+        local lines = { "   body l_foot", "      sides 0.6 1.2 0.15", "   body r_foot", "      sides 0.2 0.5 0.08",
+            "   joint l_ankle", "      connect l_leg new_foot" }
+        for _, l in ipairs({ ... }) do lines[#lines + 1] = l end
+        for _, l in ipairs({ "   env_obj 0", "   body new_foot", "      sides 0.2 0.5 0.08", "   body wheel",
+            "      shape sphere", "   joint axle", "      connect l_foot wheel", "   env_obj 0" }) do lines[#lines + 1] = l end
+        return BodyParts.parseSection(lines)
+    end
+    local section = cut()
+    T.eq(BodyParts.mirrorTwin("l_foot", section, "body"), nil, "the deck has no twin")
+    T.eq(BodyParts.mirrorTwin("r_foot", section, "body"), nil, "nor the foot left on the fighter")
+    T.eq(BodyParts.mirrorTwin("l_leg", section, "body"), "r_leg", "parts on the fighter still pair")
+    T.eq(BodyParts.mirrorTwin("l_ankle", section, "joint"), "r_ankle", "and the re-wired ankle")
+    local double = { sides = function(s) return { s[1] * 2, s[2] * 2, s[3] * 2 } end }
+    BodyParts.transform(section, nil, { "l_foot" }, double, BodyParts.mirrorX(section))
+    T.nearList(BodyParts.vector(section, "body", "l_foot", "sides"), { 1.2, 2.4, 0.3 }, 1e-6, "the deck scaled")
+    T.nearList(BodyParts.vector(section, "body", "r_foot", "sides"), { 0.2, 0.5, 0.08 }, 1e-6, "the right foot not")
+    BodyParts.setNumber(section, { "l_foot" }, "friction", 5, true)
+    T.eq(BodyParts.number(section, "r_foot", "friction"), 0.3, "nor its friction")
+    BodyParts.setThrust(section, { "l_foot" }, function() return "1 1 0 0 0" end, true)
+    T.eq(BodyParts.getProp(BodyParts.part(section, "body", "r_foot") --[[@as BodyPart]], "thrust"), nil, "nor its thrust")
+    section = cut("   joint r_ankle", "      connect r_leg r_butt")
+    T.eq(BodyParts.mirrorTwin("l_foot", section, "body"), "r_foot", "both cut off: a pair again")
+end)
+
+T.test("limbs: Cut off leaves a foot loose, its copy on the ankle; a second click puts it back", function()
+    local before = { "   body l_foot", "      sides 0.3 0.6 0.1", "      pos 1.2 0.9 0.1", "      rot 10 0 0",
+        "      friction 0.7", "   joint l_ankle", "      range 1.1 -0.3" }
+    local section = BodyParts.parseSection(before)
+    local D = BodyParts.placed(section, "l_foot")
+    local copy, why = BodyParts.cutOff(section, "l_foot")
+    T.eq(copy, "l_foot2", tostring(why))
+    T.eq(connectOf(section, "l_ankle"), nil, "the ankle's own block as it was")
+    T.eq(table.concat(BodyParts.linkOf(nil, "l_ankle", section) or {}, " "), "l_leg l_foot2", "re-wired to the copy")
+    local attached = BodyParts.attachedBodies(section)
+    T.eq(attached.l_foot, nil, "the foot is loose")
+    T.ok(attached.l_foot2 ~= nil, "the copy is on the fighter")
+    T.nearList(BodyParts.placed(section, "l_foot"), D, 1e-5, "the foot stays where it was")
+    T.nearList(BodyParts.placed(section, "l_foot2"), D, 1e-5, "the copy stands there too, turned about the ankle")
+    T.nearList(BodyParts.vector(section, "body", "l_foot2", "sides"), { 0.3, 0.6, 0.1 }, 1e-6, "its size")
+    T.eq(BodyParts.number(section, "l_foot2", "friction"), 0.7, "its friction")
+    T.eq(BodyParts.number(section, "l_foot2", "point_hit"), 0, "a foot's scoring, not a limb's 20")
+    T.eq(select(2, BodyParts.cutOff(section, "l_foot")), "l_foot is cut off already", "once")
+    BodyParts.transform(section, nil, { "l_foot" }, { pos = function(p) return { p[1] + 3, p[2], p[3] } end })
+    T.ok(BodyParts.putBack(section, "l_foot"), "put back")
+    T.nearList(BodyParts.placed(section, "l_foot"), D, 1e-5, "where the copy was")
+    T.ok(BodyParts.attachedBodies(section).l_foot ~= nil, "on the fighter again")
+    T.eq(#BodyParts.extraNames(section, "body"), 0, "the copy is gone")
+    T.eq(find(linesOf(section), "   env_obj 0"), nil, "and the markers")
+end)
+
+T.test("limbs: Cut off on the default body, with parts hanging on the foot or its copy; what it refuses", function()
+    local section = BodyParts.parseSection({})
+    local wheel = BodyParts.addLimb(section, "r_foot") --[[@as string]]
+    T.eq(BodyParts.cutOff(section, "r_foot"), "r_foot2", "a foot without a block of its own")
+    local attached = BodyParts.attachedBodies(section)
+    T.ok(attached.r_foot == nil and attached[wheel] == nil and attached.r_foot2 ~= nil, "its limb goes with it")
+    T.nearList(BodyParts.vector(section, "body", "r_foot2", "sides"), { 0.2, 0.5, 0.08 }, 1e-6, "the classic size")
+    T.eq(BodyParts.cutOff(section, "l_hand"), "l_hand2", "a hand")
+    T.eq(BodyParts.number(section, "l_hand2", "flag"), 0, "without the grip bit")
+    local toe = BodyParts.addLimb(section, "r_foot2") --[[@as string]]
+    local ok, why = BodyParts.putBack(section, "r_foot")
+    T.ok(not ok and why == "r_foot2 holds other parts: delete them first", tostring(why))
+    T.ok(BodyParts.part(section, "body", toe) ~= nil, "nothing changed")
+    for _, name in ipairs({ "head", "l_leg", "groin", wheel }) do
+        T.eq(BodyParts.cutOff(section, name), nil, name .. " stays on")
+    end
+    section = BodyParts.parseSection({})
+    for _ = 1, 16 do BodyParts.addLimb(section, "groin") end
+    T.eq(BodyParts.cutOff(section, "l_foot"), nil, "no room for a copy")
+    section = BodyParts.parseSection({})
+    BodyParts.connect(section, "groin", "l_foot", "strap")
+    T.ok(tostring(select(2, BodyParts.cutOff(section, "l_foot"))):find("more than one joint", 1, true), "held twice")
+end)
+
+T.test("parts bar: Cut off acts on the selected hands and feet, puts back when all are cut off", function()
+    local keys = { "Main", "Widgets", "PartList", "ModData", "History", "apply", "say", "Players" }
+    local saved, said = {}, {}
+    for _, k in ipairs(keys) do saved[k] = MGE[k] end
+    local ok, err = pcall(function()
+        MGE.Players = { exists = function() return false end, partId = function() return nil end }
+        MGE.say = function(text) said[#said + 1] = text end
+        MGE.ModData = { parsed = MGE.FileHandler.parseLines({ "player 0" }) }
+        MGE.History = { index = 1 }
+        function MGE.History.commit() MGE.History.index = MGE.History.index + 1 end
+        MGE.apply = function() end
+        MGE.Main = { getPlayerCount = function() return 1 end, activeTabs = { players = "parts" },
+            selectedParts = {}, updateWindow = function() end }
+        MGE.Widgets = {}
+        dofile(MGE.scriptPath .. "ui/part_list.lua")
+        local L = MGE.PartList
+        local function cutNow(name) return BodyParts.attachedBodies(BodyParts.section(MGE.ModData.parsed, 0))[name] == nil end
+        T.ok(not L.cutState().any, "nothing selected: faint")
+        L.cutSelected()
+        T.eq(said[#said], "select a foot or a hand to cut off", "says what to do")
+        MGE.Main.selectedParts = { ["0:head"] = true }
+        T.ok(not L.cutState().any, "the head: faint")
+        L.cutSelected()
+        T.ok(said[#said]:find("only hands and feet", 1, true), "says why")
+        T.eq(MGE.History.index, 1, "no undo step")
+        MGE.Main.selectedParts = { ["0:l_foot"] = true }
+        T.ok(L.cutState().any and not L.cutState().back, "a foot: can be cut")
+        L.cutSelected()
+        T.ok(cutNow("l_foot") and not cutNow("r_foot"), "only that foot, Mirror on")
+        T.ok(L.cutState().back, "lit now")
+        MGE.Main.selectedParts["0:r_foot"] = true
+        T.ok(not L.cutState().back, "one of two cut: the click cuts the other")
+        L.cutSelected()
+        T.ok(cutNow("r_foot") and L.cutState().back, "both cut")
+        L.cutSelected()
+        T.ok(not cutNow("l_foot") and not cutNow("r_foot"), "both put back")
+        T.eq(MGE.History.index, 4, "an undo step each")
+    end)
+    for _, k in ipairs(keys) do MGE[k] = saved[k] end
+    if not ok then error(err, 0) end
+end)

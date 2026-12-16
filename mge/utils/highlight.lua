@@ -907,13 +907,16 @@ add_hook("draw3d", MGE.hookname, function()
             drawAtmo(false)
             local Players, PartTarget = MGE.Players, MGE.PartTarget
             local scale = PartTarget and PartTarget.scalePreview
-            if scale then -- a scale drag: the parts (and twins) at their new size
+            if scale then -- a scale drag: the parts, joints and twins at their new size and place
                 for _, e in ipairs(scale.entries) do
-                    if e.kind == "body" then
-                        local b = get_body_info(e.player, e.id)
-                        local sides = PartTarget.scaleSides(MGE.Shape.nameOf(b.shape),
-                            { b.sides.x, b.sides.y, b.sides.z }, scale.factors)
-                        drawBodyHighlight(e.player, e.id, Highlight.previewColor, 1, nil, sides)
+                    local to, c = e.scaled, Highlight.previewColor
+                    if to and e.kind == "joint" then
+                        set_color(c[1], c[2], c[3], 0.6)
+                        draw_sphere(to.pos[1], to.pos[2], to.pos[3], to.radius + 0.02)
+                    elseif to then
+                        drawBodyHighlight(e.player, e.id, c, 1, function()
+                            return { x = to.pos[1], y = to.pos[2], z = to.pos[3] }
+                        end, to.sides)
                     end
                 end
                 return

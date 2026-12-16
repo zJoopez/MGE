@@ -37,11 +37,12 @@ The window has four lists, each with its own tabs. Rows are in collapsible group
   (Ctrl + Shift: the fine step). The steps are in Settings > Snapping.
 - **In place** (the toggle left of the gizmo tools): Rotate and Scale (gizmo or Rot / Scale rows) turn and size
   each object around itself, positions unchanged. Off: the selection turns and scales as one group around its
-  center. Works on objects and atmo objects; kept in config.cfg.
+  center. Works on objects and atmo objects, and the gizmo on body parts; kept in config.cfg.
 - **Shift** while dragging Move: the selection stops flush against other objects; drag past the middle of one
   to jump to its other side. **Each** (default): every selected object stops by itself; **Group** (Settings >
   Snapping): they keep their layout. Turned objects, spheres and pills stop where their real shapes meet (in a
-  dense pile of them, at their bounding boxes). Keep Shift held until you let go.
+  dense pile of them, at their bounding boxes). Keep Shift held until you let go. Body parts stop at objects and at
+  other parts.
 - **Turning jointed objects:** the game pulls a turned object straight when its hinge is on a static one (a door).
   MGE swaps a box's sides at 90 degree steps so it holds. At other angles, turn on the joint's Helper (Joints, Other)
   and a small hidden ball in the saved file holds it. The ball takes one of the 48 dynamic objects and 24 joints: the
@@ -92,10 +93,17 @@ On the part tabs:
   position mirrored.
 - **Reset** (on the list's bar): the selected parts and joints back to the default body (Mirror: their twins
   too), one undo step. Nothing else moves.
+- **Cut off** (on the list's bar, 5.78 alpha): the selected foot or hand comes loose with what hangs on it, a copy
+  takes its place. Click again to put it back.
+- **Import** (on the Parts list's bar, 5.78 alpha): adds an object asset as body parts, hung on a part or loose with a
+  cut-off foot or hand (a scooter's deck, say). At most 16 extra parts and joints per fighter; no static objects, no
+  3D models.
+- **Color** works on extra parts only.
+- Known limit, a game bug: extra parts, copied feet too, sink through the dojo floor. Objects hold them.
 - **Editing:** the rows and the gizmo (Move, Rotate, Scale) work on the selection, one undo step each. Values are
   in the player's layout, as the mod file writes them. A joint moves only when both parts it links are
-  selected; the others stay where they are. Scale works in place along each part's axes. Joints alone: Move only
-  (the preview shows where they go).
+  selected; the others stay where they are. Rotating both parts turns their joint's axis too. The gizmo follows **In place**; scaling a group (In place off) sizes the
+  joints between its parts too. Joints alone: Move, and Scale for their radius.
 - The gizmo needs the bodies where the mod puts them: back to the fight's start (frame 0) after playing.
 - The head stays a sphere: another shape crashes the game.
 

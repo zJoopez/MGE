@@ -17,6 +17,44 @@ local function shapeOf(box)
     return { kind = "box", c = c, axes = { { 1, 0, 0 }, { 0, 1, 0 }, { 0, 0, 1 } }, half = half }
 end
 
+---A real shape for a snap box, nil when its box along the world axes is the shape
+---@param name string "box", "sphere" (x: radius) or "cylinder" (x: radius, y: length along local z)
+---@param c number[] center
+---@param s number[] sides
+---@param axes number[][] local x, y, z in the world
+---@return table?
+function Contact.shape(name, c, s, axes)
+    if name == "sphere" then return { kind = "round", c = c, a = { 0, 0, 0 }, r = s[1] } end
+    if name == "cylinder" then
+        local z = axes[3]
+        return { kind = "round", c = c, a = { z[1] * s[2] / 2, z[2] * s[2] / 2, z[3] * s[2] / 2 }, r = s[1] }
+    end
+    local aligned = true
+    for i = 1, 3 do
+        local a = axes[i]
+        if max(abs(a[1]), abs(a[2]), abs(a[3])) < 1 - 1e-6 then aligned = false end
+    end
+    if aligned then return nil end
+    return { kind = "box", c = c, axes = axes, half = { s[1] / 2, s[2] / 2, s[3] / 2 } }
+end
+
+local WORLD = { { 1, 0, 0 }, { 0, 1, 0 }, { 0, 0, 1 } }
+
+---One shape's snap box (see Contact.shape)
+---@param name string
+---@param c number[]
+---@param s number[]
+---@param axes number[][]
+---@return table
+function Contact.snapBox(name, c, s, axes)
+    local low, high = {}, {}
+    for i = 1, 3 do
+        local half = MGE.Shape.halfAlong(s[1], s[2], s[3], name, axes, WORLD[i])
+        low[i], high[i] = c[i] - half, c[i] + half
+    end
+    return { min = low, max = high, shape = Contact.shape(name, c, s, axes) }
+end
+
 -- Signed separations: negative when overlapping, and convex in the move (mx, my, mz) of A, so the overlapping moves
 -- along a line are one interval
 

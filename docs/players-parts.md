@@ -90,6 +90,9 @@ pivot lines; `/bprobe` dumps again, `/bprobe quit` stops.
   shoulder, triceps elbow, hand wrist, butt glute, thigh hip, leg **ankle**; groin and feet their own center.
   Knees (no body's pivot) move as turned about the thigh's placed center by the **thigh's** rot.
 - **Joints don't follow bodies:** at frame 0 every joint sits at its file pos.
+- **Joint axes are the file's**, whatever rot the two bodies have (all 20 and extras, knees too; within 5 degrees, the
+  control's own error; `tools/partaxis_probe.lua`, 2026-12-14). So turning parts must turn the axis lines. The groin's
+  live rot read 0 there with a rot line of 30 40 50: to check.
 - **Shapes:** sphere x = radius; cylinder (shape 2, a capsule) x = radius, y = length, z ignored; box x y z.
   `capsule` reads as cylinder. **A head that isn't a sphere crashes the game.**
 - **Extras:** sit at their file pos in the player frame, rot the same. An extra body turns about the joint whose
@@ -97,13 +100,17 @@ pivot lines; `/bprobe` dumps again, `/bprobe quit` stops.
 - **Loose parts:** a classic body with no joint to the fighter floats free and loads (extras on it stay). An extra
   body joined to no classic body is dropped. Not cuts: `connect r_triceps r_triceps`, one-body `connect`;
   `dm_threshold 1` holds at load, breaks on the first moves.
+- **Extra bodies sink through the dojo floor**, attached ones too (a copied foot, `limb_copy_foot.tbm`, 2026-12-14):
+  game bug, a known limit. Env objects hold them. Their `color` line shows (r g b, 1 is 255); classic parts have none.
 - **Loose-body hitboxes** (5.78 alpha, `limb_cut_*.tbm`): only hands, feet, head parts work; others hit the other
   player and env objects, not the ground or own fighter; flag 32 / point_hit 0 don't help. Likely partly an alpha
   bug: retest after updates (`limb_cut_ground.tbm`, `limb_cut_flags.tbm`).
+- **Loose vehicle from parts** (`mge_tests/limb_scooter.tbm`, works in game, 2026-12-14): a cut-off classic foot as the
+  deck, wheels / stem / bar as extras on it, an extra foot on the re-wired ankle. Joint states drive the wheels and steering.
 - `set_joint_pos` (`tools/jointpos_probe.lua`): moves only the joint's ball; the hinge doesn't move in the fight. A
   live preview at most, never an edit.
 - Live API: `get_body_info` (pos, rot, sides, shape), `set_body_pos / sides / rotation_m`. No live read of density,
-  friction, flags. Classic hands grip (flag 1); bodies have no color option in game.
+  friction, flags. Classic hands grip (flag 1); classic bodies have no color option in game.
 
 ## Model
 
@@ -127,7 +134,8 @@ and gizmo math separate.
 - **Mirror** (on by default): an edit also changes the l_ / r_ twin, x mirrored in the player frame; extras only if
   the twin's block exists. A twin joint gets the same lines, only pos mirrored (classic twins share axis and range).
   Thrust: the twin's x flipped, right for World only when facing the classic way. Link / Align: by the twins' own
-  bodies. No all-players toggle (players can have separate models).
+  bodies. No all-players toggle (players can have separate models). No twin when only one of the two is
+  cut off the fighter (`BodyParts.mirrorTwin`; a scooter's deck made of `l_foot`); Link still pairs by name.
 - **Writing:** edit the parsed section, `FileHandler.setPlayerLines`, one `History.commit`, reload. Pos lines go
   through `BodyParts.placed` / `setPlaced` and `jointPlaced` / `setJointPlaced`, never raw: bodies turning about a
   moved joint and knees under a turned thigh keep their place. A mod with shared blocks: an edit writes the player's
@@ -135,13 +143,17 @@ and gizmo math separate.
   `Players.editKeepingPlace`.
 - **Joints** move (and turn, scale) with the parts only when both their bodies are selected.
 - **Gizmo** (`part_target`): Move / Rotate preview with `set_body_*` (twins mirrored), Scale through the highlight;
-  the release writes each player's frame (fitted at frame 0, else refused with a message). Joints alone: Move only.
+  the release writes each player's frame (fitted at frame 0, else refused with a message). Joints alone: Move, and
+  Scale (white cube) for the radius. In place as on objects: off, Rotate and Scale act about the selection's center
+  along the first body's axes, with the joints between (Scale: their radius too). The Rot / Scale rows stay per part.
+  Rotate and the Rot row turn the axis of the joints between the parts (as objects' joints).
+  Shift snaps to the mod's objects and every other body (twins left out), Each or Group as in Settings.
 - **Rows:** collapsible groups, one open, dark header bars. Parts: Transform (Pos, Rot, Scale, Grip size = hands'
-  `alt_sides`, scaled by both Scales, Shape: box / sphere / cylinder, not for the head), Physics (Density, Friction, Bounce, Hardness,
-  Flags: Shield 2, Weapon 4, Grip / DQ = bits 16 / 32 shown inverted, bits 1 and 8 kept, not offered), Thrust
+  `alt_sides`, scaled by both Scales, Shape: box / sphere / cylinder, not for the head, Color: extras
+  only), Physics (Density, Friction, Bounce, Hardness, Flags: Shield 2, Weapon 4, Grip / DQ = bits 16 / 32 shown inverted, bits 1 and 8 kept, not offered), Thrust
   (Frames, Direction, Axes Off / World / Body = `thrust f x y z space`), Scoring (`point_hit`, `trig_score`,
   `trig_score_once`). Joints: Place (Pos, Radius, Link, Align), Motor (Axis, Range, Strength, Velocity), Physics
-  (Friction, Bounce, Hardness, `dm_threshold`, `frac_threshold`), Scoring (`point_hit`, `point_dm`, trig). No Color.
+  (Friction, Bounce, Hardness, `dm_threshold`, `frac_threshold`), Scoring (`point_hit`, `point_dm`, trig).
   Placeholder = default, shared value or "mixed" (`Rows.sharedHints`); extras without a line: "-".
 - **Extras in the file:** markers (`FileHandler.isLimbMarker`, `env_obj 0` / `env_obj_joint 0`, any indent) and
   the ground's lines after them stay raw lines, never objects, and don't end a section. `BodyParts.addPart` inserts
@@ -155,6 +167,17 @@ and gizmo math separate.
   parent's pivot (else groin) through the parent, joint on its surface. Names `l_limbN` / `r_limbN` / `limbN` by
   side, joint `<body>_j`, N lowest free on both sides so Mirror pairs them. 16 / 16: refused.
 - **Connect:** two bodies per fighter, parent nearer the groin. Refused for connected pairs.
+- **Cut off** (`cutPlan`, `cutOff`, `putBack`; hands and feet only, the parts that keep their hitbox loose): the part
+  stays where it is with what hangs on it, a copy (`l_foot2`, an extra body, no grip bit) takes its joint. Lit on a
+  cut-off part: puts it back at the copy's place and drops the copy (Link and Delete each refuse that alone). Ignores
+  Mirror.
+- **Import as parts** (`utils/part_import.lua`, `ui/part_import_overlay.lua`; Parts bar > Import, an `assets/obj` file):
+  Connect to a part (locked joint on its surface, the main object outward) or Cut off with a hand / foot (it becomes
+  the main object, beside the fighter on its ground). Player frame = the asset's directions. Mass > density (at least
+  a butt's 0.00025), hardness 0 > 1, point_hit 0. Asset joints without pos, axis or range: locked (`0 0`, strength 5);
+  a locked joint closing a locked loop is dropped; objects the main one doesn't reach get a locked joint to it.
+  Turning joints slide along their axis out of the objects (same hinge, clickable ball) and take the overlay's
+  strength / velocity when they have none. Refused: statics, more than 16 / 16.
 - **Delete** (`removePlan`): a body takes its joints, then extras cut from the groin; unselected victims confirmed
   first. Refused: classic parts (Reset instead), bodies a re-wired classic joint holds, cutting a classic body off.
 - **Rename:** list pencil, `BodyParts.checkName`; updates connect lines.
@@ -168,7 +191,8 @@ and gizmo math separate.
 
 ## Dropped
 
-- Cut button (re-wire joints onto a stub body): loose-body hitboxes don't work; rewrite if the game fixes them.
+- A Cut button for any joint (re-wired onto a stub body): most loose bodies lose their hitbox. Cut off takes hands and
+  feet only.
 - Extras drawn on the map at the parent's place (misleading on car-like mods); numbered squares; a name row;
   selection text on part tabs.
 - A file-shift formula for head edits on turned players (failed in game): measured instead.
@@ -179,7 +203,6 @@ and gizmo math separate.
 - Body flag bits beyond the measured classic ones (hands 1, 24 = 8 + 16 in mods) not measured; extra-body grip via
   flag not probed (grip states are hands-only, user's view).
 - Old menu's Damage To Score: likely gamerule pointthreshold, unconfirmed.
-- Later (large): attach selected objects as a limb (objects > bodies, env joints > joints), detach back; limb
-  assets. Needs `BodyParts.toFile` frame conversion, axis to fighter frame, mass > density, 16 / 16 check.
+- Later: parts back to objects; limb assets.
 - Not planned: repairing files saved by MGE beta 9017675 (top-level markers are valid, not safely detectable);
   `momentumdecay` (Rules opens the game's menu).

@@ -189,7 +189,47 @@ local function gripRow(holder, parts)
         hint), "A hand's size while it grips (alt_sides),\nbox sides; classic 0.3 0.1 0.15. Hands only.")
 end
 
----Pos, Rot, Scale, Grip size, Shape
+---Color of the selected extra parts, 0-255 as objects'; the game has none for classic parts
+---@param holder UIElement
+---@param parts PartItem[]
+local function colorRow(holder, parts)
+    local extras = {}
+    for _, it in ipairs(parts) do
+        if BodyParts.color(it.section, it.name) then extras[#extras + 1] = it end
+    end
+    local function refused()
+        if #extras > 0 then return false end
+        MGE.say(#parts > 0 and "only extra parts have a color" or "select the extra parts to color first")
+        return true
+    end
+    ---@param colorFor fun(current: number[]): number[]
+    local function write(colorFor)
+        editSelected(function(section, _, names, mirrorX)
+            BodyParts.setColor(section, names, colorFor, mirrorX ~= nil)
+        end)
+    end
+    inwuts.partColor = createInputRow("Color", holder, function()
+        local typed = readInputs(inwuts.partColor)
+        if not (typed[1] or typed[2] or typed[3]) or refused() then return end
+        write(function(current)
+            local c = {}
+            for i = 1, 3 do c[i] = typed[i] and math.max(0, math.min(500, typed[i])) / 255 or current[i] end
+            return c
+        end)
+    end, Rows.sharedHints(extras, 3, function(it) return BodyParts.color(it.section, it.name) end, function(v)
+        local whole = math.floor(v * 255 + 0.5)
+        return { text = tostring(whole), value = whole }
+    end), "RGB 0-255 (up to 500: brighter). Click the name:\ncolor picker. Extra parts only: classic parts take\n" ..
+        "the player's colors.", function()
+        if refused() then return end
+        local first = BodyParts.color(extras[1].section, extras[1].name) --[[@as number[] ]]
+        MGE.ColorPicker.open({ color = { first[1], first[2], first[3], 1 }, onApply = function(color)
+            write(function() return { color[1], color[2], color[3] } end)
+        end })
+    end, { whole = true, step = 5 })
+end
+
+---Pos, Rot, Scale, Grip size, Shape, Color
 ---@param holder UIElement
 ---@param parts PartItem[]
 local function bodyTransform(holder, parts)
@@ -206,15 +246,11 @@ local function bodyTransform(holder, parts)
         local typed = readInputs(inwuts.partRot, i)[i]
         if not typed or not any then return end
         editSelected(function(section, player, names, mirrorX)
-            BodyParts.transform(section, player, names, { rot = function(v)
-                local q = { v[1], v[2], v[3] }
-                q[i] = typed
-                return q
-            end }, mirrorX)
+            BodyParts.setRot(section, player, names, { [i] = typed }, mirrorX)
         end)
     end, Rows.sharedHints(parts, 3, function(p)
         return BodyParts.vector(p.section, "body", p.name, "rot") or { 0, 0, 0 }
-    end, degreeHint, { "0", "0", "0" }), "Rotation in degrees, set on all selected.", nil, { angle = true })
+    end, degreeHint, { "0", "0", "0" }), "Rotation in degrees, set on all selected.\nJoints between them turn their axis along.", nil, { angle = true })
 
     -- Scale: each part's size along its own axes, solved like objects' Scale row (PartTarget.sizeSides)
     local PartTarget = MGE.PartTarget
@@ -259,6 +295,7 @@ local function bodyTransform(holder, parts)
         end)
         if skipped then MGE.say("the head stays a sphere") end
     end, "Sides are converted to keep about the same size.\nThe head stays a sphere.")
+    colorRow(holder, parts)
 end
 
 -- "thrust <frames> <x> <y> <z> <space>", as on objects (ui/editor_thrust.lua)
@@ -406,10 +443,10 @@ end
 
 ---------------------------------------------------------------------------------------------------- pages
 
--- at most PANEL_ROWS rows: every header and the open group's (5 at most)
+-- at most PANEL_ROWS rows: every header and the open group's (6 at most)
 ---@type RowGroup[]
 local BODY_GROUPS = {
-    { id = "transform", label = "Transform", contents = "Pos, Rot, Scale, Grip size, Shape", build = bodyTransform },
+    { id = "transform", label = "Transform", contents = "Pos, Rot, Scale, Grip size, Shape, Color", build = bodyTransform },
     { id = "physics", label = "Physics", contents = "Density, Friction, Bounce, Hardness, Flags",
         build = function(holder, parts)
             numberRows(holder, parts, BODY_PHYSICS, bodyNumber, writeBodyNumber, bodyText)
@@ -438,7 +475,8 @@ local JOINT_GROUPS = {
 }
 
 -- each page's input lists: typed text is kept over a rebuild
-local BODY_INPUTS = { "partPos", "partRot", "partSides", "partGrip", "partThrustFrames", "partThrustDir" }
+local BODY_INPUTS = { "partPos", "partRot", "partSides", "partGrip", "partColor", "partThrustFrames",
+    "partThrustDir" }
 local JOINT_INPUTS = { "jointPartPos", "jointPartAxis", "jointPartRange" }
 for _, set in ipairs({ { BODY_INPUTS, { BODY_PHYSICS, BODY_SCORING } },
     { JOINT_INPUTS, { JOINT_RADIUS, JOINT_MOTOR, JOINT_PHYSICS, JOINT_SCORING } } }) do

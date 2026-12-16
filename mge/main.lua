@@ -47,6 +47,7 @@
 ---@field AtmoPlay table MGE's own copy of Atmo Play's modules (../atmoplay/)
 ---@field Video MGEVideo video screens, utils/video.lua
 ---@field Players Players start positions (engageplayerpos), utils/players.lua
+---@field PartImport PartImport object assets as body parts, utils/part_import.lua
 ---@field BodyParts BodyParts player sections' body / joint blocks, utils/body_parts.lua
 ---@field PartTarget PartTarget the Parts list's gizmo target, utils/part_target.lua
 ---@field GizmoMath GizmoMath utils/gizmo_math.lua
@@ -104,6 +105,7 @@
 ---@field savedRate integer? that file's events rate (its header), for the same
 ---@field FilePicker table ui/file_picker.lua
 ---@field Assets table ui/assets.lua
+---@field PartImportOverlay PartImportOverlay ui/part_import_overlay.lua
 MGE = MGE or { scriptPath = "mge/" }
 MGE.hookname = "mge"
 MGE.onQuit = {}
@@ -184,6 +186,7 @@ loadModule("utils/body_parts.lua")
 loadModule("utils/players.lua") -- after highlight, history and body_parts
 loadModule("utils/part_target.lua")
 loadModule("utils/contact.lua")
+loadModule("utils/part_import.lua")
 loadModule("utils/gizmo_math.lua")
 loadModule("utils/gizmo.lua") -- after world_select, highlight and transforms
 MGE.Config.apply() -- saved settings over the modules' defaults
@@ -669,7 +672,7 @@ end
 
 -- MGE's overlay fields, topmost first (Esc closes in this order). New overlays only need adding here
 local OVERLAY_KEYS = { "confirmOverlay", "colorOverlay", "saveOverlay", "pickerOverlay", "settingsOverlay", "mapOverlay",
-    "eventsListOverlay", "eventsOverlay", "groupsOverlay" }
+    "eventsListOverlay", "eventsOverlay", "groupsOverlay", "partImportOverlay" }
 
 ---@return string? key its MGE field
 ---@return UIElement? overlay

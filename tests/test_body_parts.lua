@@ -438,7 +438,7 @@ T.test("parts selection: bodies and joints apart (names overlap)", function()
     if not ok then error(err, 0) end
 end)
 
-T.test("parts gizmo: joints alone move only, previewed by the highlight, written mirrored", function()
+T.test("parts gizmo: joints alone move and size, not turn, previewed by the highlight, written mirrored", function()
     local G = { "BODYPARTS", "JOINTS", "get_body_info", "get_joint_pos", "set_body_pos", "set_body_rotation_m",
         "get_world_state" }
     local M = { "PartList", "Players", "Highlight", "PartTarget", "Gizmo", "reloadPending" }
@@ -479,7 +479,8 @@ T.test("parts gizmo: joints alone move only, previewed by the highlight, written
         T.eq(MGE.PartTarget.get(), nil, "joints alone: no Rotate")
         MGE.Gizmo.mode = "move"
         local target = MGE.PartTarget.get() --[[@as table]]
-        T.ok(target ~= nil and not target.scalable, "Move, no Scale")
+        T.ok(target ~= nil and target.uniformScaleOnly, "Scale: the white cube only")
+        T.eq(target.snapBoxes, nil, "a joint has no surface to snap")
         target.begin()
         target.previewMove({ -0.1, 0, 0 })
         local previews = {}
@@ -926,4 +927,221 @@ T.test("body parts: a scale edit takes the hands' grip size along, a Sides edit 
     T.eq(BodyParts.getProp(BodyParts.part(section, "body", "head") --[[@as BodyPart]], "alt_sides"), nil, "hands only")
     BodyParts.transform(section, nil, { "r_hand" }, { sides = double })
     T.nearList(BodyParts.vector(section, "body", "r_hand", "alt_sides"), { 0.6, 0.2, 0.3 }, 1e-6, "sides alone")
+end)
+
+---Runs fn with fighters in their layout: player 1 turned a half turn about z. Gives the target for a selection, the
+---section its edits go to, and where the game puts a part (world)
+local function withFighters(sections, fn)
+    local G = { "BODYPARTS", "JOINTS", "get_body_info", "get_joint_pos", "get_joint_radius", "set_body_pos",
+        "set_body_rotation_m", "get_world_state", "get_obj_pos" }
+    local M = { "PartList", "Players", "Highlight", "PartTarget", "Gizmo", "Main", "Transforms", "reloadPending", "ModData" }
+    local savedG, savedM = {}, {}
+    for _, k in ipairs(G) do savedG[k] = _G[k] end
+    for _, k in ipairs(M) do savedM[k] = MGE[k] end
+    local ok, err = pcall(function()
+        local names, ids = { body = {}, joint = {} }, { body = {}, joint = {} }
+        for kind, list in pairs(names) do
+            for name in pairs(BodyParts.DEFAULTS[kind]) do list[#list + 1] = name end
+            table.sort(list)
+            for i, name in ipairs(list) do ids[kind][name] = i - 1 end
+        end
+        BODYPARTS, JOINTS = {}, {}
+        for name, id in pairs(ids.body) do BODYPARTS[name:upper()] = id end
+        for name, id in pairs(ids.joint) do JOINTS[name:upper()] = id end
+        local frames = { [0] = { R = Mat3.IDENTITY, t = { 0, -0.45, -0.06 } }, { R = Mat3.rotZ(math.pi), t = { 2, 0.25, -0.06 } } }
+        local start = { [0] = BodyParts.parseSection(BodyParts.sectionLines(sections[0])),
+            BodyParts.parseSection(BodyParts.sectionLines(sections[1])) }
+        local moved = {}
+        get_body_info = function(player, id)
+            local name, s = names.body[id + 1], start[player]
+            local p = moved[player .. name] or BodyParts.toWorld(frames[player], BodyParts.placed(s, name))
+            local r = Mat3.mul(frames[player].R, BodyParts.rotMatrix(BodyParts.vector(s, "body", name, "rot") or { 0, 0, 0 }))
+            local d = BodyParts.vector(s, "body", name, "sides")
+            return { pos = { x = p[1], y = p[2], z = p[3] }, sides = { x = d[1], y = d[2], z = d[3] or 0 },
+                shape = MGE.SHAPE[({ box = "BOX", sphere = "SPHERE", cylinder = "CAPSULE" })[BodyParts.shape(s, name)]],
+                rot = Mat3.toTB and Mat3.toTB(r) or ATMOPLAY.Mat3.toTB(r) }
+        end
+        get_joint_pos = function(player, id)
+            local p = BodyParts.toWorld(frames[player], BodyParts.jointPlaced(start[player], names.joint[id + 1]))
+            return p[1], p[2], p[3]
+        end
+        get_joint_radius = function(player, id) return BodyParts.jointNumber(start[player], names.joint[id + 1], "radius") end
+        set_body_pos = function(player, id, x, y, z) moved[player .. names.body[id + 1]] = { x, y, z } end
+        set_body_rotation_m = function() end
+        get_world_state = function() return { match_frame = 0 } end
+        get_obj_pos = function() return nil end
+        MGE.reloadPending = nil
+        MGE.Highlight = { toMatrixTB = function(m) return m end }
+        MGE.Players = { exists = function(p) return p < 2 end,
+            partId = function(_, kind, name) return ids[kind][name] end,
+            parts = function(_, kind)
+                local out = {}
+                for i, name in ipairs(names[kind]) do out[i] = { id = i - 1, name = name } end
+                return out
+            end }
+        MGE.Main = { getPlayerCount = function() return 2 end }
+        MGE.Gizmo = { mode = "scale" }
+        MGE.ModData = setmetatable({ parsed = { env_obj = {}, env_obj_joint = {}, atmo = {}, ignores = {}, trailer = {} } },
+            { __index = savedM.ModData })
+        if not MGE.Transforms then dofile(MGE.scriptPath .. "utils/transforms.lua") end
+        local section = BodyParts.section
+        BodyParts.section = function(_, player) return start[player] end
+        local now = {}
+        local function target(player, bodies, joints, mirror)
+            now[player] = BodyParts.parseSection(BodyParts.sectionLines(start[player]))
+            local list = {}
+            for _, n in ipairs(bodies) do list[#list + 1] = { player = player, name = n, kind = "body" } end
+            for _, n in ipairs(joints) do list[#list + 1] = { player = player, name = n, kind = "joint" } end
+            MGE.PartList = { mirror = mirror, selected = function() return list end, edit = function(apply)
+                apply(now[player], player, bodies, mirror and BodyParts.mirrorX(now[player]) or nil, joints)
+            end }
+            dofile(MGE.scriptPath .. "utils/part_target.lua")
+            local t = MGE.PartTarget.get() --[[@as table]]
+            if t then t.begin() end
+            return t, now[player]
+        end
+        local function at(player, kind, name)
+            local placed = kind == "joint" and BodyParts.jointPlaced or BodyParts.placed
+            return BodyParts.toWorld(frames[player], placed(now[player], name))
+        end
+        local inPlace = MGE.Transforms.inPlace
+        local done, why = pcall(fn, target, at)
+        BodyParts.section, MGE.Transforms.inPlace = section, inPlace
+        if not done then error(why, 0) end
+    end)
+    for _, k in ipairs(G) do _G[k] = savedG[k] end
+    for _, k in ipairs(M) do MGE[k] = savedM[k] end
+    if not ok then error(err, 0) end
+end
+
+T.test("parts gizmo: Scale and Rotate follow In place; what's written lands where the preview showed it", function()
+    local turned = BodyParts.parseSection({ "   body r_triceps", "      rot 20 0 35" })
+    withFighters({ [0] = BodyParts.parseSection({}), turned }, function(target, at)
+        local f = { 2, 1.5, 0.8 }
+        for player = 0, 1 do
+            for _, inPlace in ipairs({ false, true }) do
+                MGE.Transforms.inPlace = inPlace
+                local who = "P" .. player .. (inPlace and " in place " or " as a group ")
+                local t, section = target(player, { "r_hand", "r_triceps" }, {}, true)
+                t.previewScale(f)
+                local shown = {}
+                for _, e in ipairs(MGE.PartTarget.scalePreview.entries) do shown[e.name] = e.scaled end
+                T.ok(shown.l_hand and shown.l_triceps, who .. "the twins too")
+                local before = BodyParts.parseSection(BodyParts.sectionLines(section))
+                t.scaleBy(f)
+                T.eq(MGE.PartTarget.scalePreview, nil, who .. "preview cleared")
+                for name, s in pairs(shown) do
+                    T.nearList(at(player, "body", name), s.pos, 1e-5, who .. "scaled " .. name .. " lands there")
+                    T.nearList(BodyParts.vector(section, "body", name, "sides"), s.sides, 1e-5, who .. name .. "'s size")
+                end
+                local wrist = BodyParts.jointNumber(section, "r_wrist", "radius")
+                local stayed, isAt = BodyParts.placed(before, "r_hand"), BodyParts.placed(section, "r_hand")
+                local gone = math.abs(isAt[1] - stayed[1]) + math.abs(isAt[2] - stayed[2]) + math.abs(isAt[3] - stayed[3])
+                T.eq(gone < 1e-6, inPlace, who .. "spacing")
+                T.near(wrist, inPlace and 0.11 or 0.11 * (2 * 1.5 * 0.8) ^ (1 / 3), 1e-5, who .. "the joint between them")
+
+                t = target(player, { "r_hand", "r_triceps" }, {}, true)
+                local moves = {}
+                set_body_pos = function(_, id, x, y, z) moves[id] = { x, y, z } end
+                t.previewRotate(Mat3.rotX(0.7))
+                local seen = {}
+                for id, p in pairs(moves) do seen[id] = p end
+                t.rotateByMatrix(Mat3.rotX(0.7))
+                for name, id in pairs({ r_hand = BODYPARTS.R_HAND, l_hand = BODYPARTS.L_HAND, r_triceps = BODYPARTS.R_TRICEPS }) do
+                    T.nearList(at(player, "body", name), seen[id], 1e-5, who .. "turned " .. name .. " lands there")
+                end
+            end
+        end
+    end)
+end)
+
+T.test("parts gizmo: Scale sizes a joint's radius; moved only when several scale as a group", function()
+    withFighters({ [0] = BodyParts.parseSection({}), BodyParts.parseSection({}) }, function(target)
+        MGE.Transforms.inPlace = false
+        local t, section = target(1, {}, { "r_elbow" }, true)
+        t.previewScale({ 2, 2, 2 })
+        T.near(MGE.PartTarget.scalePreview.entries[1].scaled.radius, 0.32, 1e-9, "preview")
+        t.scaleBy({ 2, 2, 2 })
+        T.near(BodyParts.jointNumber(section, "r_elbow", "radius"), 0.32, 1e-9, "twice the radius")
+        T.near(BodyParts.jointNumber(section, "l_elbow", "radius"), 0.32, 1e-9, "its twin's too")
+        T.nearList(BodyParts.vector(section, "joint", "r_elbow", "pos"), { 0.25, 0.9, 2.3 }, 1e-6, "where it was")
+        T.eq(BodyParts.part(section, "body", "r_biceps"), nil, "no body touched")
+        t, section = target(0, {}, { "r_elbow", "r_wrist" }, false)
+        t.scaleBy({ 2, 2, 2 })
+        T.nearList(BodyParts.vector(section, "joint", "r_elbow", "pos"), { 0.475, 0.9, 2.3 }, 1e-6, "two as a group: apart")
+        MGE.Transforms.inPlace = true
+        t, section = target(0, {}, { "r_elbow", "r_wrist" }, false)
+        t.scaleBy({ 0.001, 0.001, 0.001 })
+        T.nearList(BodyParts.vector(section, "joint", "r_elbow", "pos"), { 0.25, 0.9, 2.3 }, 1e-6, "in place: not")
+        T.near(BodyParts.jointNumber(section, "r_elbow", "radius"), 0.01, 1e-9, "never gone")
+    end)
+end)
+
+T.test("parts gizmo: Shift stops a part at objects and other parts, each by itself or as a group", function()
+    withFighters({ [0] = BodyParts.parseSection({}), BodyParts.parseSection({}) }, function(target, at)
+        MGE.Transforms.inPlace = false
+        local boxes = MGE.Transforms.snapBoxes
+        MGE.Transforms.snapBoxes = function() -- a wall of the mod: its near face at x = -1.5
+            return {}, { { min = { -2.5, -3, 0 }, max = { -1.5, 3, 5 } } }
+        end
+        local t, section = target(0, { "r_hand", "r_triceps" }, {}, true)
+        t.previewMove({ 5, 5, 5 }) -- the live bodies are elsewhere when Shift goes down
+        local movers, obstacles = t.snapBoxes()
+        T.eq(#movers, 2, "the two parts, not their twins")
+        T.eq(#obstacles, 1 + 42 - 4, "the wall and every other part of both fighters")
+        local left = { { 1, 0, 0 } }
+        local group = MGE.GizmoMath.pushOut(movers, obstacles, { -1.3, 0, 0 }, left)
+        T.near(group[1], -1.04, 1e-4, "the hand's face meets the wall (-0.46 - 1.04)")
+        local offsets = {}
+        for _, m in ipairs(movers) do offsets[m.obj] = MGE.GizmoMath.pushOut({ m }, obstacles, { -1.6, 0, 0 }, left) end
+        t.previewMoves(offsets)
+        t.moveEach(offsets)
+        T.near(at(0, "body", "r_hand")[1], -0.35 - 1.04, 1e-4, "the hand stops")
+        T.near(at(0, "body", "r_triceps")[1], 0.05 - 1.35, 1e-4, "the arm by itself, further")
+        T.near(at(0, "body", "l_hand")[1], 2.35 + 1.04, 1e-4, "the twin as its hand, mirrored")
+        T.near(BodyParts.vector(section, "joint", "r_wrist", "pos")[1], -0.2 - (1.04 + 1.35) / 2, 1e-4, "the wrist between them")
+        T.near(BodyParts.vector(section, "joint", "l_wrist", "pos")[1], 2.2 + (1.04 + 1.35) / 2, 1e-4, "and the other one")
+        MGE.Transforms.snapBoxes = boxes
+    end)
+end)
+
+T.test("parts gizmo: Rotate turns the axes of the joints between the parts, the twins' mirrored", function()
+    withFighters({ [0] = BodyParts.parseSection({}), BodyParts.parseSection({}) }, function(target)
+        local function axis(section, joint) return BodyParts.vector(section, "joint", joint, "axis") end
+        for player = 0, 1 do
+            for _, inPlace in ipairs({ false, true }) do
+                MGE.Transforms.inPlace = inPlace
+                local who = "P" .. player .. (inPlace and " in place: " or ": ")
+                local t, section = target(player, { "r_hand", "r_triceps" }, { "r_shoulder" }, true)
+                t.rotateByMatrix(Mat3.rotX(0.7))
+                -- the half turn about z flips x: the turned fighter's file sees the turn the other way
+                local W = Mat3.rotX(player == 0 and 0.7 or -0.7)
+                T.nearList(axis(section, "r_wrist"), Mat3.apply(W, { 0, 0, 1 }), 1e-5, who .. "between")
+                T.nearList(axis(section, "l_wrist"), Mat3.apply(W, { 0, 0, 1 }), 1e-5, who .. "the twin")
+                T.nearList(axis(section, "r_shoulder"), Mat3.apply(W, { 0, 1, 0 }), 1e-5, who .. "a selected joint")
+                T.eq(BodyParts.part(section, "joint", "r_elbow"), nil, who .. "a joint with one end turned stays")
+                t, section = target(player, { "r_thigh", "r_butt" }, {}, true)
+                t.rotateByMatrix(Mat3.rotZ(0.5))
+                T.nearList(axis(section, "r_hip"), Mat3.apply(Mat3.rotZ(0.5), { 1, 0, 0 }), 1e-5, who .. "hip")
+                T.nearList(axis(section, "l_hip"), Mat3.apply(Mat3.rotZ(-0.5), { 1, 0, 0 }), 1e-5, who .. "its twin mirrored")
+                t, section = target(player, { "r_hand", "r_triceps" }, {}, false)
+                t.moveBy({ 1, 0, 0 })
+                T.nearList(axis(section, "r_wrist"), { 0, 0, 1 }, 0, who .. "a move leaves it")
+            end
+        end
+    end)
+end)
+
+T.test("body parts: the Rot row turns the axes of joints between the parts too", function()
+    local section = BodyParts.parseSection({ "   body r_hand", "      rot 0 0 20", "   body r_triceps", "      rot 0 0 20" })
+    BodyParts.setRot(section, nil, { "r_hand", "r_triceps" }, { 90 }, BodyParts.mirrorX(section))
+    local function axisAfter(name, before) -- as if it sat on the part
+        local M = BodyParts.rotMatrix(BodyParts.vector(section, "body", name, "rot"))
+        return Mat3.apply(Mat3.mul(M, Mat3.transpose(BodyParts.rotMatrix(before))), { 0, 0, 1 })
+    end
+    T.nearList(BodyParts.vector(section, "body", "r_hand", "rot"), { 90, 0, 20 }, 1e-9, "typed x, its z kept")
+    T.nearList(BodyParts.vector(section, "joint", "r_wrist", "axis"), axisAfter("r_hand", { 0, 0, 20 }), 1e-5, "with the hand")
+    T.nearList(BodyParts.vector(section, "joint", "l_wrist", "axis"), axisAfter("l_hand", { 0, 0, 0 }), 1e-5, "the twin with its own")
+    BodyParts.setRot(section, nil, { "head" }, { nil, nil, 30 }, nil)
+    T.eq(BodyParts.part(section, "joint", "neck"), nil, "one part alone: its joints stay")
 end)

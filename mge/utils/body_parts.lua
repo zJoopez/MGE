@@ -209,8 +209,7 @@ function BodyParts.numberText(section, kind, name, key)
     return tonumber(s) and s or nil
 end
 
----The names with their twins added (Mirror), each once. With section, an extra limb's twin only when the
----section has it (else editing it would add a new, unconnected limb)
+---The names with their twins added (Mirror), each once: with section as BodyParts.mirrorTwin, else by name alone
 ---@param names string[]
 ---@param mirror boolean?
 ---@param section BodySection?
@@ -221,7 +220,8 @@ function BodyParts.withTwins(names, mirror, section, kind)
     for _, n in ipairs(names) do
         n = n:lower()
         if not seen[n] then out[#out + 1], seen[n] = n, true end
-        local twin = mirror and BodyParts.twin(n, section, kind)
+        local twin = mirror and (section and kind and BodyParts.mirrorTwin(n, section, kind)
+            or not section and BodyParts.twin(n)) or nil
         if twin and not seen[twin] then out[#out + 1], seen[twin] = twin, true end
     end
     return out
@@ -337,7 +337,7 @@ function BodyParts.setThrust(section, names, edit, mirror)
         local part = BodyParts.part(section, "body", n)
         local value = edit(n:lower(), part and BodyParts.getProp(part, "thrust"))
         BodyParts.setBodyLine(section, n, "thrust", value)
-        local twin = mirror and BodyParts.twin(n, section, "body")
+        local twin = mirror and BodyParts.mirrorTwin(n, section, "body")
         if twin and not selected[twin] then
             BodyParts.setBodyLine(section, twin, "thrust", value and BodyParts.mirrorThrust(value))
         end
@@ -563,6 +563,45 @@ function BodyParts.twin(name, section, kind)
         return nil
     end
     return twin
+end
+
+---The twin an edit with Mirror also changes. None when only one of the two is cut off the fighter (a scooter's deck
+---made of a foot): they aren't a pair any more
+---@param name string
+---@param section BodySection
+---@param kind "body"|"joint"
+---@return string?
+function BodyParts.mirrorTwin(name, section, kind)
+    local twin = BodyParts.twin(name, section, kind)
+    if not twin then return nil end
+    local attached = BodyParts.attachedBodies(section)
+    local function onFighter(n)
+        local link = kind == "joint" and BodyParts.linkOf(nil, n, section)
+        return attached[link and link[1] or n] ~= nil
+    end
+    return onFighter(name:lower()) == onFighter(twin) and twin or nil
+end
+
+---Sets typed rot angles on the bodies, each in place. A joint between two of them turns its axis as the body it moves
+---@param section BodySection
+---@param player integer?
+---@param bodies string[]
+---@param typed (number?)[] degrees, nil axes keep theirs
+---@param mirrorX number?
+function BodyParts.setRot(section, player, bodies, typed, mirrorX)
+    local turns = {} -- by body; a twin's as seen in the mirror, like the functions here
+    BodyParts.transform(section, player, bodies, {
+        rot = function(r, name)
+            local q = { typed[1] or r[1], typed[2] or r[2], typed[3] or r[3] }
+            turns[name] = Mat3.mul(BodyParts.rotMatrix(q), Mat3.transpose(BodyParts.rotMatrix(r)))
+            return q
+        end,
+        axis = function(a, joint)
+            local link = BodyParts.linkOf(player, joint, section)
+            local W = link and (turns[link[2]] or turns[link[1]])
+            return W and Mat3.apply(W, a) or a
+        end,
+    }, mirrorX)
 end
 
 ---The x the twins mirror around: the middle bodies' average (1 on the classic body)
@@ -909,7 +948,8 @@ function BodyParts.reset(section, bodies, joints, mirror)
 end
 
 ---grip: a hand's grip size (alt_sides), apart from sides so typing Scale leaves it
----@alias BodyPartFns { pos: (fun(p: number[], name: string): number[])?, rot: (fun(r: number[], name: string): number[])?, sides: (fun(s: number[], name: string): number[])?, grip: (fun(s: number[], name: string): number[])? }
+---kind: "joint" for the joints pos moves (names overlap: chest), nil for bodies
+---@alias BodyPartFns { pos: (fun(p: number[], name: string, kind: string?): number[])?, rot: (fun(r: number[], name: string): number[])?, sides: (fun(s: number[], name: string): number[])?, grip: (fun(s: number[], name: string): number[])?, axis: (fun(a: number[], joint: string): number[])? }
 
 ---The same edit seen in the mirror: pos and rot mirrored in, edited, mirrored back; sides as they are
 ---@param fns BodyPartFns
@@ -918,19 +958,22 @@ end
 local function mirrored(fns, cx)
     local out = { sides = fns.sides, grip = fns.grip }
     if fns.pos then
-        out.pos = function(p, name)
-            return BodyParts.mirrorPos(fns.pos(BodyParts.mirrorPos(p, cx), name), cx)
+        out.pos = function(p, name, kind)
+            return BodyParts.mirrorPos(fns.pos(BodyParts.mirrorPos(p, cx), name, kind), cx)
         end
     end
     if fns.rot then
         out.rot = function(r, name) return BodyParts.mirrorRot(fns.rot(BodyParts.mirrorRot(r), name)) end
+    end
+    if fns.axis then -- the mirrored turn, whichever way the twin's axis points
+        out.axis = function(a, joint) return BodyParts.mirrorPos(fns.axis(BodyParts.mirrorPos(a, 0), joint), 0) end
     end
     return out
 end
 
 ---Rewrites the selected bodies' lines through the functions, player frame: pos moves where the game places
 ---them (BodyParts.placed) and the joints between moved bodies plus the given joints, rot gets and gives a rot
----line in degrees, sides a body's sides. Missing lines start from the defaults. Pos lines are written last,
+---line in degrees, sides a body's sides, axis turns the axis of the joints pos would move. Missing lines start from the defaults. Pos lines are written last,
 ---about the pivots where they end up; bodies turning about a moved joint keep their place. With mirrorX, twins
 ---not selected themselves get the mirrored edit, and so do joints touching a twin
 ---@param section BodySection
@@ -951,28 +994,29 @@ function BodyParts.transform(section, player, bodies, fns, mirrorX, joints)
     local twinSet = {}
     if twinFns then
         for _, name in ipairs(bodies) do
-            local twin = BodyParts.twin(name, section, "body")
+            local twin = BodyParts.mirrorTwin(name, section, "body")
             if twin and not fnsOf[twin] then twinSet[twin] = true end
         end
         for twin in pairs(twinSet) do fnsOf[twin], moved[twin] = twinFns, true end
     end
 
-    -- the joints that move, each with its function
-    local jointFn = {}
-    if fns.pos then
+    -- the joints that move or turn, each with its functions
+    local jointFns, jointFn = {}, {}
+    if fns.pos or fns.axis then
         if next(moved) then
             for _, joint in ipairs(BodyParts.jointsBetween(player, moved, section)) do
                 local link = BodyParts.linkOf(player, joint, section) --[[@as string[] ]]
-                jointFn[joint] = (twinSet[link[1]] or twinSet[link[2]]) and twinFns.pos or fns.pos
+                jointFns[joint] = (twinSet[link[1]] or twinSet[link[2]]) and twinFns or fns
             end
         end
         local selectedJoint = {}
         for _, j in ipairs(joints or {}) do selectedJoint[j:lower()] = true end
         for j in pairs(selectedJoint) do
-            jointFn[j] = jointFn[j] or fns.pos
-            local twin = twinFns and BodyParts.twin(j, section, "joint")
-            if twin and not selectedJoint[twin] and not jointFn[twin] then jointFn[twin] = twinFns.pos end
+            jointFns[j] = jointFns[j] or fns
+            local twin = twinFns and BodyParts.mirrorTwin(j, section, "joint")
+            if twin and not selectedJoint[twin] and not jointFns[twin] then jointFns[twin] = twinFns end
         end
+        for joint, f in pairs(jointFns) do jointFn[joint] = f.pos end
     end
 
     -- every target from where things stand now, before any line changes (placements depend on each other)
@@ -990,7 +1034,7 @@ function BodyParts.transform(section, player, bodies, fns, mirrorX, joints)
     end
     local jointTarget = {}
     for joint, f in pairs(jointFn) do
-        jointTarget[joint] = f(BodyParts.jointPlaced(section, joint) or { 0, 0, 0 }, joint)
+        jointTarget[joint] = f(BodyParts.jointPlaced(section, joint) or { 0, 0, 0 }, joint, "joint")
     end
     for joint, body in pairs(BodyParts.CARRIED) do -- a knee whose thigh moves or turns: kept in place
         if writePos[body] and not jointTarget[joint] then jointTarget[joint] = BodyParts.jointPlaced(section, joint) end
@@ -1021,6 +1065,14 @@ function BodyParts.transform(section, player, bodies, fns, mirrorX, joints)
     end
     for joint, K in pairs(jointTarget) do
         if BodyParts.CARRIED[joint] then BodyParts.setJointPlaced(section, joint, K) end
+    end
+    for joint, f in pairs(jointFns) do
+        local a = f.axis and BodyParts.vector(section, "joint", joint, "axis")
+        if a then
+            a = f.axis(a, joint)
+            BodyParts.setProp(BodyParts.part(section, "joint", joint, true) --[[@as BodyPart]], "axis",
+                fmt(a[1], a[2], a[3]))
+        end
     end
     local movedJoints = {}
     for joint in pairs(jointFn) do movedJoints[joint] = true end
@@ -1187,6 +1239,34 @@ local function outward(section, name)
     return unit(d)
 end
 
+BodyParts.outward = outward
+
+---An extra body's color r g b (1 is 255), white without a line. nil: a classic part, the game ignores its color
+---@param section BodySection
+---@param name string
+---@return number[]?
+function BodyParts.color(section, name)
+    if BodyParts.isClassic("body", name:lower()) then return nil end
+    local part = BodyParts.part(section, "body", name:lower())
+    local c = MGE.FileHandler.numbers(part and BodyParts.getProp(part, "color"))
+    return { c[1] or 1, c[2] or 1, c[3] or 1 }
+end
+
+---Sets the extra bodies' color (their twins' too with mirror); classic parts are left alone
+---@param section BodySection
+---@param names string[]
+---@param colorFor fun(current: number[]): number[] r g b, 1 is 255
+---@param mirror boolean?
+function BodyParts.setColor(section, names, colorFor, mirror)
+    for _, n in ipairs(BodyParts.withTwins(names, mirror, section, "body")) do
+        local current = BodyParts.color(section, n)
+        if current then
+            local c = colorFor(current)
+            BodyParts.setBodyLine(section, n, "color", MGE.FileHandler.formatNumbers(c[1], c[2], c[3]))
+        end
+    end
+end
+
 ---@param section BodySection
 ---@param name string
 ---@return boolean the fighter has this body (classic, or an extra block in the section)
@@ -1270,6 +1350,15 @@ function BodyParts.addLimb(section, parent, body, joint)
     table.insert(section.parts, at, newPart("body", body, bodyValues))
     table.insert(section.parts, at + 1, newPart("joint", joint, jointValues))
     return body, joint, nil
+end
+
+---Adds an extra body or joint block as given (the names checked by the caller)
+---@param section BodySection
+---@param kind "body"|"joint"
+---@param name string
+---@param values string[][] key, value
+function BodyParts.addExtra(section, kind, name, values)
+    table.insert(section.parts, limbSlot(section), newPart(kind, name, values))
 end
 
 ---Every joint's link: classic ones (their connect line if re-wired, else the classic layout) and the extras'
@@ -1492,6 +1581,111 @@ function BodyParts.setLink(section, joint, parent, child)
     return true, nil
 end
 
+-- Cut off takes these only: other loose parts fall through the ground (docs/players-parts.md). Each with its joint
+BodyParts.CUTTABLE = { l_hand = "l_wrist", r_hand = "r_wrist", l_foot = "l_ankle", r_foot = "r_ankle" }
+
+---Whether a hand or foot can be cut off, or put back if it is
+---@param section BodySection
+---@param name string
+---@return { joint: string, other: string, copy: string? }? plan copy: the extra body that took its place (put back)
+---@return string? why not
+function BodyParts.cutPlan(section, name)
+    name = name:lower()
+    local home = BodyParts.CUTTABLE[name]
+    if not home then return nil, "only hands and feet can be cut off: other loose parts fall through the ground" end
+    local links = linksOf(section)
+    if reachable(links)[name] then
+        local full = limitReached(section, 1, 0)
+        if full then return nil, full end
+        for _, l in ipairs(links) do -- the one joint that holds it
+            if (l.a == name or l.b == name) and reachable(links, nil, { [l.joint] = true })[name] == nil then
+                return { joint = l.joint, other = l.a == name and l.b or l.a }
+            end
+        end
+        return nil, name .. " is held by more than one joint: delete the extra one first"
+    end
+    local link = BodyParts.linkOf(nil, home, section)
+    local other = BodyParts.LINKS[home][1]
+    local copy = link and (link[1] == other and link[2] or link[2] == other and link[1]) or nil
+    if not copy or BodyParts.isClassic("body", copy) then
+        return nil, name .. " is cut off, but nothing took its place: use Link on " .. home
+    end
+    for _, l in ipairs(links) do
+        if l.joint ~= home and (l.a == copy or l.b == copy) then
+            return nil, copy .. " holds other parts: delete them first"
+        end
+    end
+    return { joint = home, other = other, copy = copy }
+end
+
+---Cuts a hand or foot off: it stays where it is, loose, with what hangs on it; a copy (an extra body, "l_foot2") takes
+---its place on its joint. The hands' grip bit isn't copied: only hands grip
+---@param section BodySection
+---@param name string
+---@return string? copy
+---@return string? why not
+function BodyParts.cutOff(section, name)
+    name = name:lower()
+    local plan, why = BodyParts.cutPlan(section, name)
+    if not plan then return nil, why end
+    if plan.copy then return nil, name .. " is cut off already" end
+    local fmt = MGE.FileHandler.formatNumbers
+    local D = BodyParts.placed(section, name) --[[@as number[] ]]
+    local part, n = BodyParts.part(section, "body", name), 2
+    while nameTaken(section, name .. n) do n = n + 1 end
+    local copy = name .. n
+    local function vector(key, default)
+        local v = BodyParts.vector(section, "body", name, key) or default
+        return fmt(v[1], v[2], v[3] or 0)
+    end
+    local values = {}
+    for _, kv in ipairs(NEW_BODY) do
+        local key, value = kv[1], part and BodyParts.getProp(part, kv[1])
+        if key == "shape" then value = BodyParts.shape(section, name) or "box"
+        elseif key == "sides" then value = vector("sides", { 0.1, 0.1, 0.1 })
+        elseif key == "pos" then value = fmt(D[1], D[2], D[3])
+        elseif key == "rot" then value = vector("rot", { 0, 0, 0 })
+        elseif key == "flag" then
+            local flag = BodyParts.number(section, name, "flag") or 0
+            value = tostring(flag % 2 == 1 and flag - 1 or flag)
+        elseif not value then
+            local number = BodyParts.number(section, name, key)
+            value = number and BodyParts.formatValue("body", key, number) or kv[2]
+        end
+        values[#values + 1] = { key, value }
+    end
+    table.insert(section.parts, limbSlot(section), newPart("body", copy, values))
+    writeLink(section, plan.joint, plan.other, copy)
+    BodyParts.setPlaced(section, copy, D) -- its rot counts about the joint it hangs from now
+    return copy, nil
+end
+
+---Puts a cut-off hand or foot back on its joint, where its copy is (with the copy's size), and drops the copy
+---@param section BodySection
+---@param name string
+---@return boolean ok
+---@return string? why not
+function BodyParts.putBack(section, name)
+    name = name:lower()
+    local plan, why = BodyParts.cutPlan(section, name)
+    if not plan then return false, why end
+    local copy = plan.copy
+    if not copy then return false, name .. " isn't cut off" end
+    local D = BodyParts.placed(section, copy) --[[@as number[] ]]
+    local from = BodyParts.part(section, "body", copy) --[[@as BodyPart]]
+    local to = BodyParts.part(section, "body", name, true) --[[@as BodyPart]]
+    for _, key in ipairs({ "shape", "sides", "rot" }) do
+        local value = BodyParts.getProp(from, key)
+        if value then BodyParts.setProp(to, key, value) end
+    end
+    section.parts = filtered(section.parts, function(p) return not (p.kind == "body" and p.name == copy) end)
+    local home = BodyParts.LINKS[plan.joint]
+    writeLink(section, plan.joint, home[1], home[2])
+    BodyParts.setPlaced(section, name, D)
+    dropUnusedMarkers(section)
+    return true, nil
+end
+
 ---How far a body's surface is from its center along d (player frame, unit), its shape and rot as placed
 ---@param section BodySection
 ---@param name string
@@ -1503,6 +1697,8 @@ local function surfaceDistance(section, name, d)
     local l = turned(r) and Mat3.apply(Mat3.transpose(BodyParts.rotMatrix(r --[[@as number[] ]])), d) or d
     return MGE.Contact.exitDistance(BodyParts.shape(section, name) or "box", s, l)
 end
+
+BodyParts.surfaceDistance = surfaceDistance
 
 ---Where Align puts a joint (player frame), on the line between its two bodies (Contact.linePoint)
 ---@param section BodySection
