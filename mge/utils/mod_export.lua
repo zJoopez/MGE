@@ -416,7 +416,7 @@ function ModData.reloadObjects()
     if MGE.modPath then
         -- a playable or drawn mod: its pool / atmo lines aren't parsed as the mod
         local scan = MGE.Atmo and MGE.Atmo.scan(MGE.modPath) -- kept for the preview's Atmo.videos
-        local lines = FileHandler.readModLines(MGE.modFolder .. MGE.modPath, scan)
+        local lines = FileHandler.readModLines(MGE.AtmoPlay.Format.modFile(MGE.modPath, MGE.modFolder), scan)
         ModData.missing = lines == nil
         lines = lines or {}
         local split = MGE.Playable and MGE.Playable.split(lines)

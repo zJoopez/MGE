@@ -292,15 +292,16 @@ end
 ---@field file string the mod under data/mod
 ---@field read fun(first: integer, count: integer): string the mod's bytes
 
----@param path string under data/mod
+---@param path string under data/mod, or a full path
 ---@return (fun(first: integer, count: integer): string)? read
 ---@return integer? size
 ---@return boolean? held the whole text is held in memory (no byte access)
 local function modReader(path)
     local Format = MGE.AtmoPlay.Format
-    local read, size = Format.fileReader(((MGE.modFolder .. path):gsub("^%.%./", "")))
+    local file = Format.modFile(path, MGE.modFolder)
+    local read, size = Format.fileReader((file:gsub("^%.%./", "")))
     if read then return read, size end
-    local raw = FileHandler.readRaw(MGE.modFolder .. path) -- no byte access
+    local raw = FileHandler.readRaw(file) -- no byte access
     if not raw then return nil end
     local textRead, textSize = Format.reader(raw)
     return textRead, textSize, true

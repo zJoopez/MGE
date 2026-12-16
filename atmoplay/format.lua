@@ -83,14 +83,37 @@ function Format.isSectionStart(line)
     return word ~= nil and SECTION_WORDS[word] == true
 end
 
----The loaded mod's path under data/mod, nil for the built-in classic ("classic" without .tbm). The mod gamerule
----keeps the /lm folder: a file at that path wins, else find_mod's (it ignores the folder; measured in game)
+---A Windows full path: the mod gamerule of a mod opened as toribash.exe <file>.tbm (measured)
+---@param path string?
+---@return boolean
+function Format.isFullPath(path)
+    return tostring(path or ""):match("^%a:[\\/]") ~= nil
+end
+
+---A mod path from resolveModPath as a Files path. A full path goes through as "../" + it: Files.Open opens it from
+---the root, and io.open with root opens a full path anywhere (measured)
+---@param path string under data/mod, or a full path
+---@param folder string data/mod as a Files path
+---@return string
+function Format.modFile(path, folder)
+    if Format.isFullPath(path) then return "../" .. path end
+    return folder .. path
+end
+
+---The loaded mod's path under data/mod (a full path for a mod opened from outside the game), nil for the built-in
+---classic ("classic" without .tbm). The mod gamerule keeps the /lm folder: a file at that path wins, else find_mod's
+---(it ignores the folder; measured in game)
 ---@param name string? the mod gamerule
 ---@param folder string data/mod as a Files path
 ---@return string?
 function Format.resolveModPath(name, folder)
     name = tostring(name or "")
     if not name:match("%.tbm$") then return nil end
+    if Format.isFullPath(name) then
+        -- io.open taking full paths is undocumented: if an update refuses them (nil or an error), it's not found
+        local ok, exists = pcall(Files.Exists, Format.modFile(name, folder))
+        return ok and exists and name or nil
+    end
     if Files.Exists(folder .. name) then return name end
     local found = find_mod and find_mod(name)
     if type(found) == "string" and found ~= "" then return found end

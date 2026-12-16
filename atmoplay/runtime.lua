@@ -343,16 +343,16 @@ local function moveStatic(pool, object)
 end
 
 ---Reads a playable mod and draws its atmo; nil when it isn't playable
----@param path string under data/mod
+---@param path string under data/mod, or a full path
 ---@param raw string? its text when already read (a 5k atmo's mod: ~6 MB, read once), the video block taken out
 ---@param videos table<string, string|table>? the mod's videos by name (Video.new)
 ---@return AtmoPlayLoaded?
 local function loadPlayable(path, raw, videos)
-    local lines = raw and splitLines(raw) or readLines(Runtime.MOD_FOLDER .. path)
+    local lines = raw and splitLines(raw) or readLines(Format.modFile(path, Runtime.MOD_FOLDER))
     if not lines then return nil end
     local file = Format.read(lines)
     if not file.header then return nil end
-    local name = path:match("([^/]+)%.tbm$") or path
+    local name = path:match("([^/\\]+)%.tbm$") or path
     if Runtime.mgeRunning() then return nil end -- MGE plays it itself (two drivers would move the same objects)
     local atmo = Colliders.parse(file.atmo) -- once: the colliders and the drawer read the same entities
     if Format.isDrawOnly(file.header) then
@@ -461,7 +461,7 @@ end
 
 ---A mod to load: its text without video blocks, its videos left in the file
 ---@class AtmoPlayRead
----@field path string? under data/mod
+---@field path string? under data/mod, or a full path
 ---@field raw string? the whole text (a mod without video: compared with the last, interned so cheap)
 ---@field rest string?
 ---@field videos table<string, table>? by name (Video.new)
@@ -490,11 +490,12 @@ end
 local function readMod(name)
     local path = resolveModPath(name)
     if not path then return {} end
-    local file = "data/mod/" .. path
+    local filesPath = Format.modFile(path, Runtime.MOD_FOLDER)
+    local file = filesPath:gsub("^%.%./", "")
     local read, size = Format.fileReader(file)
     local whole = nil
     if not read then -- no byte access: through Files, all of it
-        local handle = Files.Open(Runtime.MOD_FOLDER .. path, FILES_MODE_READONLY)
+        local handle = Files.Open(filesPath, FILES_MODE_READONLY)
         if not handle.data then return { path = path } end
         whole = handle:readAll(true)
         handle:close()

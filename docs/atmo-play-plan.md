@@ -51,7 +51,11 @@ appends header + `#@ ` atmo. Atmo Play is player-side only.
 On `match_begin` (synchronous inside `/lm` and `open_replay`):
 1. Read the mod (`get_game_rules().mod` keeps the `/lm` folder; via `Files`: plain `io.open` lacks `:lines()`,
    fails on `../`). No header: give the player's atmo back, stop. Same mod and text: keep all. Playable to
-   playable: next atmo loads over ours (replay cache stays off when both have props).
+   playable: next atmo loads over ours (replay cache stays off when both have props). A mod opened as
+   `toribash.exe <file>.tbm` reports its full path (`C:\...\x.tbm`): read as `"../" .. path` (`Format.modFile`;
+   `io.open` with root opens full paths anywhere, measured 2026-12-16, undocumented: if an update refuses them,
+   `resolveModPath`'s pcall makes it "not found"). MGE reads it the same way, Save still goes to `modmaker/`.
+   `export_mod` is no copy: it rebuilds the mod and drops every `#` line (bundled atmo included).
 2. Pool objects and atmo lines (~60 ms for 5k).
 3. `atmoplay/drawer.lua` draws plain shapes; the game's atmo keeps what it can't (models, `count`/random,
    `rotate`/`move`, `drawfunc`/`framefunc`, parents, header).

@@ -58,6 +58,37 @@ T.test("a mod without header isn't playable", function()
 end)
 
 
+T.test("mod paths: under data/mod, found by find_mod, or a full path (a mod opened from outside the game)", function()
+    local folder = "../data/mod/"
+    local full = "C:\\Users\\me\\Downloads\\duel.tbm"
+    T.ok(Format.isFullPath(full) and Format.isFullPath("d:/mods/x.tbm"), "drive paths are full")
+    T.ok(not Format.isFullPath("modmaker/x.tbm") and not Format.isFullPath("x.tbm") and not Format.isFullPath(nil),
+        "names under data/mod aren't")
+    T.eq(Format.modFile("modmaker/x.tbm", folder), "../data/mod/modmaker/x.tbm", "under data/mod")
+    T.eq(Format.modFile(full, folder), "../" .. full, "a full path from the root")
+
+    local exists = { ["../data/mod/modmaker/x.tbm"] = true, ["../" .. full] = true }
+    local realExists, realFind = Files.Exists, find_mod
+    Files.Exists = function(path) return exists[path] == true end
+    find_mod = function(name) return name == "y.tbm" and "sub/y.tbm" or nil end
+    local ok, err = pcall(function()
+        T.eq(Format.resolveModPath("modmaker/x.tbm", folder), "modmaker/x.tbm", "a file at the path")
+        T.eq(Format.resolveModPath("y.tbm", folder), "sub/y.tbm", "find_mod's")
+        T.eq(Format.resolveModPath(full, folder), full, "a full path that exists")
+        T.eq(Format.resolveModPath("E:\\gone.tbm", folder), nil, "a full path that doesn't: no find_mod guess")
+        T.eq(Format.resolveModPath("classic", folder), nil, "built-in classic")
+        -- an update that makes io.open throw on full paths: not found, loading goes on
+        Files.Exists = function(path)
+            if path == "../" .. full then error("invalid access") end
+            return exists[path] == true
+        end
+        T.eq(Format.resolveModPath(full, folder), nil, "a full path whose open throws: not found")
+        T.eq(Format.resolveModPath("modmaker/x.tbm", folder), "modmaker/x.tbm", "other mods still found")
+    end)
+    Files.Exists, find_mod = realExists, realFind
+    assert(ok, err)
+end)
+
 T.test("a file reader opens the file for each read; Format.batch keeps it open, also through an error", function()
     local text = "0123456789abcdef"
     local realOpen, opened, holding = io.open, 0, 0
