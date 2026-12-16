@@ -42,6 +42,10 @@ The window has four lists, each with its own tabs. Rows are in collapsible group
   to jump to its other side. **Each** (default): every selected object stops by itself; **Group** (Settings >
   Snapping): they keep their layout. Turned objects, spheres and pills stop where their real shapes meet (in a
   dense pile of them, at their bounding boxes). Keep Shift held until you let go.
+- **Turning jointed objects:** the game pulls a turned object straight when its hinge is on a static one (a door).
+  MGE swaps a box's sides at 90 degree steps so it holds. At other angles, turn on the joint's Helper (Joints, Other)
+  and a small hidden ball in the saved file holds it. The ball takes one of the 48 dynamic objects and 24 joints: the
+  counts include it, and the lists show its ids in their own color.
 - **Groups** (the folder button under the Objects or Atmo list): type a name, **New from selection** makes a group
   of the selected objects; later a click on its name selects it again (Shift adds it). **Add** / **Remove** put
   the selected objects in or out, the pencil puts its name in the field to edit (Enter renames), the bin deletes

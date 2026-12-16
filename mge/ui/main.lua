@@ -721,11 +721,12 @@ local function setDynamicStrings()
     local warning = Main.dynamicWarning(dynamic)
     limitsRow.uiColor = warning and WARNING_COLOR or FOOTER_COLOR
     local atmoCount = #ModData.parsed.atmo
-    Widgets.infoText(limitsRow, "Objects " .. #ModData.parsed.env_obj .. "/" .. MGE.MAX_ENV_OBJECTS ..
+    local balls = MGE.JointBalls and MGE.JointBalls.count() or 0 -- the helpers' hidden balls and their locks
+    Widgets.infoText(limitsRow, "Objects " .. #ModData.parsed.env_obj + balls .. "/" .. MGE.MAX_ENV_OBJECTS ..
         (atmoCount > 0 and (" +" .. atmoCount .. " atmo") or "") ..
-        "    Dynamic " .. dynamic .. "/" .. MGE.MAX_NONSTATIC_OBJECTS ..
+        "    Dynamic " .. dynamic + balls .. "/" .. MGE.MAX_NONSTATIC_OBJECTS ..
         (warning and " (" .. warning .. ")" or "") ..
-        "    Joints " .. #ModData.parsed.env_obj_joint .. "/" .. MGE.MAX_ENV_JOINTS, LEFTMID)
+        "    Joints " .. #ModData.parsed.env_obj_joint + balls .. "/" .. MGE.MAX_ENV_JOINTS, LEFTMID)
 end
 Main.refreshCounters = setDynamicStrings
 

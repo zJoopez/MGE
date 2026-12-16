@@ -555,18 +555,31 @@ end
 ---A row of choice buttons, the current one lit
 ---@param label string
 ---@param parent UIElement
----@param choices { label: string, value: any }[]
+---@param choices { label: string, value: any, off: string? }[] off: why it can't be picked (dimmed, reason on hover)
 ---@param current any nil or "mixed" lights nothing
 ---@param onPick fun(value: any)
 ---@param help string?
 ---@return UIElement[] buttons in choice order
 local function createChoiceRow(label, parent, choices, current, onPick, help)
     local holder = buttonHolder(createRow(label, parent, help))
-    local items = {}
+    local items, anyOff = {}, false
     for i, choice in ipairs(choices) do
         items[i] = { label = choice.label, onClick = function() onPick(choice.value) end }
+        anyOff = anyOff or choice.off ~= nil
     end
-    local buttons = Widgets.buttonRow(holder, 0, holder.size.h, items, Widgets.GAP, nil, Widgets.PANEL_STYLE)
+    local buttons ---@type UIElement[]
+    if anyOff then -- Widgets.buttonRow's layout, dimmed buttons where they can't be picked
+        local gap, n = Widgets.GAP, #choices
+        local w = (holder.size.w - gap * (n - 1)) / n
+        buttons = {}
+        for i, choice in ipairs(choices) do
+            local rect = { x = (i - 1) * (w + gap), y = 0, w = w, h = holder.size.h }
+            buttons[i] = choice.off and MGE.EventsUI.offButton(holder, rect, choice.label, choice.off)
+                or Widgets.button(holder, rect, choice.label, items[i].onClick, nil, Widgets.PANEL_STYLE)
+        end
+    else
+        buttons = Widgets.buttonRow(holder, 0, holder.size.h, items, Widgets.GAP, nil, Widgets.PANEL_STYLE)
+    end
     for i, btn in ipairs(buttons) do
         if choices[i].value == current then setHighlighted(btn, true) end
     end

@@ -237,6 +237,7 @@ end
 ---@param props AtmoPlayCollider[]? its second result
 ---@return PlayablePlan
 function Playable.poolPlan(parsed, colliders, props)
+    if MGE.JointBalls then parsed = MGE.JointBalls.expand(parsed) end -- their ids aren't free
     local params = Playable.params(parsed)
     local used = {}
     for _, obj in ipairs(parsed.env_obj or {}) do used[obj.id] = true end
@@ -457,6 +458,7 @@ end
 ---@return string text, PlayablePlan plan
 function Playable.text(parsed, atmoText, colliders, props)
     if not colliders then colliders, props = Playable.colliders(parsed.atmo) end
+    if MGE.JointBalls then parsed = MGE.JointBalls.expand(parsed) end -- before the pool takes every free id
     local plan = Playable.poolPlan(parsed, colliders, props)
     local copy = ModData.copy(parsed)
     copy.env_obj = {}

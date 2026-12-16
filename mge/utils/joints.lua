@@ -61,7 +61,7 @@ function Joints.getObjectIds(joints)
     return ids
 end
 
----Unused joint ids (1-MAX_ENV_JOINTS), lowest first
+---Unused joint ids (1-MAX_ENV_JOINTS), lowest first. The last ones stay back for the joints' balls (joint_balls.lua)
 ---@return integer[]
 function Joints.freeIds()
     local used = {}
@@ -72,6 +72,7 @@ function Joints.freeIds()
     for id = 1, MGE.MAX_ENV_JOINTS do
         if not used[id] then table.insert(free, id) end
     end
+    for _ = 1, MGE.JointBalls and MGE.JointBalls.count() or 0 do table.remove(free) end
     return free
 end
 
@@ -141,12 +142,39 @@ function Joints.transformPos(joint, fn)
     joint.props.pos = formatVector(fn(parseVector(joint.props.pos)))
 end
 
+---A dynamic object takes a joint's axis line in its own frame (the game turns it with the object's rot), a static one
+---as a world direction (tools/objjoint_probe.lua)
+---@param joint FileParserEnvObjJoint
+---@return boolean an end is static: the line is a world direction
+function Joints.axisInWorld(joint)
+    for _, id in ipairs({ joint.obj1, joint.obj2 }) do
+        local obj = Joints.objectById(id)
+        if obj and ModData.isStatic(obj, true) then return true end
+    end
+    return false
+end
+
 ---Rotates joint axis direction: fn receives x, y, z and returns new x, y, z
 ---@param joint FileParserEnvObjJoint
 ---@param fn fun(x: number, y: number, z: number): number, number, number
 function Joints.transformAxis(joint, fn)
-    if not joint.props.axis then return end
-    joint.props.axis = formatVector(fn(parseVector(joint.props.axis)))
+    local axis = Joints.axisOf(joint)
+    if axis then joint.props.axis = formatVector(fn(axis[1], axis[2], axis[3])) end
+end
+
+---@param joint FileParserEnvObjJoint
+---@return boolean the joint can't turn: no range line, or both limits the same (measured: such a joint holds, and
+---without an axis line it does at any angle)
+function Joints.isLocked(joint)
+    local range = MGE.FileHandler.numbers(joint.props.range)
+    return (range[1] or 0) == (range[2] or 0)
+end
+
+---@param joint FileParserEnvObjJoint
+---@return number[]? its axis line; a hinge without one turns about x in the game. nil: a lock without one
+function Joints.axisOf(joint)
+    if joint.props.axis then return { parseVector(joint.props.axis) } end
+    return not Joints.isLocked(joint) and { 1, 0, 0 } or nil
 end
 
 -- Joint list buttons: each is one undo step and a reload; joints stay in id order
@@ -557,7 +585,14 @@ function Joints.linkSlots(slotIds, obj1, obj2)
         MGE.say("the picked objects are gone, pick them again")
         return 0
     end
-    local changed, anchor = 0, nil
+    local changed, anchor, room = 0, nil, #Joints.freeIds()
+    for _, id in ipairs(slotIds) do
+        if not Joints.find(id) then room = room - 1 end
+    end
+    if room < 0 then
+        MGE.say("not enough joints: each helper in use keeps one")
+        return 0
+    end
     for _, id in ipairs(slotIds) do
         local joint = Joints.find(id)
         if joint then

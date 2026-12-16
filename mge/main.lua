@@ -36,6 +36,8 @@
 ---@field Joints Joints utils/joints.lua
 ---@field Mat3 Mat3 utils/mat3.lua
 ---@field Transforms table utils/transforms.lua
+---@field JointPoses table utils/joint_poses.lua
+---@field JointBalls table utils/joint_balls.lua
 ---@field ShapeGen table utils/shape_gen.lua
 ---@field Gizmo Gizmo utils/gizmo.lua
 ---@field AtmoLayer AtmoLayer objects over the game's limit, utils/atmo_layer.lua
@@ -161,6 +163,7 @@ end
 loadModule("utils/mat3.lua")
 loadModule("utils/file_handler.lua")
 loadModule("utils/mod_export.lua")
+loadModule("utils/joint_balls.lua") -- before the mod is read
 loadModule("utils/groups.lua")
 loadModule("utils/shape.lua") -- after mod_export (MGE.SHAPE)
 loadModule("utils/history.lua")
@@ -175,6 +178,7 @@ loadModule("utils/highlight.lua")
 loadModule("utils/world_select.lua")
 loadModule("utils/camera.lua")
 loadModule("utils/transforms.lua")
+loadModule("utils/joint_poses.lua")
 loadModule("utils/shape_gen.lua")
 loadModule("utils/body_parts.lua")
 loadModule("utils/players.lua") -- after highlight, history and body_parts

@@ -13,11 +13,13 @@ local ScrollList = MGE.ScrollList
 ---@class JointSlot
 ---@field id integer
 ---@field joint FileParserEnvObjJoint? nil for an empty slot
+---@field reservedFor integer[]? the joints whose helper's ball this slot locks
 
 ---@return JointSlot[] every slot in id order
 local function slots()
     local list = {}
-    for id = 1, MGE.MAX_ENV_JOINTS do list[id] = { id = id, joint = Joints.find(id) } end
+    local _, reserved = MGE.JointBalls.reserved()
+    for id = 1, MGE.MAX_ENV_JOINTS do list[id] = { id = id, joint = Joints.find(id), reservedFor = reserved[id] } end
     return list
 end
 
@@ -117,8 +119,12 @@ function joint_list.create(view)
         label = function(slot) return tostring(slot.id) end,
         isSelected = function(slot) return Main.selectedJoints[slot.id] end,
         isDimmed = function(slot) return slot.joint == nil end,
-        onClick = function(slot, additive) Main.selectJoint(slot.id, additive) end,
+        isReserved = function(slot) return slot.reservedFor ~= nil end,
+        onClick = function(slot, additive) if not slot.reservedFor then Main.selectJoint(slot.id, additive) end end,
         popup = function(slot)
+            if slot.reservedFor then
+                return "Joint " .. slot.id .. ": kept for the helper of joint " .. table.concat(slot.reservedFor, ", ")
+            end
             if not slot.joint then return "Joint " .. slot.id .. ": empty, link 2 objects under Place" end
             return "Joint " .. slot.id .. ": objects " .. tostring(slot.joint.obj1) .. " and " .. tostring(slot.joint.obj2)
         end,

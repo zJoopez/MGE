@@ -152,14 +152,21 @@ end
 ---@param selected FileParserEnvObj[]
 ---@param posFn (fun(x: number, y: number, z: number): number, number, number)?
 ---@param axisFn (fun(x: number, y: number, z: number): number, number, number)?
-local function finishTransform(selected, posFn, axisFn)
+---@param turned boolean? a turn: the joints' poses settle (JointPoses.settle)
+local function finishTransform(selected, posFn, axisFn, turned)
     local ids = Joints.idSet(worldOnly(selected))
     for _, joint in ipairs(Joints.getLinked(ids)) do
         if posFn then Joints.transformPos(joint, posFn) end
-        if axisFn then Joints.transformAxis(joint, axisFn) end
+        -- between dynamic objects the game turns the axis with them: turning the line too would turn it twice
+        if axisFn and Joints.axisInWorld(joint) then Joints.transformAxis(joint, axisFn) end
     end
+    local stuck = turned and MGE.JointPoses and MGE.JointPoses.settle(selected) or {}
     History.commit()
     if Joints.anyTouching(ids) then MGE.apply() end
+    if stuck[1] then
+        MGE.say("no free object or joint left for the helper of joint " .. tostring(stuck[1].id) ..
+            (#stuck > 1 and " (+" .. (#stuck - 1) .. " more)" or "") .. ": it will pull its objects straight")
+    end
 end
 
 ---@param selectedObjects FileParserEnvObj[]
@@ -298,14 +305,14 @@ local function rotBy(selectedObjects, W, pivot)
         writeVectorProperty(v, "rot", outRot)
         writeVectorProperty(v, "pos", outPos)
     end
-    -- anchors turn around the pivot (not in place), axes turn without translation
+    -- anchors turn around the pivot (not in place), a static object's axes turn without translation
     finishTransform(selectedObjects, not inPlace and function(x, y, z)
         local p = Mat3.apply(W, { x - pivot[1], y - pivot[2], z - pivot[3] })
         return pivot[1] + p[1], pivot[2] + p[2], pivot[3] + p[3]
     end or nil, function(x, y, z)
         local a = Mat3.apply(W, { x, y, z })
         return a[1], a[2], a[3]
-    end)
+    end, true)
     Transforms.onChanged()
 end
 

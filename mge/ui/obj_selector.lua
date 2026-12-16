@@ -14,12 +14,16 @@ local CELL_TEXT = { 1, 1, 1, 1 }
 local CELL_SELECTED_TEXT = CELL_TEXT
 local CELL_DIMMED_TEXT = { 1, 1, 1, 0.35 } -- e.g. an empty joint slot
 local CELL_DIMMED_BG = { 0, 0, 0, 0.15 }
+local CELL_RESERVED_BG = { 0.42, 0.3, 0.08, 1 } -- an id a joint's helper uses (hidden ball, its lock)
 
 ---@param cell UIElement
 ---@param selected boolean?
 ---@param dimmed boolean?
-local function styleCell(cell, selected, dimmed)
-    if selected then
+---@param reserved boolean?
+local function styleCell(cell, selected, dimmed, reserved)
+    if reserved then
+        cell.bgColor, cell.hoverColor, cell.uiColor = CELL_RESERVED_BG, CELL_RESERVED_BG, CELL_TEXT
+    elseif selected then
         cell.bgColor = Widgets.SELECTED_COLOR
         cell.hoverColor = Widgets.SELECTED_COLOR
         cell.uiColor = CELL_SELECTED_TEXT
@@ -37,6 +41,7 @@ end
 ---@field onClick fun(item: any, additive: boolean) changes the selection, the cells are restyled after
 ---@field popup (fun(item: any): string?)? hover text of a cell
 ---@field isDimmed (fun(item: any): boolean?)? drawn faint while not selected
+---@field isReserved (fun(item: any): boolean?)? taken by a helper: its own color
 ---@field columns integer? cells per row, default GRID_COLUMNS
 ---@field emptyText string? shown when there are no items
 
@@ -57,7 +62,8 @@ function obj_selector.grid(view, rect, items, opts, toReload)
         table.insert(gridRows[r], item)
     end
     local function restyle(item, cell)
-        styleCell(cell, opts.isSelected(item), opts.isDimmed and opts.isDimmed(item))
+        styleCell(cell, opts.isSelected(item), opts.isDimmed and opts.isDimmed(item),
+            opts.isReserved and opts.isReserved(item))
     end
 
     ---@type table<any, UIElement> cells on this page
@@ -120,8 +126,25 @@ end
 local function create(view, fullList, mode)
     local atmo = mode == "atmo"
 
+    -- the ids helpers' hidden balls take, in id order among the objects
+    local items, reserved = fullList, not atmo and MGE.JointBalls and MGE.JointBalls.reserved() or {}
+    if next(reserved) then
+        items = {}
+        local ids = {}
+        for id in pairs(reserved) do ids[#ids + 1] = id end
+        table.sort(ids)
+        local k = 1
+        for _, obj in ipairs(fullList) do
+            while ids[k] and ids[k] < obj.id do
+                items[#items + 1], k = { id = ids[k], reservedFor = reserved[ids[k]] }, k + 1
+            end
+            items[#items + 1] = obj
+        end
+        for i = k, #ids do items[#items + 1] = { id = ids[i], reservedFor = reserved[ids[i]] } end
+    end
+
     local list = atmo and "atmo" or "objects"
-    Main.pages[list] = obj_selector.pagedGrid(view, fullList, Main.pages[list], Main.pageSize, function(page)
+    Main.pages[list] = obj_selector.pagedGrid(view, items, Main.pages[list], Main.pageSize, function(page)
         Main.pages[list] = page
         Main.updateWindow()
     end, {
@@ -129,7 +152,13 @@ local function create(view, fullList, mode)
         emptyText = atmo and "Atmo has no objects\nTry adding some"
             or "Mod has no objects\nTry adding some",
         isSelected = function(obj) return obj.selected end,
+        isReserved = function(obj) return obj.reservedFor ~= nil end,
+        popup = function(obj)
+            return obj.reservedFor and "Object " .. obj.id .. ": hidden ball for the helper of joint " ..
+                table.concat(obj.reservedFor, ", ") or nil
+        end,
         onClick = function(obj, additive)
+            if obj.reservedFor then return end
             local selected = ModData.clickSelect(obj, additive)
             Main.onSelectionChanged()
             if selected then Main.selectionMade() end

@@ -248,6 +248,41 @@ local function buildVisible(holder, joints)
         "The visible line, lit when all selected joints\nhave it. Without the line: hidden.")
 end
 
+---Helper row: a hidden ball holds angles the game can't (utils/joint_balls.lua)
+---@param holder UIElement
+---@param joints FileParserEnvObjJoint[]
+local function buildHelper(holder, joints)
+    local Balls, ModData = MGE.JointBalls, MGE.ModData
+    local isStatic = ModData.isStatic
+    local open, reason = {}, nil
+    for _, joint in ipairs(joints) do
+        local a, b = Joints.objectById(joint.obj1), Joints.objectById(joint.obj2)
+        local why = a and b and Balls.offReason(joint, isStatic(a, true), isStatic(b, true)) or nil
+        if why then reason = reason or why else open[#open + 1] = joint end
+    end
+    local off = not open[1] and reason or nil
+    local status = ""
+    if #open == 1 and Balls.helper(open[1]) then
+        local plan = Balls.plan(ModData.parsed) or { of = {}, short = {} }
+        local short = false
+        for _, joint in ipairs(plan.short) do short = short or joint == open[1] end
+        status = plan.of[open[1]] and "\nNow: in use." or short and "\nNow: no free object or joint left."
+            or "\nNow: not needed at this angle."
+    end
+    Rows.createChoiceRow("Helper", holder, {
+        { label = "Off", value = "0", off = off },
+        { label = "On", value = "1", off = off },
+    }, Rows.sharedChoice(open, function(joint) return Balls.helper(joint) and "1" or "0" end), function(value)
+        local changed = false
+        for _, joint in ipairs(open) do changed = Balls.setHelper(joint, value == "1") or changed end
+        if changed then
+            MGE.History.commit()
+            MGE.apply()
+        end
+    end, "On: a hidden ball holds angles the game can't,\ntaking 1 object and 1 joint while needed. For a\n" ..
+        "turned joint that pulls its objects straight." .. status)
+end
+
 ---------------------------------------------------------------------------------------------------- the page
 
 ---Value groups need a joint: an empty slot says where to make one
@@ -271,18 +306,20 @@ local GROUPS = {
     { id = "motor", label = "Motor", contents = "Axis, Range, Strength, Velocity",
         build = needsJoint(function(holder, joints)
             numberRow(holder, joints, "Axis", "jointAxis", "axis", 3,
-                "Turning direction in world space, any numbers\n" ..
-                "(0 0 1, 0.5 0 1...), negative reverses it. Very\n" ..
-                "big ones like 0 0 90 can make it unstable.")
+                "Turning direction, any numbers (0 0 1, 0.5 0 1...),\n" ..
+                "negative reverses it. Counted along the objects' own\n" ..
+                "axes (with a static object: the world's). Very big\n" ..
+                "ones like 0 0 90 can make it unstable.")
             numberRow(holder, joints, "Range", "jointRange", "range", 2,
                 "Limits, high then low (1.5: 90 degrees, 3: 180).\n" ..
                 "4 -4 with a motor: keeps turning.")
             buildMotorNumbers(holder, joints)
         end) },
-    { id = "other", label = "Other", contents = "Type, Visible",
+    { id = "other", label = "Other", contents = "Type, Visible, Helper",
         build = needsJoint(function(holder, joints)
             buildType(holder, joints)
             buildVisible(holder, joints)
+            buildHelper(holder, joints)
         end) },
 }
 

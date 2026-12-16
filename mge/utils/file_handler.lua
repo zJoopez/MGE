@@ -251,6 +251,7 @@ function FileHandler.parseLines(lines)
     if #parser.env_obj == 0 and #parser.env_obj_joint == 0 then
         trimTrailingBlank(parser.ignores)
     end
+    if MGE.JointBalls then MGE.JointBalls.restore(parser) end
     return parser
 end
 
@@ -750,6 +751,7 @@ end
 ---@param file { writeLine: fun(self, line: string) }
 ---@param parser FileParserResult
 local function writeParser(file, parser)
+    if MGE.JointBalls then parser = MGE.JointBalls.expand(parser) end
     local ignores, trailer = collapsedShared(parser)
     if ignores then parser = { ignores = ignores, trailer = trailer, env_obj = parser.env_obj,
         env_obj_joint = parser.env_obj_joint } end
