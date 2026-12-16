@@ -23,10 +23,10 @@ local NS = ATMOPLAY_LOADING
 ---@field mass string?
 ---@field bounce string?
 ---@field flag string?
+---@field visible string? its visible line
 
 ---@class AtmoPlayRealObject: AtmoPlayPoolObject a mod object in the pool too
 ---@field props table<string, string> its lines (later keys win)
----@field visible string? its visible line
 
 ---@class AtmoPlayModFile
 ---@field header AtmoPlayHeader? nil when the mod isn't playable
@@ -51,6 +51,8 @@ local NS = ATMOPLAY_LOADING
 local Format = {
     VERSION = 2, -- 2: atmo collision by `collide` lines (v1 mods upgraded on read: Format.upgradeAtmo)
     POOL_MARKER = "#atmoplay pool",
+    -- static pool objects are shown grey: replays without Atmo Play show the solid parts near the players
+    POOL_COLOR = "0.5 0.5 0.5 1",
     DYNAMIC_MARKER = "#atmoplay dynamic",
     PARK_MARKER = "#atmoplay park",
     REAL_MARKER = "#atmoplay real",
@@ -524,9 +526,10 @@ function Format.read(lines)
         elseif block and block.marked then
             local object = { id = block.id, shape = block.props.shape or "box", friction = block.props.friction,
                 hardness = block.props.hardness, pos = block.props.pos, sides = block.props.sides,
-                mass = block.props.mass, bounce = block.props.bounce, flag = block.props.flag }
+                mass = block.props.mass, bounce = block.props.bounce, flag = block.props.flag,
+                visible = block.props.visible }
             if block.marked == "real" then
-                object.props, object.visible = block.props, block.props.visible
+                object.props = block.props
                 result.real[#result.real + 1] = object
             elseif block.marked == "pool" then
                 result.pool[#result.pool + 1] = object

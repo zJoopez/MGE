@@ -1,7 +1,8 @@
 -- Atmo files. Save writes the atmo layer inside the mod, behind Atmo Play's header (the game skips it).
 -- A mod without one opens with an empty layer (no fallback to the old data/atmospheres/MGE - <mod>.atmo: Import
 -- reads those). World > Export writes MGE - exp_<name>.atmo for the game's atmo menu.
--- The working copy carries no atmo: reloads keep it in memory, restarts take it from MGE_ATMO.
+-- The working copy carries no atmo while MGE runs: reloads keep it in memory, restarts take it from MGE_ATMO.
+-- Quit writes it in (MGE.writeAtmoToWorkingCopy): Atmo Play draws it, a start after a game restart reads it.
 -- Parsing keeps every line, object name and header line, so a game atmo round-trips losslessly.
 -- MGE calls size "sides" like objects; files get size. rot reads the same as in mod files.
 local FileHandler = MGE.FileHandler

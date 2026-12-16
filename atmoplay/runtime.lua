@@ -372,6 +372,9 @@ local function loadPlayable(path, raw, videos)
         return out
     end
     local poolObjects, dynamicObjects, realObjects = present(file.pool), present(file.dynamic), present(file.real)
+    -- hidden only with atmo drawn in its place (MGE's working copy has none until MGE's Quit writes it in); before
+    -- the real objects join the list
+    local poolSet = atmo.entities[1] and Driver.poolSet(poolObjects) or nil
     local colliders, stats, props = Colliders.build(atmo)
     local events = modEvents(atmo, file, colliders, nil) -- marks the moving colliders (props join below)
     if realObjects[1] then
@@ -391,7 +394,7 @@ local function loadPlayable(path, raw, videos)
         return nil
     end
     local driver = Driver.new(pool)
-    driver.real = Driver.realSet(realObjects)
+    driver.real, driver.poolSet = Driver.realSet(realObjects), poolSet
     local skip = {} -- the static pool keeps a floor under the mod's own dynamic objects too
     for _, object in ipairs(file.dynamic) do skip[object.id] = true end
     driver.follow = Driver.dynamicIds(skip)
@@ -607,6 +610,7 @@ local function onMatchBegin()
         if driver then
             Driver.matchBegin(driver, ws)
             if driver.real then Driver.setRealHidden(driver.real, true) end
+            if driver.poolSet then Driver.setRealHidden(driver.poolSet, true) end
         end
         if ws.replay_mode > 0 and state.loaded.dynamics and get_replay_cache and (get_replay_cache() or 0) > 0 then
             say("replay opened cached: props may be off, open it again")
@@ -624,10 +628,11 @@ local function watchReplay(ws)
 end
 
 ---pre_draw: replays are watched here (before draw3d draws the props; in draw2d a swap showed one frame late). The
----mod's pooled objects are hidden again after a replay showed them
+---mod's pooled objects and the grey pool are hidden again after a replay showed them
 local function onPreDraw()
     local driver = state.loaded and state.loaded.driver
     if driver and driver.real and playing() then Driver.keepReal(driver.real, true) end
+    if driver and driver.poolSet and playing() then Driver.keepReal(driver.poolSet, true) end
     if state.loaded and (state.loaded.dynamics or state.loaded.events) and playing() then
         watchReplay(get_world_state())
     end

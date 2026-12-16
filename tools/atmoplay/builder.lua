@@ -138,7 +138,7 @@ local function solidAtmo(lines)
     return out
 end
 
----A pool object's lines
+---A pool object's lines: shown grey (replays without Atmo Play), Atmo Play hides it
 ---@param id integer
 ---@param group string Colliders.groupKey: shape|friction|hardness|bounce|flag bits, empty ones at the end left out
 ---@return string[]
@@ -151,13 +151,13 @@ local function poolBlock(id, group)
         Builder.INDENT .. "pos " .. id .. " 0 " .. Builder.PARK_Z,
         Builder.INDENT .. "rot 0 0 0",
         Builder.INDENT .. "sides 1 1 1",
-        Builder.INDENT .. "color 1 1 1 1",
+        Builder.INDENT .. "color " .. Format.POOL_COLOR,
         Builder.INDENT .. "flag " .. (Builder.STATIC_FLAG + (tonumber(flagBits) or 0)),
     }
     if friction ~= "" then lines[#lines + 1] = Builder.INDENT .. "friction " .. friction end
     if hardness ~= "" then lines[#lines + 1] = Builder.INDENT .. "hardness " .. hardness end
     if bounce ~= "" then lines[#lines + 1] = Builder.INDENT .. "bounce " .. bounce end
-    lines[#lines + 1] = Builder.INDENT .. "visible 0"
+    lines[#lines + 1] = Builder.INDENT .. "visible 1"
     return lines
 end
 

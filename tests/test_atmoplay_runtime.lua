@@ -124,6 +124,14 @@ local function fakeGame()
         for i = from + 1, #game.log do calls[#calls + 1] = game.log[i] end
         return calls
     end
+    ---Calls since `from` but visibility (replays don't record it: hiding the grey pool moves nothing)
+    function game.moves(from)
+        local calls = {}
+        for i = from + 1, #game.log do
+            if not game.log[i]:match("^vis ") then calls[#calls + 1] = game.log[i] end
+        end
+        return calls
+    end
     return game
 end
 
@@ -174,15 +182,33 @@ run("pooled mod objects: hidden from match_begin, their copies drawn, hidden aga
         T.eq(#loaded.pool.entries, 6, "five pool objects and the marked one")
         T.eq(Runtime.state.drawer.count, 5, "wall, floor, ball, far and the copy (clip is visible 0)")
         for _, id in ipairs(Runtime.state.drawer.gameObjects) do T.ok(id ~= 59, "the game doesn't draw it") end
-        vis[59] = 1 -- a replay shows the file's visibility
+        local poolId = loaded.file.pool[1].id - 1
+        T.eq(vis[poolId], 0, "a grey pool object hidden at match_begin")
+        vis[59], vis[poolId] = 1, 1 -- a replay shows the file's visibility
         game.fire("pre_draw")
         T.eq(vis[59], 0, "hidden again before drawing")
+        T.eq(vis[poolId], 0, "the pool object too")
         local before = #game.log
         game.fire("pre_draw")
         T.eq(#game.log, before, "while hidden: nothing set")
     end)
     set_obj_vis, get_obj_vis = saved.set_obj_vis, saved.get_obj_vis
     if not ok then error(err) end
+end)
+
+run("MGE's working copy (pool, no atmo: MGE draws it): the grey pool stays shown", function(game)
+    local lines = {}
+    for _, line in ipairs((Builder.build({}, ATMO))) do
+        if not line:match("^#@") then lines[#lines + 1] = line end
+    end
+    lines[#lines + 1] = "#@"
+    game.files["../data/mod/work.tbm"] = table.concat(lines, "\n")
+    local Runtime = startRuntime()
+    game.lm("work.tbm")
+    T.ok(Runtime.state.loaded and Runtime.state.loaded.driver, "read as playable")
+    T.eq(T.find(game.log, "^vis ", true), nil, "nothing hidden at match_begin")
+    game.fire("pre_draw")
+    T.eq(T.find(game.log, "^vis ", true), nil, "nor before drawing")
 end)
 
 run("a drawn mod (no solid atmo): its atmo drawn, nothing moved", function(game)
@@ -240,10 +266,15 @@ run("a fight places the pool from frame 1 and moves it from draw2d only", functi
     startRuntime()
     local before = #game.log
     game.lm("arena.tbm")
-    T.eq(#game.since(before), 0, "match_begin moves nothing (Driver.FIRST_FRAME: R before a move crashed)")
+    T.eq(#game.moves(before), 0, "match_begin moves nothing (Driver.FIRST_FRAME: R before a move crashed)")
+    local hidden = 0
+    for _, call in ipairs(game.since(before)) do
+        if call:match("^vis %d+ 0%.000$") then hidden = hidden + 1 end
+    end
+    T.eq(hidden, 5, "the five grey pool objects hidden")
     game.fire("enter_frame")
     game.fire("draw2d")
-    T.eq(#game.since(before), 0, "nor frame 0's draw2d")
+    T.eq(#game.moves(before), 0, "nor frame 0's draw2d")
     local atStart = game.play(1, false, 1)
     T.ok(T.find(atStart, "^pos ", true) ~= nil, "pool placed at frame 1")
     T.ok(T.find(atStart, "^rot %d+ m$", true) ~= nil, "rotations set")
@@ -269,7 +300,7 @@ run("opened replays move nothing; back in the fight everything is set again", fu
     game.replay, game.frame = 1, 0
     local before = #game.log
     game.fire("match_begin")
-    T.eq(#game.log, before, "replay start: no calls (the replay has the pool's moves)")
+    T.eq(#game.moves(before), 0, "replay start: no moves (the replay has the pool's moves)")
     local replay = game.play(40, true)
     T.eq(#replay, 0, "no object calls during an opened replay, also past the last fight's frames")
     -- back to the fight (the replay view left at frame 20)
@@ -412,7 +443,7 @@ run("R before any move: nothing moved, in the fight or the replay", function(gam
     startRuntime()
     game.lm("arena.tbm")
     game.fire("draw2d") -- frame 0, waiting for the first move
-    T.eq(#game.log, 0, "nothing moved yet (no pool for that replay to put at 0,0,0)")
+    T.eq(#game.moves(0), 0, "nothing moved yet (no pool for that replay to put at 0,0,0)")
     game.fire("leave_game")
     T.eq(#game.play(40, true), 0, "the replay moves nothing")
 end)

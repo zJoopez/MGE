@@ -375,9 +375,14 @@ T.test("the working copy carries the pool; MGE moves it like Atmo Play; pooled o
         T.eq(#moves, 0, "nothing moved at match_begin (frame 0: Driver.FIRST_FRAME)")
         T.eq(vis[59], nil, "frame 0 (editing): the pooled object shown, untouched")
         T.eq(Playable.hiddenReal(), nil, "nothing for Highlight to draw")
+        local poolId = split.poolObjects[1].id - 1
+        T.eq(vis[poolId], 0, "frame 0: the grey pool hidden (MGE draws the atmo)")
         frame = 1
         Playable.preDraw()
         T.eq(vis[59], 0, "frame 1: hidden")
+        vis[poolId] = 1 -- a replay shows the file's visibility
+        Playable.preDraw()
+        T.eq(vis[poolId], 0, "the grey pool hidden again")
         T.ok(Playable.isHiddenReal(59), "known as hidden")
         T.eq(Playable.hiddenReal() and Playable.hiddenReal()[1], static, "Highlight draws it where the data has it")
         Playable.draw()
@@ -438,6 +443,11 @@ T.test("props (dynamic atmo objects): a dynamic pool on free ids 1-48 and a park
     local alpha = MGE.AtmoPlay.Dynamics.POOL_ALPHA
     T.ok(alpha > 0 and alpha < 1, "faint, not see-through")
     T.ok(block and block:find("color 1 1 1 " .. alpha, 1, true) and not block:match("visible 0"), "faint, not hidden")
+    -- static pool objects: grey and shown, for replays without Atmo Play (it hides them)
+    local first = plan.objects[1].id
+    local static = text:match("env_obj " .. first .. "\n(.-)env_obj")
+    T.ok(static and static:find("color " .. MGE.AtmoPlay.Format.POOL_COLOR, 1, true) ~= nil, "static pool: grey")
+    T.eq(file.pool[1].visible, "1", "static pool: shown")
     -- written at the prop's own size and mass, parked on the platform at that size: taking it resizes nothing
     local object, propCollider = file.dynamic[1], props[1]
     local s = {}

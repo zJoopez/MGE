@@ -293,6 +293,35 @@ local function writeWorkingCopy()
     return FileHandler.WriteMod(MGE.Playable.withLog(parsed), MGE.modFolder .. MGE.workPath) -- atmo events' log
 end
 
+---Quit: the working copy gets the atmo behind Atmo Play's header, so Atmo Play draws it after MGE (this fight's
+---replay) and a start after a game restart reads it back. Only the atmo lines change: objects and pool stay as the
+---game loaded them (the game skips # lines: no reload). The next write of the working copy drops them again
+---@return boolean written
+function MGE.writeAtmoToWorkingCopy()
+    if not isSaveOutput(MGE.modPath) then return false end -- a real mod is loaded: it has its own atmo
+    if Atmo.contentCount() == 0 and not MGE.Events.any() then return false end
+    local Format = MGE.AtmoPlay.Format
+    local lines = FileHandler.readLines(MGE.modFolder .. MGE.workPath)
+    if not lines then return false end
+    local out, header = {}, nil
+    for _, line in ipairs(lines) do
+        line = line:gsub("\r$", "")
+        if Format.parseHeader(line) then
+            header = line -- a playable mod's, kept: it matches the pool
+            break
+        end
+        out[#out + 1] = line
+    end
+    if not header then -- a drawn mod's working copy is a plain mod
+        local params = ModData.parsed.playable
+        out[#out + 1] = ""
+        header = Format.headerLine({ eventrate = params and params.eventrate })
+    end
+    out[#out + 1] = header
+    Atmo.appendHidden(out, Atmo.currentText())
+    return writeText(MGE.workPath, table.concat(out, "\n"))
+end
+
 ---Asked before anything is written. Without the mod's file (deleted, renamed, unreadable for a moment) the data is empty
 ---while the game shows the mod: an edit or a save would put the empty data in its place. Reads the file again instead;
 ---the edit just made went into the empty data and is dropped
@@ -654,6 +683,7 @@ function MGE.quit(fromWindow)
     if MGE.quitting then return end
     MGE.quitting = true
 
+    pcall(MGE.writeAtmoToWorkingCopy)
     remove_hooks(MGE.hookname)
     for _, callback in ipairs(MGE.onQuit or {}) do
         pcall(callback)
@@ -997,7 +1027,9 @@ if not isSaveOutput(MGE.modPath) then
     loadSourceAtmo()
 else
     if MGE_SOURCE then MGE.setSource(MGE_SOURCE.path, MGE_SOURCE.text, MGE_SOURCE.rate) end
-    if MGE_ATMO then
+    if not MGE_ATMO then
+        loadSourceAtmo() -- after a game restart: the atmo the last Quit wrote into the working copy
+    else
         local ok, objects = pcall(MGE_ATMO.objects)
         local okState, state = pcall(MGE_ATMO.state)
         if ok and type(objects) == "table" then ModData.parsed.atmo = objects end

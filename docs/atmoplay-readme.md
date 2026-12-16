@@ -54,7 +54,7 @@ it only speaks up when something goes wrong or you need to load the mod again.
 
 The game records every move of the pools in the replay, so replays collide the way the fight did by
 themselves, with seeking. Atmo Play only draws the atmo in them (and the props where they are): without it
-a replay still plays right, the map just isn't drawn.
+a replay still plays right, with the solid parts near the players shown grey instead of the map.
 
 - Atmo Play moves nothing in replays. A replay of a fight that wasn't finished (R in the middle of a
   fight, or a replay saved then) plays the moves made so far; the frames after them, which nobody played,

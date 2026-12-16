@@ -156,8 +156,8 @@ each player, in fights, and the game records those moves, so replays need nothin
 - A mod whose atmo has solid objects or props is **playable**; there's no switch:
   - fights in the editor are solid: MGE moves the pool with the same code Atmo Play uses (hide the window
     with F1 to play),
-  - **Save** writes one file into `modmaker/` like any mod: the mod, its atmo inside it and a pool of hidden
-    static objects on every free id. No separate `.atmo` file.
+  - **Save** writes one file into `modmaker/` like any mod: the mod, its atmo inside it and a pool of static
+    objects on every free id (grey: replays without Atmo Play show the solid parts near the players). No separate `.atmo` file.
   - the mod's own static objects stay (the mod works without Atmo Play). Those that match a solid atmo
     object's material join the pool too: from frame 1 of a fight they're hidden and drawn as atmo (marked
     `#atmoplay real`, a line the game skips).

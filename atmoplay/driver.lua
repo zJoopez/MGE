@@ -19,6 +19,8 @@ local Colliders = NS.Colliders
 ---@field follow integer[]? 0-based ids of the mod's own dynamic objects: covered too
 ---@field fromFrame integer
 ---@field force boolean? the next move sets every pool object, even one already in place (after a replay)
+---@field real AtmoPlayRealSet? the mod's objects in the pool (the runtime's)
+---@field poolSet AtmoPlayRealSet? the grey pool objects (the runtime's)
 
 ---@class AtmoPlayDriverModule
 local Driver = {
@@ -111,7 +113,8 @@ function Driver.dynamicIds(skip)
     return ids
 end
 
----@class AtmoPlayRealSet the mod's objects in the pool: hidden while they serve it, their copies drawn instead
+---@class AtmoPlayRealSet objects hidden while the atmo is drawn: the mod's objects in the pool (their copies drawn
+---instead), the grey pool objects
 ---@field ids integer[] 0-based
 ---@field shown integer[] each one's visibility as the file has it
 ---@field sentinel integer? one the file shows: a replay resets visibility to the file's, and it shows again
@@ -129,6 +132,17 @@ function Driver.realSet(objects)
         if shown == 1 and not set.sentinel then set.sentinel = id end
     end
     return set
+end
+
+---The static pool objects the file shows (grey, for replays without Atmo Play; older mods hide them)
+---@param objects AtmoPlayPoolObject[] Format.read's pool
+---@return AtmoPlayRealSet?
+function Driver.poolSet(objects)
+    local shown = {}
+    for _, obj in ipairs(objects) do
+        if not (obj.visible and obj.visible:match("^%s*0")) then shown[#shown + 1] = obj end
+    end
+    return Driver.realSet(shown)
 end
 
 ---Hides or shows the set (shown: as the file has them)

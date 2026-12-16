@@ -14,7 +14,7 @@ onto the atmo objects nearest each player, so only what a tori can touch is soli
 (the mod's own lines: gamerules, players, joints)
 env_obj <id>                  the mod's objects; statics a copy stands in for:
     #atmoplay real            marker (section 8)
-env_obj <id>                  static pool: hidden, every free static id
+env_obj <id>                  static pool: grey, shown (Atmo Play hides it), every free static id
     #atmoplay pool            marker
 env_obj <id>                  fire log (atmo statics with events): hidden, parked, first free static id
     #atmoplay log             marker
@@ -27,7 +27,8 @@ env_obj <id>                  fire log (atmo statics with events): hidden, parke
   here skips them like other `#` lines.
 - The game skips `#` lines; its atmo parser reads only `shader`, `opt`, `env_obj`. 5k atmo as `#@ ` (1.6 MB,
   65k lines): `/lm` 39 ms, same as the pool alone (6.3 MB: 54 ms).
-- Without Atmo Play: live play falls through; replays play right (game replays the pool) but show no atmo.
+- Without Atmo Play: live play falls through; replays play right (game replays the pool) and show the pool grey
+  where it stood in (section 8), no atmo.
 - **Drawn mods:** no solid atmo statics or props: header `mode=draw`, no rule (`Format.isDrawOnly`: no rule;
   released code reads `mode=draw`), no pools or markers. World > Export writes clean copies (`MGE - exp_<name>.atmo`,
   `modmaker/exp_<name>.tbm`). Older mods open with their separate `.atmo`.
@@ -122,7 +123,11 @@ mge.zip has the modules too; atmoplay.zip = entry, `$AtmoPlayModules`, README (`
 ## 5. In MGE
 
 No switch: a mod whose atmo has solid statics or props saves playable. The working copy carries the pool, MGE
-runs the driver after each reload (`Playable.loadedKey` / `poolSplitKey` decide reloads). A playable mod opens with its atmo in the Atmo list, pool left out of Objects. Atmo list edits (Core /
+runs the driver after each reload (`Playable.loadedKey` / `poolSplitKey` decide reloads). The working copy has no
+atmo lines while MGE runs (kept in memory, `MGE_ATMO` over script restarts); Quit writes them in behind the header
+(`MGE.writeAtmoToWorkingCopy`, objects and pool untouched, a drawn header if none; dust2 15 ms offline): Atmo Play
+draws it after MGE (an MGE fight's replay), and a start after a game restart reads it back (`loadSourceAtmo`). The
+next working copy write drops them. A playable mod opens with its atmo in the Atmo list, pool left out of Objects. Atmo list edits (Core /
 Advanced panels) reload the working copy (`Rows.afterAtmoEdit`). F1 draws the atmo as in game. Atmo Play leaves
 playable mods to MGE while MGE runs.
 
@@ -228,7 +233,13 @@ leaving a pool of few free ids.
   Highlight draws ghosts (`AtmoLayer.ghost`), skipping them in object draws and counts. `match_begin` and Quit
   show them again.
 - **Without Atmo Play:** fights: real objects solid, solid atmo-only parts missing. Replays: used real objects
-  show where the pool put them.
+  show where the pool put them, pool objects too (grey).
+- **Grey pool** (2026-12-12): static pool objects written `visible 1`, `Format.POOL_COLOR` (mods saved before:
+  `visible 0`, untouched). Hidden like real objects (`Driver.poolSet`: `match_begin`, re-hidden in pre_draw after a
+  replay's reset), only when the mod has atmo (MGE's working copy before MGE's Quit has none: they stay grey,
+  user 2026-12-12); MGE hides them from frame 0. Costs: released Atmo Play
+  (beta) doesn't hide them: grey shapes drawn over the atmo. Script-off replays also show pool objects standing in for `visible 0` atmo objects
+  (invisible walls).
 - **Measured** (user, 2026-12-06): `set_obj_vis(id, 0)` hides a mod static live, through turns and `set_obj_pos`
   moves, and while a replay plays; replays don't record it. Statics at ids 1-48 as pool objects: fine.
 - **v1 mods** (released before `collide`; header with a rule): `Format.read` / `split` add the `collide` line that

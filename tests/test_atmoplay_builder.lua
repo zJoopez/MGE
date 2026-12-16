@@ -109,6 +109,9 @@ T.test("pool: free static ids, split by group, the marked objects counted in, no
         groups[key] = (groups[key] or 0) + 1
     end
     T.eq(table.concat(ids, ","), "49,51", "free static ids in order, 50 is taken")
+    T.eq(file.pool[1].visible, "1", "shown: replays without Atmo Play show it")
+    local block = table.concat(lines, "\n"):match("env_obj 49\n(.-)env_obj")
+    T.ok(block and block:find("color " .. Format.POOL_COLOR, 1, true) ~= nil, "grey")
     T.eq(groups["box|10000"], 1, "box|10000: one besides 2")
     T.eq(groups["sphere|"], 1, "sphere|")
     T.eq(file.header and file.header.rule, 1, "header rule")

@@ -308,7 +308,7 @@ end
 
 local POOL_KEYS = { "shape", "pos", "rot", "sides", "color", "flag" }
 
----A pool object: hidden, static, parked far below the map
+---A pool object: static, parked far below the map; shown grey for replays without Atmo Play (it and MGE hide it)
 ---@param id integer
 ---@param group string Colliders.groupKey
 ---@return FileParserEnvObj
@@ -322,9 +322,9 @@ local function poolObject(id, group)
             pos = id .. " 0 " .. Driver.PARK_Z,
             rot = "0 0 0",
             sides = "1 1 1",
-            color = "1 1 1 1",
+            color = Format.POOL_COLOR,
             flag = tostring(Colliders.STATIC_FLAG),
-            visible = "0",
+            visible = "1",
         },
         lines = { { raw = Format.POOL_MARKER } },
     }, POOL_KEYS, group)
@@ -578,6 +578,8 @@ end
 
 ---@type AtmoPlayRealSet? the mod's objects in the pool: hidden from a fight's first frame, shown at frame 0 (editing)
 local realSet = nil
+---@type AtmoPlayRealSet? the grey pool objects: always hidden (MGE draws the atmo)
+local poolSet = nil
 ---@type FileParserEnvObj[] those objects in the data, while hidden (Highlight draws them as the atmo)
 local hiddenReal = {}
 ---@type table<integer, boolean> their 0-based ids, while hidden
@@ -608,7 +610,7 @@ end
 function Playable.onMatchBegin()
     driver, dynamics, movingColliders = nil, nil, {}
     showReal() -- editing is at frame 0: the objects where they are, as the game loaded them
-    realSet, hiddenReal, hiddenIds = nil, {}, {}
+    realSet, poolSet, hiddenReal, hiddenIds = nil, nil, {}, {}
     Dynamics.release() -- the last props' buffers
     -- every exit without props restores the replay cache
     if not Playable.isOn() then
@@ -649,6 +651,8 @@ function Playable.onMatchBegin()
     end
     driver = Driver.new(pool)
     realSet = Driver.realSet(real)
+    poolSet = Driver.poolSet(loaded.poolObjects)
+    if poolSet then Driver.setRealHidden(poolSet, true) end
     if realSet then
         local byId = {}
         for _, obj in ipairs(ModData.parsed.env_obj or {}) do byId[obj.id] = obj end
@@ -805,9 +809,10 @@ local function watchReplay()
     if ws.replay_mode > 0 then runDynamics(Dynamics.draw, ws) end
 end
 ---pre_draw: pooled objects shown at frame 0 (editing), hidden from the first moved frame (fights and replays) and
----again after a replay showed them; replays' props
+---again after a replay showed them; the grey pool always hidden; replays' props
 function Playable.preDraw()
     if realSet then Driver.keepReal(realSet, get_world_state().match_frame >= Driver.FIRST_FRAME) end
+    if poolSet then Driver.keepReal(poolSet, true) end
     watchReplay()
 end
 add_hook("pre_draw", PLAY_HOOKS, function() Playable.preDraw() end)
@@ -820,7 +825,9 @@ end)
 table.insert(MGE.onQuit, function()
     remove_hooks(PLAY_HOOKS)
     showReal()
-    driver, dynamics, realSet, movers, movingColliders = nil, nil, nil, {}, {}
+    -- not at match_begin: the reload already shows them as the file has them, and the ids may be another mod's
+    if poolSet and poolSet.hidden then Driver.setRealHidden(poolSet, false) end
+    driver, dynamics, realSet, poolSet, movers, movingColliders = nil, nil, nil, nil, {}, {}
     setReplayCache(false)
 end)
 
