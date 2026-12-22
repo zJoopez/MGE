@@ -496,12 +496,13 @@ end
 ---live while dragged
 ---@param parent UIElement the slider fills it
 ---@param radius number? the knob's size
+---@param darker boolean? a darker knob: the game's default is the movable window's own background
 ---@return UISlider
-function Video.musicSlider(parent, radius)
+function Video.musicSlider(parent, radius, darker)
     local last
     return TBMenu:spawnSlider2(parent, nil, Video.musicVolume() or 0,
         ---@diagnostic disable-next-line: missing-fields, assign-type-mismatch
-        { maxValue = Video.MUSIC_MAX, maxValueDisp = 100, sliderRadius = radius },
+        { maxValue = Video.MUSIC_MAX, maxValueDisp = 100, sliderRadius = radius, darkerMode = darker },
         function(value)
             local volume = math.floor(value + 0.5)
             if volume ~= last then last = Video.setMusicVolume(volume) end

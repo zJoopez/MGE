@@ -742,10 +742,6 @@ end)
 run("the window's side: its setters, kept in atmoplay.cfg, silent", function(game)
     local Runtime = startRuntime()
     game.lm("arena.tbm")
-    Runtime.setWindow(false) -- the window's cross
-    T.eq(Runtime.settings.ui, false, "hidden by choice")
-    local cfg = game.files[Runtime.settingsPath()] or ""
-    T.ok(cfg:find("ui off", 1, true) ~= nil, "kept in atmoplay.cfg")
     local said = #game.said
     Runtime.setFlight("full")
     Runtime.setGhosts(false)
@@ -754,6 +750,28 @@ run("the window's side: its setters, kept in atmoplay.cfg, silent", function(gam
     local saved = game.files[Runtime.settingsPath()] or ""
     T.ok(saved:find("flight full", 1, true) and saved:find("ghosts off", 1, true), "kept in atmoplay.cfg")
     T.eq(#game.said, said, "nothing said")
+end)
+
+run("the window: open at every start (an older atmoplay.cfg's ui off ignored), F1 toggles it", function(game)
+    local calls = {}
+    local function note(name) return function() calls[#calls + 1] = name end end
+    ATMOPLAY.UI = { show = note("show"), hide = note("hide"), toggle = note("toggle"), close = note("close"),
+        shown = function() return true end, refresh = function() end }
+    local ok, err = pcall(function()
+        local Runtime = startRuntime()
+        game.files[Runtime.settingsPath()] = "ui off\nghosts off\n"
+        Runtime.start() -- a restart reads the file
+        T.eq(Runtime.settings.ghosts, false, "the file read")
+        T.eq(calls[#calls], "show", "opened all the same")
+        game.fire("key_up", 283)
+        T.eq(calls[#calls], "show", "other keys: nothing")
+        T.eq(game.fire("key_up", 282), nil, "F1 not swallowed: other scripts' F1 too")
+        T.eq(calls[#calls], "toggle", "F1 toggles")
+        Runtime.setGhosts(true)
+        T.eq((game.files[Runtime.settingsPath()] or ""):find("ui ", 1, true), nil, "no ui line written")
+    end)
+    ATMOPLAY.UI = nil
+    if not ok then error(err, 0) end
 end)
 
 run("the window's place: saved when a drag ends, read at start", function(game)

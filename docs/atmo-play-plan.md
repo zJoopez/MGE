@@ -69,8 +69,9 @@ Another atmo loaded over ours, or MGE running, stops our drawing, screens and vi
 its collider while still wanted (fewer `set_obj_*` / EOBJ lines). 2D grid: 0.15 ms a frame on dust2 (5,501
 colliders, 208 pool objects); grid build 9 ms, colliders ~120 ms per mod switch.
 
-`unload` isn't an end (the game fires it loading menu / replay-save scripts): stop only on Quit or a new `/ls`.
-Window: Detail, Ghosts, Distant, Max draws, Shade, Video, Quit; "AP" launcher when hidden; `atmoplay.cfg`. Dev
+`unload` isn't an end (the game fires it loading menu / replay-save scripts): stop only on the window's cross or a new `/ls`.
+Window (the game's movable one; title, footer and margins as Replay Focus): Detail, Ghosts, Distant, Max draws, Shade, Video, Music;
+cross quits, F1 hides (not swallowed), opens at every start (old `ui off` ignored); `atmoplay.cfg`. Dev
 builds only (`atmoplay/debuglog.lua`, not zipped): `/atmoplay status|reload|time|video|log|...`.
 
 ## 3. Replays (measured)

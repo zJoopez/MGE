@@ -19,8 +19,8 @@ Play draws those too, without making anything solid.
 3. `/lm` a playable mod: its atmo is drawn and the map is solid. A drawn mod: its atmo is drawn.
 4. Loading a normal mod gives you your own atmo back.
 
-Atmo Play's window has everything you set (drag it by its bar). Its cross hides it behind a small AP button,
-which opens it again:
+Atmo Play's window has everything you set (drag it by its bar). F1 hides and shows it, its cross quits
+Atmo Play and gives you your own atmo back:
 
 - **Detail**: how props move while no pool object carries them, for your computer. Low flies them as
   spheres (the least work), Medium (default) with their real shapes, High with real shapes that also hit each
@@ -45,9 +45,8 @@ which opens it again:
   video (the video folders apart, no size limit): put each folder in `data/script/atmoplay/videos/<name>/`.
   Videos need Toribash 5.78: on 5.76 the screens stay black and silent.
 - **Music**: the game's music volume (the same as in its Settings), which videos play their sound at.
-- **Quit Atmo Play**: stops it and gives you your own atmo back.
 
-Your choices (and whether the window is open) are kept in `atmoplay.cfg`. Atmo Play stays quiet in the chat:
+Your choices (and where the window is) are kept in `atmoplay.cfg`. Atmo Play stays quiet in the chat:
 it only speaks up when something goes wrong or you need to load the mod again.
 
 ## Replays

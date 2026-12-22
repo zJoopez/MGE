@@ -1,29 +1,36 @@
--- Atmo Play's window in MGE's look: Detail, Ghosts, Distant, Max draws, Shade, Video, Music and Quit, the current choices
--- lit (nothing redrawn per frame). The cross hides it behind a small "AP" button. Only atmoplay.lua loads this
+-- Atmo Play's window: the game's movable window, as in the other joopez scripts. Detail, Ghosts, Distant, Max draws,
+-- Shade, Video and Music, the current choices lit (nothing redrawn per frame). The cross quits Atmo Play, F1
+-- (runtime.lua) hides it. Only atmoplay.lua loads this
 local NS = ATMOPLAY_LOADING
 
 ---@class AtmoPlayUI
 local UI = {
     W = 260,
-    BAR_H = 28,
+    BAR_H = 35, -- TBMenu:spawnMoveableWindow's bar
+    FRAME = 2, -- and its frame
     ROW_H = 24,
     GAP = 2,
-    PAD = 8,
+    -- margins, title and footer as in Replay Focus
+    PAD = 10,
+    TOP = 15,
+    BOTTOM = 6,
+    TITLE_H = 35,
+    FOOT_GAP = 8,
+    FOOT_H = 15,
     LABEL_W = 70,
     TEXT_SCALE = 0.6,
-    LAUNCHER_W = 32, -- the "AP" button shown while the window is hidden
     window = nil, ---@type UIElement?
-    launcher = nil, ---@type UIElement?
     pos = nil, ---@type number[]? where it was dragged to
     dragging = false, ---@type boolean the bar held (the camera's mouse movement is off)
 }
 
----Where the window and its launcher go, kept on the screen
+---Where the window goes, kept on the screen
+---@param h number the window's height
 ---@return number[]
-function UI.position()
+function UI.position(h)
     local p = UI.pos or NS.Runtime.settings.uiPos or { 10, 120 }
     local x = math.max(0, math.min(p[1], (WIN_W or 1920) - UI.W))
-    local y = math.max(0, math.min(p[2], (WIN_H or 1080) - UI.BAR_H))
+    local y = math.max(0, math.min(p[2], (WIN_H or 1080) - h))
     return { x, y }
 end
 
@@ -31,37 +38,28 @@ local function mix(a, b, t)
     return { a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t, a[3] + (b[3] - a[3]) * t, 1 }
 end
 
----MGE's colors, mixed from the game's menu colors (they follow its theme)
+---The game's menu colors (they follow its theme), buttons as in account_manager
 local function colors()
-    local d = TB_MENU_DEFAULT_DARKEST_COLOR
-    local b = TB_MENU_DEFAULT_BG_COLOR
     return {
-        bg = b, -- the buttons
-        panel = { b[1] * 0.85, b[2] * 0.85, b[3] * 0.85, 1 }, -- darker, so the buttons stand out
-        hover = mix(TB_MENU_DEFAULT_BG_COLOR, TB_MENU_DEFAULT_LIGHTER_COLOR, 0.4),
-        active = mix(TB_MENU_DEFAULT_BG_COLOR, TB_MENU_DEFAULT_LIGHTEST_COLOR, 0.5),
-        pressed = d,
-        bar = { d[1] * 0.8, d[2] * 0.8, d[3] * 0.8, 1 },
+        bg = TB_MENU_DEFAULT_DARKER_COLOR,
+        hover = TB_MENU_DEFAULT_LIGHTER_COLOR,
+        pressed = TB_MENU_DEFAULT_DARKEST_COLOR,
+        active = mix(TB_MENU_DEFAULT_LIGHTER_COLOR, TB_MENU_DEFAULT_LIGHTEST_COLOR, 0.5), -- above hover
     }
 end
 
----A button as MGE makes one: the label without override, so the button keeps drawing its background and hover
-local function button(parent, x, y, w, h, label, onClick, c, globalid)
-    local opts = {
+---A button: the label without override, so the button keeps drawing its background and hover
+local function button(parent, x, y, w, h, label, onClick, c)
+    local btn = parent:addChild({
         pos = { x, y },
         size = { w, h },
         interactive = true,
         bgColor = c.bg,
         hoverColor = c.hover,
         pressedColor = c.pressed,
-    }
-    local btn
-    if parent then
-        btn = parent:addChild(opts, true)
-    else
-        opts.globalid = globalid
-        btn = UIElement.new(opts)
-    end
+        shapeType = ROUNDED,
+        rounded = 4,
+    })
     btn:addAdaptedText(label, nil, nil, FONTS.LMEDIUM, CENTERMID, UI.TEXT_SCALE)
     btn:addMouseUpHandler(onClick)
     return btn
@@ -71,6 +69,12 @@ end
 local function run(set, value)
     set(value)
     UI.refresh()
+end
+
+---A line of text
+local function text(parent, y, w, label, align, scale)
+    local line = parent:addChild({ pos = { 0, y }, size = { w, UI.ROW_H } })
+    line:addAdaptedText(true, label, nil, nil, FONTS.LMEDIUM, align, scale)
 end
 
 ---A row: its label left, buttons sharing the rest, lit while get() is their value
@@ -87,8 +91,7 @@ local function choiceRow(parent, y, label, set, get, choices, c, nearest)
         end
         return best == value
     end
-    local text = parent:addChild({ pos = { 0, y }, size = { UI.LABEL_W, UI.ROW_H } })
-    text:addAdaptedText(true, label, nil, nil, FONTS.LMEDIUM, LEFTMID, UI.TEXT_SCALE)
+    text(parent, y, UI.LABEL_W, label, LEFTMID, UI.TEXT_SCALE)
     local x0 = UI.LABEL_W
     local w = (parent.size.w - x0 - UI.GAP * (#choices - 1)) / #choices
     for i, choice in ipairs(choices) do
@@ -101,10 +104,16 @@ end
 
 ---The game's music volume, which videos play at
 local function musicRow(parent, y)
-    local text = parent:addChild({ pos = { 0, y }, size = { UI.LABEL_W, UI.ROW_H } })
-    text:addAdaptedText(true, "Music", nil, nil, FONTS.LMEDIUM, LEFTMID, UI.TEXT_SCALE)
+    text(parent, y, UI.LABEL_W, "Music", LEFTMID, UI.TEXT_SCALE)
     local holder = parent:addChild({ pos = { UI.LABEL_W, y }, size = { parent.size.w - UI.LABEL_W, UI.ROW_H } })
-    UI.music = NS.Video.musicSlider(holder)
+    UI.music = NS.Video.musicSlider(holder, nil, true)
+end
+
+---Gives the camera's mouse back if the window hides or dies mid-drag: no mouse-up comes
+local function stopDrag()
+    if not UI.dragging then return end
+    UI.dragging = false
+    pcall(enable_mouse_camera_movement)
 end
 
 ---Builds the window (hidden until UI.show)
@@ -115,7 +124,7 @@ local function build()
     local onOff = { { "On", true }, { "Off", false } }
     local draws = {}
     for i, n in ipairs({ 5000, 2000, 1000, 512 }) do draws[i] = { tostring(n), n } end
-    -- label, setter, Runtime.settings field, choices, narrow (choiceRow's last argument); then Quit
+    -- label, setter, Runtime.settings field, choices, narrow (choiceRow's last argument)
     local rows = {
         { "Detail", Runtime.setFlight, "flight", { { "Low", "simple" }, { "Medium", "shapes" }, { "High", "full" } } },
         { "Ghosts", Runtime.setGhosts, "ghosts", onOff },
@@ -126,75 +135,66 @@ local function build()
         { "Shade", Runtime.setShade, "shade", onOff },
         { "Video", Runtime.setVideo, "video", onOff },
     }
-    local h = UI.BAR_H + UI.PAD + (#rows + 1) * (UI.ROW_H + UI.GAP) + UI.PAD + UI.ROW_H + UI.PAD -- + Music
-    local pos = UI.position()
-    local window = UIElement.new({
-        globalid = TB_MENU_HUB_GLOBALID,
-        pos = { pos[1], pos[2] },
-        size = { UI.W, h },
-        bgColor = c.panel,
-    })
+    local step = UI.ROW_H + UI.GAP
+    local footY = UI.TITLE_H + step * #rows + UI.ROW_H + UI.FOOT_GAP -- title, the rows, Music
+    local contentH = footY + UI.FOOT_H * 2
+    local h = UI.FRAME * 2 + UI.BAR_H + UI.TOP + contentH + UI.BOTTOM
+    local pos = UI.position(h)
+    local window, area, mover = TBMenu:spawnMoveableWindow({ x = pos[1], y = pos[2], w = UI.W, h = h },
+        TB_MENU_HUB_GLOBALID)
     UI.window, UI.lit, UI.colors = window, {}, c
-
-    -- the bar: drag it to move the window; the cross hides it
-    local bar = window:addChild({
-        pos = { 0, 0 },
-        size = { UI.W, UI.BAR_H },
-        interactive = true,
-        bgColor = c.bar,
-        hoverColor = c.bar,
-        pressedColor = c.bar,
-    })
-    local title = bar:addChild({ pos = { UI.PAD, 0 }, size = { UI.W - UI.PAD - UI.BAR_H, UI.BAR_H } })
-    title:addAdaptedText(true, "Atmo Play", nil, nil, FONTS.LMEDIUM, LEFTMID, 0.7)
-    local function endDrag()
-        enable_mouse_camera_movement()
-        UI.dragging = false
-        if UI.pos then NS.Runtime.setWindowPos(UI.pos[1], UI.pos[2]) end
+    -- the cross kills the window, which quits Atmo Play (UI.close takes this off first)
+    window.killAction = function()
+        UI.window = nil
+        stopDrag()
+        Runtime.stop()
     end
-    bar:addMouseHandlers(function(_, x, y)
+
+    -- the game's drag, but left button only and keeping where it ends in atmoplay.cfg
+    local function endDrag()
+        if not UI.dragging then return end
+        stopDrag()
+        if UI.pos then Runtime.setWindowPos(UI.pos[1], UI.pos[2]) end
+    end
+    mover:addMouseHandlers(function(btn, x, y)
+        if btn ~= 1 then return end -- toriui leaves a right press in BTN_DN
         disable_mouse_camera_movement()
-        UI.dragging = true -- UI.close gives the camera's mouse back if killed mid-drag
-        bar.pressedPos.x, bar.pressedPos.y = x - window.pos.x, y - window.pos.y
+        UI.dragging = true
+        mover.pressedPos.x, mover.pressedPos.y = x - window.pos.x, y - window.pos.y
     end, endDrag, function(x, y)
-        if bar.hoverState == BTN_DN then
-            local nx = math.max(0, math.min(x - bar.pressedPos.x, WIN_W - window.size.w))
-            local ny = math.max(0, math.min(y - bar.pressedPos.y, WIN_H - window.size.h))
+        if UI.dragging and mover.hoverState == BTN_DN then
+            local nx = math.max(0, math.min(x - mover.pressedPos.x, WIN_W - window.size.w))
+            local ny = math.max(0, math.min(y - mover.pressedPos.y, WIN_H - window.size.h))
             window:moveTo(nx, ny)
             UI.pos = { nx, ny }
         end
     end, nil, endDrag)
-    TBMenu:spawnCloseButton(bar, { x = -UI.BAR_H, y = 0, w = UI.BAR_H, h = UI.BAR_H }, function() run(Runtime.setWindow, false) end,
-        { default = c.bar, hover = c.hover, pressed = c.pressed, ui = { 1, 1, 1, 1 } })
 
-    local content = window:addChild({
-        pos = { UI.PAD, UI.BAR_H + UI.PAD },
-        size = { UI.W - UI.PAD * 2, h - UI.BAR_H - UI.PAD * 2 },
+    local content = area:addChild({
+        pos = { UI.PAD, UI.TOP },
+        size = { area.size.w - UI.PAD * 2, contentH },
     })
-    local y = 0
+    local w = content.size.w
+    local title = content:addChild({ size = { w, 30 } })
+    title:addAdaptedText(true, "Atmo Play", nil, nil, FONTS.MEDIUM, CENTER, 0.9)
+    local y = UI.TITLE_H
     for _, row in ipairs(rows) do
         local field = row[3]
         choiceRow(content, y, row[1], row[2], function() return settings[field] end, row[4], c, row[5])
-        y = y + UI.ROW_H + UI.GAP
+        y = y + step
     end
     musicRow(content, y)
-    y = y + UI.ROW_H + UI.GAP + UI.PAD
-    button(content, 0, y, content.size.w, UI.ROW_H, "Quit Atmo Play", function() run(Runtime.stop) end, c)
+    for i, line in ipairs({ "F1 shows/hides window", "script by joopez" }) do
+        local foot = content:addChild({ pos = { 0, footY + (i - 1) * UI.FOOT_H }, size = { w, UI.FOOT_H } })
+        foot:addAdaptedText(true, line, nil, nil, FONTS.SMALL, CENTER, 0.6)
+    end
 
     window:hide(true)
 end
 
----The small "AP" button that opens the window
-local function buildLauncher()
-    local pos = UI.position()
-    UI.launcher = button(nil, pos[1], pos[2], UI.LAUNCHER_W, UI.ROW_H, "AP",
-        function() run(NS.Runtime.setWindow, true) end, UI.colors or colors(), TB_MENU_HUB_GLOBALID)
-    UI.launcher:hide(true)
-end
-
 local function alive(e) return e ~= nil and not e.destroyed end
 
----The current choices lit, the launcher shown only while the window is hidden
+---The current choices lit
 function UI.refresh()
     if UI.closed then return end -- Atmo Play stopped
     local c = UI.colors
@@ -203,16 +203,6 @@ function UI.refresh()
     end
     -- Settings or /music volume may have changed it
     if alive(UI.music) then UI.music.setValue(NS.Video.musicVolume() or 0) end
-    if not UI.shown() then
-        if not alive(UI.launcher) then pcall(buildLauncher) end
-        if alive(UI.launcher) then
-            local pos = UI.position()
-            UI.launcher:moveTo(pos[1], pos[2])
-            UI.launcher:show(true)
-        end
-    elseif alive(UI.launcher) then
-        UI.launcher:hide(true)
-    end
 end
 
 ---@return boolean
@@ -235,20 +225,24 @@ function UI.show()
 end
 
 function UI.hide()
+    stopDrag()
     if alive(UI.window) then UI.window:hide(true) end
-    UI.refresh()
 end
 
----Atmo Play stopping: the window and the launcher go
+---F1
+function UI.toggle()
+    if UI.shown() then UI.hide() else UI.show() end
+end
+
+---Atmo Play stopping: the window goes
 function UI.close()
-    if UI.dragging then -- killed mid-drag: no mouse-up comes
-        UI.dragging = false
-        pcall(enable_mouse_camera_movement)
+    stopDrag()
+    local window = UI.window
+    UI.window, UI.lit, UI.music, UI.closed = nil, nil, nil, true
+    if alive(window) then
+        window.killAction = nil
+        pcall(function() window:kill() end)
     end
-    for _, e in ipairs({ UI.window, UI.launcher }) do
-        if alive(e) then pcall(function() e:kill() end) end
-    end
-    UI.window, UI.launcher, UI.lit, UI.music, UI.closed = nil, nil, nil, nil, true
 end
 
 NS.UI = UI

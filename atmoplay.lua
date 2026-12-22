@@ -1,6 +1,6 @@
 -- Atmo Play: makes big atmo maps solid. Load it once (/ls atmoplay/atmoplay.lua), then load playable mods (/lm,
 -- made by MGE's World > Playable): their atmo is drawn and pools of hidden objects follow the players. Its window has
--- the options and Quit. Developed in MGE's repo (docs/atmo-play-plan.md).
+-- the options, F1 hides it, its cross quits. Developed in MGE's repo (docs/atmo-play-plan.md).
 
 ---@class ATMOPLAY
 ---@field scriptPath string the modules' folder under data/script

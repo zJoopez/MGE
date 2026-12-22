@@ -136,7 +136,8 @@ gray 192 19 MB. 640x352: full color 640 MB, 256 colors 222, 64 colors 140.
 - Music volume (2026-12-12, `tools/music_volume_probe.lua`): `set_option("musicvolume", n)` changes a playing
   track at once and prints nothing; `/music volume n` prints "Volume: n". Both change `get_option`; neither
   writes `default.cfg` then. Music slider in Atmo Play's window and MGE's Settings (`Video.musicSlider`):
-  set_option while dragged. The 0-volume chat hint is gone (the slider replaces it).
+  set_option while dragged. The 0-volume chat hint is gone (the slider replaces it). The game's knob is
+  `TB_MENU_DEFAULT_BG_COLOR`, lost on a movable window's body: Atmo Play passes `darkerMode` (as Replay Focus).
 - Each `/music` command prints its reply ("Playing: path", "Music stopped") and the command itself:
   `Video.music` sends them silent with a console hook returning 1 for the call (the game's runCmd
   `CMD_ECHO_FORCE_DISABLED`).

@@ -74,10 +74,10 @@ end
 ---------------------------------------------------------------------------------------------------- settings
 
 -- atmoplay.cfg next to atmoplay.lua, "key value" lines: flight simple|shapes|full, ghosts on|off,
--- farprops move|pause, maxdraws N, shade on|off, video on|off, ui on|off (window open at start), uipos X Y,
--- replaycache N (the player's value while Atmo Play has it off: given back on the next start if the game closed
--- first)
-Runtime.settings = { flight = Dynamics.DEFAULT_LEVEL, ghosts = true, pauseFar = false, maxDraws = 512, ui = true,
+-- farprops move|pause, maxdraws N, shade on|off, video on|off, uipos X Y, replaycache N (the player's value while
+-- Atmo Play has it off: given back on the next start if the game closed first). Older files' "ui on|off" is ignored:
+-- the window always opens at start
+Runtime.settings = { flight = Dynamics.DEFAULT_LEVEL, ghosts = true, pauseFar = false, maxDraws = 512,
     video = true, shade = false,
     uiPos = nil, cacheBefore = nil }
 
@@ -110,7 +110,6 @@ settingLine("maxdraws", "maxDraws", function(word)
 end, tostring)
 settingLine("shade", "shade", switch("on", "off"))
 settingLine("video", "video", switch("on", "off"))
-settingLine("ui", "ui", switch("on", "off"))
 
 function Runtime.loadSettings()
     for _, line in ipairs(readLines(Runtime.settingsPath()) or {}) do
@@ -720,10 +719,15 @@ end
 
 local function onLeaveGame() resetPool() end
 
+---F1 shows / hides the window, as in the other scripts. Not swallowed: theirs toggle too
+local function onKeyUp(key)
+    if key == 282 and NS.UI then NS.UI.toggle() end
+end
+
 ---The game hooks Atmo Play runs, by event: Runtime.start adds them (the dev tools, debuglog.lua, wrap some and add
 ---their own first)
 Runtime.hooks = { match_begin = onMatchBegin, pre_draw = onPreDraw, enter_frame = onEnterFrame, draw2d = onDraw2d,
-    draw3d = onDraw3d, leave_game = onLeaveGame, resolution_changed = onResolutionChanged }
+    draw3d = onDraw3d, leave_game = onLeaveGame, resolution_changed = onResolutionChanged, key_up = onKeyUp }
 
 ---------------------------------------------------------------------------------------------------- the player's settings
 -- Set from the window (ui.lua), silently, and kept in atmoplay.cfg
@@ -777,14 +781,6 @@ function Runtime.setFarProps(on)
     if loaded and loaded.dynamics then Dynamics.setPauseFar(loaded.dynamics, pause) end
 end
 
----The window open, or hidden behind its launcher
-function Runtime.setWindow(open)
-    setSwitch("ui", open)
-    if NS.UI then
-        if open then NS.UI.show() else NS.UI.hide() end
-    end
-end
-
 function Runtime.setWindowPos(x, y)
     Runtime.settings.uiPos = { math.floor(x + 0.5), math.floor(y + 0.5) }
     Runtime.saveSettings()
@@ -824,9 +820,7 @@ function Runtime.start(playerAtmo)
     for event, fn in pairs(Runtime.hooks) do add_hook(event, Runtime.HOOKS, fn) end
 
     switchMod(get_game_rules().mod)
-    if NS.UI then
-        if Runtime.settings.ui then NS.UI.show() else NS.UI.hide() end
-    end
+    if NS.UI then NS.UI.show() end -- always: nothing else on screen tells it runs
 end
 
 function Runtime.quit()
