@@ -15,7 +15,7 @@ local UI = {
     TOP = 15,
     BOTTOM = 6,
     TITLE_H = 35,
-    FOOT_GAP = 8,
+    FOOT_GAP = 10,
     FOOT_H = 15,
     LABEL_W = 70,
     TEXT_SCALE = 0.6,
@@ -186,7 +186,7 @@ local function build()
     musicRow(content, y)
     for i, line in ipairs({ "F1 shows/hides window", "script by joopez" }) do
         local foot = content:addChild({ pos = { 0, footY + (i - 1) * UI.FOOT_H }, size = { w, UI.FOOT_H } })
-        foot:addAdaptedText(true, line, nil, nil, FONTS.SMALL, CENTER, 0.6)
+        foot:addAdaptedText(true, line, nil, nil, FONTS.SMALL, CENTER, 0.8)
     end
 
     window:hide(true)
