@@ -166,18 +166,19 @@ local function normalized(path)
     return out
 end
 
--- Converted video folders, this copy's first: the players' (videos/ beside atmoplay.lua: a mod and its video folders
+-- Converted video folders, this copy's first: the players' (videos/ beside ap.lua: a mod and its video folders
 -- shared apart) and MGE's assets/videos (a dev copy, or Atmo Play from mge.zip); then the release copies' (where
--- atmoplay.zip and mge.zip unzip). MGE gives its copy of this module its own
+-- atmoplay.zip and mge.zip unzip, atmoplay/ in older releases). MGE gives its copy of this module its own
 ---@type string[]?
 Video.FOLDERS = nil
 
 ---@return string[] folders under data/script, "/" at the end
 function Video.folders()
     if Video.FOLDERS then return Video.FOLDERS end
-    local root = (NS.scriptPath:gsub("atmoplay/$", "")) -- the folder atmoplay.lua is in
+    local root = (NS.scriptPath:gsub("atmoplay/$", "")) -- the folder ap.lua is in
     local list, seen = {}, {}
-    local dirs = { root .. "videos/", root .. "mge/assets/videos/", "atmoplay/videos/", "mge/mge/assets/videos/" }
+    local dirs = { root .. "videos/", root .. "mge/assets/videos/", "ap/videos/", "atmoplay/videos/",
+        "mge/mge/assets/videos/" }
     for _, dir in ipairs(dirs) do
         dir = normalized(dir)
         if not seen[dir] then seen[dir], list[#list + 1] = true, dir end

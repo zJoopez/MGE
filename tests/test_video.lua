@@ -663,7 +663,8 @@ end)
 T.test("video: a video in the players' folder is picked, sized and packed as one in MGE's assets; MGE's wins a name", function()
     with(function(_, convert, files)
         local players = Video.FOLDERS[#Video.FOLDERS]
-        T.eq(players, "atmoplay/videos/", "the release's players' folder, last")
+        T.eq(players, "atmoplay/videos/", "an older release's players' folder, last")
+        T.eq(Video.FOLDERS[#Video.FOLDERS - 1], "ap/videos/", "after the release's")
         T.eq(Video.FOLDERS[1], DIR, "MGE's assets first")
         convert("shared")
         local moved = {}

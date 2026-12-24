@@ -1,4 +1,4 @@
--- Atmo Play: makes big atmo maps solid. Load it once (/ls atmoplay/atmoplay.lua), then load playable mods (/lm,
+-- Atmo Play: makes big atmo maps solid. Load it once (/ls ap/ap.lua), then load playable mods (/lm,
 -- made by MGE's World > Playable): their atmo is drawn and pools of hidden objects follow the players. Its window has
 -- the options, F1 hides it, its cross quits. Developed in MGE's repo (docs/atmo-play-plan.md).
 
@@ -55,10 +55,10 @@ local function findRoot()
     end
     -- the same build in atmoplay.zip and mge.zip runs the same code: the player's own copy first
     for _, dir in ipairs(matching) do
-        if dir == "atmoplay/" then return dir end
+        if dir == "ap/" then return dir end
     end
     if matching[1] then return matching[1] end
-    local dir = others[1] or "atmoplay/"
+    local dir = others[1] or "ap/"
     echo("^04[Atmo Play] ^07couldn't tell which copy this is, running " .. dir .. ". Unzip Atmo Play again.")
     return dir
 end

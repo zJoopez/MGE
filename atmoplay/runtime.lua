@@ -73,7 +73,7 @@ end
 
 ---------------------------------------------------------------------------------------------------- settings
 
--- atmoplay.cfg next to atmoplay.lua, "key value" lines: flight simple|shapes|full, ghosts on|off,
+-- atmoplay.cfg next to ap.lua, "key value" lines: flight simple|shapes|full, ghosts on|off,
 -- farprops move|pause, maxdraws N, shade on|off, video on|off, uipos X Y, replaycache N (the player's value while
 -- Atmo Play has it off: given back on the next start if the game closed first). Older files' "ui on|off" is ignored:
 -- the window always opens at start

@@ -3,7 +3,7 @@
 #                 (tools/video_convert.*). Unzipped into data/script it gives data/script/mge/mge.lua, loaded
 #                 with /ls mge/mge.lua.
 #   atmoplay.zip: Atmo Play, the small player script for playable atmo mods ($AtmoPlayModules below), next
-#                 to mge.zip. Unzipped: data/script/atmoplay/atmoplay.lua, loaded with /ls atmoplay/atmoplay.lua.
+#                 to mge.zip. Unzipped: data/script/ap/ap.lua, loaded with /ls ap/ap.lua.
 #
 #   powershell -ExecutionPolicy Bypass -File mge/tools/package.ps1            -> data/script/mge.zip, atmoplay.zip
 #   powershell -ExecutionPolicy Bypass -File mge/tools/package.ps1 -Out x.zip
@@ -50,7 +50,7 @@ $SampleAssets = @(
     "mge/assets/player/mma.tbm",
     "mge/assets/atmo/Tori_top.atmo" # also makes the folder Export writes atmo pieces to
 )
-# Atmo Play's release (atmoplay.zip): its entry atmoplay.lua and these modules (atmoplay/), what the player
+# Atmo Play's release (atmoplay.zip): its entry ap.lua and these modules (atmoplay/), what the player
 # script loads. mge.zip has them too (MGE writes playable mods and tests them with the same code)
 $AtmoPlayModules = @("mat3.lua", "format.lua", "colliders.lua", "pool.lua", "driver.lua", "events.lua", "flight.lua", "dynamics.lua", "drawer.lua", "video.lua", "runtime.lua", "ui.lua")
 
@@ -75,14 +75,14 @@ try {
         }
     } elseif ($dirty) { Write-Warning "uncommitted changes go into the zip:`n$($dirty -join "`n")" }
     # any file: textures and other assets the scripts load are shipped from git too
-    $untracked = @(git ls-files --others --exclude-standard -- "mge.lua" "mge" "atmoplay.lua" "atmoplay" "build.txt")
+    $untracked = @(git ls-files --others --exclude-standard -- "mge.lua" "mge" "ap.lua" "atmoplay" "build.txt")
     if ($untracked.Count -gt 0) {
         throw "untracked files would be missing from the zip (git add them):`n$($untracked -join "`n")"
     }
     # each copy's entries find their own folder by this id (the game gives scripts no path): build.txt
     # beside them holds it, and so does their BUILD line
     $Build = "{0}-{1}" -f (git rev-parse --short HEAD).Trim(), (Get-Date -Format "yyyyMMddHHmm")
-    $Stamped = @{ "build.txt" = "dev"; "mge.lua" = 'local BUILD = "dev"'; "atmoplay.lua" = 'local BUILD = "dev"' }
+    $Stamped = @{ "build.txt" = "dev"; "mge.lua" = 'local BUILD = "dev"'; "ap.lua" = 'local BUILD = "dev"' }
     $strip = -not $KeepComments
     if ($strip -and -not ((Test-Path $Lua) -and (Test-Path $Luac))) {
         throw "Lua 5.1 ($Lua, $Luac) is needed to strip comments (-KeepComments to build without)"
@@ -160,19 +160,19 @@ try {
     try {
         Write-Zip $Out @($files | ForEach-Object { @{ file = $_; entry = "mge/" + ($_ -replace "\\", "/") } })
         # Atmo Play, the player script for MGE's playable atmo mods: its own small zip next to mge.zip. Unzipped
-        # into data/script: data/script/atmoplay/atmoplay.lua, loaded with /ls atmoplay/atmoplay.lua
+        # into data/script: data/script/ap/ap.lua, loaded with /ls ap/ap.lua
         $atmoPlayOut = Join-Path (Split-Path -Parent $Out) "atmoplay.zip"
-        $atmoPlay = @(@{ file = "atmoplay.lua"; entry = "atmoplay/atmoplay.lua" })
+        $atmoPlay = @(@{ file = "ap.lua"; entry = "ap/ap.lua" })
         foreach ($module in $AtmoPlayModules) {
-            $atmoPlay += @{ file = "atmoplay/$module"; entry = "atmoplay/atmoplay/$module" }
+            $atmoPlay += @{ file = "atmoplay/$module"; entry = "ap/atmoplay/$module" }
         }
         # the folder video frames are written into (scripts can't create it)
-        $atmoPlay += @{ file = "atmoplay/video/readme.txt"; entry = "atmoplay/atmoplay/video/readme.txt" }
-        # the players' video folders (a mod and its video shared apart): data/script/atmoplay/videos/<name>/
-        $atmoPlay += @{ file = "videos/readme.txt"; entry = "atmoplay/videos/readme.txt" }
-        $atmoPlay += @{ file = "docs/atmoplay-readme.md"; entry = "atmoplay/README.md" }
-        $atmoPlay += @{ file = "LICENSE"; entry = "atmoplay/LICENSE" }
-        $atmoPlay += @{ file = "build.txt"; entry = "atmoplay/build.txt" }
+        $atmoPlay += @{ file = "atmoplay/video/readme.txt"; entry = "ap/atmoplay/video/readme.txt" }
+        # the players' video folders (a mod and its video shared apart): data/script/ap/videos/<name>/
+        $atmoPlay += @{ file = "videos/readme.txt"; entry = "ap/videos/readme.txt" }
+        $atmoPlay += @{ file = "docs/atmoplay-readme.md"; entry = "ap/README.md" }
+        $atmoPlay += @{ file = "LICENSE"; entry = "ap/LICENSE" }
+        $atmoPlay += @{ file = "build.txt"; entry = "ap/build.txt" }
         Write-Zip $atmoPlayOut $atmoPlay
     } finally {
         Remove-Item $stage -Recurse -Force -ErrorAction SilentlyContinue

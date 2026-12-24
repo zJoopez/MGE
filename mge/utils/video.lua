@@ -34,10 +34,11 @@ local Video = {
 }
 MGE.Video = Video
 -- Converted video folders, first found wins: MGE's assets (the converter writes there), then the players' (a mod and
--- its video folders shared apart: Atmo Play's videos/, beside the repo's or the release's atmoplay.lua). The picker,
+-- its video folders shared apart: Atmo Play's videos/, beside the repo's or the release's ap.lua, atmoplay/ in older
+-- releases). The picker,
 -- the export and the preview (MGE's copy of the player) all look in these
 Video.FOLDERS = { Video.FOLDER }
-for _, dir in ipairs({ normalized(MGE.scriptPath .. "../videos/"), "atmoplay/videos/" }) do
+for _, dir in ipairs({ normalized(MGE.scriptPath .. "../videos/"), "ap/videos/", "atmoplay/videos/" }) do
     if dir ~= Video.FOLDERS[#Video.FOLDERS] then Video.FOLDERS[#Video.FOLDERS + 1] = dir end
 end
 Player.FOLDERS = Video.FOLDERS

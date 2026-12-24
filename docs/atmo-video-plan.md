@@ -55,8 +55,8 @@ gray 192 19 MB. 640x352: full color 640 MB, 256 colors 222, 64 colors 140.
   (`Format.batch`; reopening was 80% of a scan). 1.48 GB offline: 63 ms, 8,133 reads; reading 1.2 GB whole 3.9 s.
   Texture lines read when due (`Format.fileReader`, nothing held). Same mod, new fight: compares size, non-block
   text and block headers (2 ms).
-- **Source:** the block, else the first folder found (`Video.folders`): `videos/` beside atmoplay.lua (players';
-  atmoplay.zip ships `atmoplay/videos/readme.txt`), `atmoplay/videos/`, `mge/assets/videos/` beside Atmo Play's
+- **Source:** the block, else the first folder found (`Video.folders`): `videos/` beside ap.lua (players';
+  atmoplay.zip ships `ap/videos/readme.txt`), `ap/videos/`, `atmoplay/videos/` (older releases), `mge/assets/videos/` beside Atmo Play's
   folder, `mge/mge/assets/videos/`. Project tests play from folders.
 - **Playing:** real time from mod load, a player a video (`Video.newSet`), one heard (`music play`; a block's ogg
   written to `atmoplay/video/<name>.ogg`). `video` in atmoplay.cfg off: nothing loads, screens black. Another atmo,
@@ -104,7 +104,7 @@ gray 192 19 MB. 640x352: full color 640 MB, 256 colors 222, 64 colors 140.
   the whole mod; share big videos as folders.
 - Disk writes from a mod (two videos): ~0.55 MB/s quarter, ~1.6 half, ~4.6 full. A 600 TBW SSD lasts ~12,000 h at
   full.
-- **Folders** (`Video.FOLDERS`, first wins): `assets/videos`, `videos/` beside atmoplay.lua, `atmoplay/videos/`.
+- **Folders** (`Video.FOLDERS`, first wins): `assets/videos`, `videos/` beside ap.lua, `ap/videos/`, `atmoplay/videos/`.
   Picker, export and preview use them all.
 - Opening cuts blocks out before splitting lines (`FileHandler.readModLines`). `Atmo.scan` is kept while size and
   both 4 KB ends match; shared by open, preview, Save and export.

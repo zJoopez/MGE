@@ -13,8 +13,9 @@ Play draws those too, without making anything solid.
 
 ## Use
 
-1. Unzip into `data/script` (you get `data/script/atmoplay/`).
-2. `/ls atmoplay/atmoplay.lua`. It runs until the game closes or you quit it in its window; opening the menu
+1. Unzip into `data/script` (you get `data/script/ap/`). Older versions were in `data/script/atmoplay/`: move your
+   `videos/` folders and `atmoplay.cfg` (your settings) to the new folder, then delete the old one.
+2. `/ls ap/ap.lua`. It runs until the game closes or you quit it in its window; opening the menu
    or loading other scripts doesn't stop it.
 3. `/lm` a playable mod: its atmo is drawn and the map is solid. A drawn mod: its atmo is drawn.
 4. Loading a normal mod gives you your own atmo back.
@@ -42,7 +43,7 @@ Atmo Play and gives you your own atmo back:
   picture (it looks the same there and loads faster), and when loading takes too long every video goes a size
   down. Loading another atmo stops the screens and their sound. Keep the `atmoplay/video` folder: frames are
   written there while it plays. A mod shared without its
-  video (the video folders apart, no size limit): put each folder in `data/script/atmoplay/videos/<name>/`.
+  video (the video folders apart, no size limit): put each folder in `data/script/ap/videos/<name>/`.
   Videos need Toribash 5.78: on 5.76 the screens stay black and silent.
 - **Music**: the game's music volume (the same as in its Settings), which videos play their sound at.
 

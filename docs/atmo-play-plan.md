@@ -119,11 +119,12 @@ builds only (`atmoplay/debuglog.lua`, not zipped): `/atmoplay status|reload|time
 
 ## 4. Code layout
 
-`atmoplay.lua` + `atmoplay/` (`format`, `colliders` + `mat3`, `pool`, `driver`, `dynamics` (props, ghosts),
+`ap.lua` + `atmoplay/` (`format`, `colliders` + `mat3`, `pool`, `driver`, `dynamics` (props, ghosts),
 `flight`, `drawer`, `video` (docs/atmo-video-plan.md), `events`, `runtime`, `ui`); modules register on `ATMOPLAY_LOADING`
 (`ATMOPLAY`, `MGE.AtmoPlay`, tests). Tests `tests/test_atmoplay_*`, `test_playable.lua`, `test_events.lua` (MGE's
 `utils/events.lua`). `tools/package.ps1`:
-mge.zip has the modules too; atmoplay.zip = entry, `$AtmoPlayModules`, README (`docs/atmoplay-readme.md`), LICENSE.
+mge.zip has the modules too; atmoplay.zip = entry, `$AtmoPlayModules`, README (`docs/atmoplay-readme.md`), LICENSE; it unzips to
+`ap/` (`/ls ap/ap.lua`; `atmoplay/` in older releases).
 
 ## 5. In MGE
 

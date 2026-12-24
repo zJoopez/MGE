@@ -177,7 +177,7 @@ each player, in fights, and the game records those moves, so replays need nothin
   the free ids on every save and reload).
 - Solid are boxes, spheres and capsules with a position. Custom models and objects with `count`, random
   (`rpos`, `rsize`), animated (`move`, `rotate`, draw functions) or parented lines are only drawn.
-- **Atmo Play** comes with MGE (`atmoplay.lua` and `atmoplay/` in MGE's folder: `/ls mge/atmoplay.lua`) and
+- **Atmo Play** comes with MGE (`ap.lua` and `atmoplay/` in MGE's folder: `/ls mge/ap.lua`) and
   as its own small release for players (`atmoplay.zip`). While MGE is open, Atmo Play leaves playable mods
   to MGE.
 - **Hiding the window (F1)** draws the atmo as it looks in game (its own colors, no selection).
@@ -204,7 +204,7 @@ A box in the atmo can show a video, with sound, for players running **Atmo Play*
 4. **Share:** small videos (up to a few hundred MB): **World → Export → +Video** writes
    `modmaker/exp_<name>_video.tbm`, the mod with its videos packed in (a little each frame, progress in chat),
    the one file others need. Big ones: share the mod and the video folders apart; players put each folder in
-   `data/script/atmoplay/videos/<name>/` (MGE lists those too). That has no size limit, the mod loads fast
+   `data/script/ap/videos/<name>/` (MGE lists those too). That has no size limit, the mod loads fast
    (the game reads a whole mod on every load: 1.5 GB froze it 2-3.5 s), and playing writes no frame files.
    Export asks first past 500 MB.
 

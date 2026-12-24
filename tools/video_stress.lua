@@ -28,7 +28,7 @@ if MGE and MGE.running then
     echo("^04[video stress] ^07close MGE first")
     return
 end
-dofile("mgeDev/atmoplay.lua") -- the current code
+dofile("mgeDev/ap.lua") -- the current code
 if not ATMOPLAY then return end
 
 local run = { at = 1, phase = "load", since = clock() }

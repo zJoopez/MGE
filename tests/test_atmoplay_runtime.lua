@@ -138,7 +138,7 @@ end
 ---@param withLog boolean? the dev build: debuglog.lua loaded too (the releases don't have it)
 local function startRuntime(withLog)
     ATMOPLAY.DebugLog = nil
-    ATMOPLAY_LOADING = ATMOPLAY -- a fresh module state per test, loaded like atmoplay.lua does
+    ATMOPLAY_LOADING = ATMOPLAY -- a fresh module state per test, loaded like ap.lua does
     dofile(ATMOPLAY.scriptPath .. "runtime.lua")
     if withLog then
         ATMOPLAY_LOADING = ATMOPLAY

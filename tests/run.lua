@@ -108,7 +108,7 @@ Files = {
 }
 
 -- Atmo Play (atmoplay/: the player script for MGE's playable atmo mods), its pure modules in their own
--- namespace like atmoplay.lua loads them (ATMOPLAY_LOADING while one loads). The test_atmoplay_* files use
+-- namespace like ap.lua loads them (ATMOPLAY_LOADING while one loads). The test_atmoplay_* files use
 -- them through ATMOPLAY; MGE's utils/playable.lua through MGE.AtmoPlay (main.lua loads its own, the same)
 ATMOPLAY = { scriptPath = testDir .. "../atmoplay/" }
 for _, module in ipairs({ "mat3.lua", "format.lua", "colliders.lua", "pool.lua", "driver.lua", "events.lua", "flight.lua", "dynamics.lua", "drawer.lua", "video.lua" }) do

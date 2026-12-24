@@ -1,6 +1,6 @@
 -- Atmo Play's window: the game's movable window, as in the other joopez scripts. Detail, Ghosts, Distant, Max draws,
 -- Shade, Video and Music, the current choices lit (nothing redrawn per frame). The cross quits Atmo Play, F1
--- (runtime.lua) hides it. Only atmoplay.lua loads this
+-- (runtime.lua) hides it. Only ap.lua loads this
 local NS = ATMOPLAY_LOADING
 
 ---@class AtmoPlayUI

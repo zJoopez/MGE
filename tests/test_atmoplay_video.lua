@@ -996,13 +996,15 @@ T.test("video: video folders: this copy's videos/ and MGE assets/videos, then th
             ATMOPLAY.scriptPath = scriptPath
             return table.concat(Video.folders(), " ")
         end
-        T.eq(of("atmoplay/atmoplay/"), "atmoplay/videos/ atmoplay/mge/assets/videos/ mge/mge/assets/videos/",
-            "atmoplay.zip: its players' folder, then mge.zip's assets")
-        T.eq(of("mgeDev/atmoplay/"), "mgeDev/videos/ mgeDev/mge/assets/videos/ atmoplay/videos/ mge/mge/assets/videos/",
-            "a dev copy: its own, then the releases'")
-        T.eq(of("mge/atmoplay/"), "mge/videos/ mge/mge/assets/videos/ atmoplay/videos/", "from mge.zip")
-        T.eq(of("mgeDev/mge/../atmoplay/"), "mgeDev/videos/ mgeDev/mge/assets/videos/ atmoplay/videos/ " ..
-            "mge/mge/assets/videos/", "without ../")
+        T.eq(of("ap/atmoplay/"), "ap/videos/ ap/mge/assets/videos/ atmoplay/videos/ mge/mge/assets/videos/",
+            "atmoplay.zip: its players' folder, an older release's, then mge.zip's assets")
+        T.eq(of("atmoplay/atmoplay/"), "atmoplay/videos/ atmoplay/mge/assets/videos/ ap/videos/ mge/mge/assets/videos/",
+            "unzipped into the older release's folder")
+        T.eq(of("mgeDev/atmoplay/"), "mgeDev/videos/ mgeDev/mge/assets/videos/ ap/videos/ atmoplay/videos/ " ..
+            "mge/mge/assets/videos/", "a dev copy: its own, then the releases'")
+        T.eq(of("mge/atmoplay/"), "mge/videos/ mge/mge/assets/videos/ ap/videos/ atmoplay/videos/", "from mge.zip")
+        T.eq(of("mgeDev/mge/../atmoplay/"), "mgeDev/videos/ mgeDev/mge/assets/videos/ ap/videos/ " ..
+            "atmoplay/videos/ mge/mge/assets/videos/", "without ../")
         Video.FOLDERS = { "x/" }
         T.eq(of("mgeDev/atmoplay/"), "x/", "MGE's copy: MGE's own")
     end)
