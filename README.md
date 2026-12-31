@@ -233,16 +233,6 @@ These come from the game:
 - 24 joints, and a joint can only link objects with ids 1-48. Linking a higher one reindexes it down.
 - Objects never get a zero-sized side, since that breaks the physics.
 
-## Development
-
-- The code is Lua 5.1 (the game's version). Each module registers itself on the global `MGE` table,
-  see `mge/main.lua`.
-- Tests: `lua5.1 mge/tests/run.lua` checks what runs without the game (file parsing, math, map converter,
-  atmo, Atmo Play and more). Everything else is checked in game.
-- Release zips: `powershell -ExecutionPolicy Bypass -File mge/tools/package.ps1` runs the tests and
-  writes `data/script/mge.zip` and `atmoplay.zip`.
-- The map importer's design notes and status are in `docs/map-import-plan.md`.
-
 ## License
 
 MIT, see [LICENSE](LICENSE).
